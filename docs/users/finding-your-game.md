@@ -15,19 +15,22 @@ update.
 
 ## What you'll see
 
-Open the **Launcher** pane. There's a card for each game version in your World of Warcraft folder,
-for example *Classic Era* or *Forever*. Each card shows:
+Open the **Launcher** pane. Each game version you have installed, for example *Classic Era* or
+*Forever*, gets a large icon with its name and the number of addons it has. The icons come from the
+game itself.
 
-- **Installed**: the game is there and Battle.net manages it.
-- **Not active in Battle.net**: the game files are there, but Battle.net isn't currently managing
-  this version.
-- **Not installed · addons only**: the game was removed, but its addons folder is still there.
+- A game version that Battle.net isn't currently managing is shown **greyed out**.
+- Game versions that aren't installed any more don't appear, even if their addons folder is still
+  on your Mac.
 
-Each card also shows the game version and how many addon folders it has.
+<!-- screenshot: Launcher pane with game icons -->
 
-<!-- screenshot: Launcher pane with game version cards -->
+## Changing the order
+
+Go to **Settings → Launcher order** and use the arrow buttons to move a game up or down. The
+Launcher follows the new order straight away, and Addonium remembers it.
 
 ## Is it safe?
 
-Yes. Finding your game only **reads** folders. Addonium never changes game files, and it doesn't
+Yes. Finding your game and its icon only **reads** files. Addonium never changes game files, and it doesn't
 connect to the internet to do this.

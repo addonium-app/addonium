@@ -12,11 +12,13 @@
 mod build_info;
 mod discovery;
 mod flavor_info;
+mod icon;
 mod locator;
 mod products;
 
 pub use build_info::{BuildInfoError, BuildInfoRow, parse_build_info};
 pub use discovery::{DiscoveryError, discover};
 pub use flavor_info::parse_flavor_info;
+pub use icon::app_icon_png;
 pub use locator::{InstallLocator, MacOsLocator, NoDefaultLocator, default_locator};
 pub use products::{label_from_folder, product_for_folder, product_label};

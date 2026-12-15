@@ -6,7 +6,8 @@
 
 use std::sync::{Arc, Mutex};
 
-use addonium_core::{AppInfo, Store, UpdateInfo, WowInstall};
+use addonium_core::{AppInfo, GameVersion, Store, UpdateInfo, WowInstall};
+use base64::Engine as _;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_updater::{Error as UpdaterError, UpdaterExt};
 
@@ -22,17 +23,105 @@ fn app_info() -> AppInfo {
 /// be read or parsed is reported as an error.
 #[tauri::command]
 async fn discover_installs() -> Result<Vec<WowInstall>, String> {
-    tauri::async_runtime::spawn_blocking(|| {
-        let mut found = Vec::new();
-        for root in addonium_launcher::default_locator().candidate_roots() {
-            if root.exists() {
-                found.push(addonium_launcher::discover(&root).map_err(|e| e.to_string())?);
-            }
+    blocking(discover_all).await
+}
+
+type SharedStore = Arc<Mutex<Store>>;
+
+/// Settings key for the user's launcher order: a list of game-version folder names.
+const LAUNCHER_ORDER: &str = "launcher.order";
+
+fn store(app: &AppHandle) -> SharedStore {
+    app.state::<SharedStore>().inner().clone()
+}
+
+/// Discovers installs in the default locations (read-only); missing locations are skipped.
+fn discover_all() -> Result<Vec<WowInstall>, String> {
+    let mut found = Vec::new();
+    for root in addonium_launcher::default_locator().candidate_roots() {
+        if root.exists() {
+            found.push(addonium_launcher::discover(&root).map_err(|e| e.to_string())?);
         }
-        Ok(found)
+    }
+    Ok(found)
+}
+
+/// Runs blocking work (filesystem, SQLite) off the async runtime threads.
+async fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(f)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// The game versions to show in the launcher, in the user's order (leftovers hidden).
+#[tauri::command]
+async fn launcher_games(app: AppHandle) -> Result<Vec<GameVersion>, String> {
+    let store = store(&app);
+    blocking(move || {
+        let installs = discover_all()?;
+        let order: Vec<String> = store
+            .lock()
+            .map_err(|_| "the state database is unavailable".to_owned())?
+            .setting(LAUNCHER_ORDER)
+            .map_err(|e| e.to_string())?
+            .unwrap_or_default();
+        Ok(addonium_core::launcher_games(&installs, &order))
     })
     .await
-    .map_err(|e| e.to_string())?
+}
+
+/// Saves the launcher order. Only folder names of game versions discovery currently finds are
+/// accepted (validated IPC input); duplicates are dropped.
+#[tauri::command]
+async fn set_launcher_order(app: AppHandle, order: Vec<String>) -> Result<(), String> {
+    let store = store(&app);
+    blocking(move || {
+        let known: Vec<String> = discover_all()?
+            .into_iter()
+            .flat_map(|i| i.game_versions)
+            .map(|g| g.folder)
+            .collect();
+        let mut clean: Vec<String> = Vec::new();
+        for folder in order {
+            if !known.contains(&folder) {
+                return Err(format!("unknown game version: {folder}"));
+            }
+            if !clean.contains(&folder) {
+                clean.push(folder);
+            }
+        }
+        store
+            .lock()
+            .map_err(|_| "the state database is unavailable".to_owned())?
+            .set_setting(LAUNCHER_ORDER, &clean)
+            .map_err(|e| e.to_string())
+    })
+    .await
+}
+
+/// The game's icon from its installed app bundle, as a `data:` URL (allowed by the CSP), or
+/// `None`. Only accepts a folder name that discovery currently finds (validated IPC input).
+#[tauri::command]
+async fn game_icon(folder: String) -> Result<Option<String>, String> {
+    blocking(move || {
+        let app_bundle = discover_all()?
+            .into_iter()
+            .flat_map(|i| i.game_versions)
+            .find(|g| g.folder == folder)
+            .ok_or_else(|| format!("unknown game version: {folder}"))?
+            .app_bundle;
+        Ok(app_bundle
+            .and_then(|path| addonium_launcher::app_icon_png(std::path::Path::new(&path), 256))
+            .map(|png| {
+                format!(
+                    "data:image/png;base64,{}",
+                    base64::engine::general_purpose::STANDARD.encode(png)
+                )
+            }))
+    })
+    .await
 }
 
 /// Checks `https://addonium.app/updates/latest.json` (ADR-0008) for a newer version.
@@ -90,6 +179,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             app_info,
             discover_installs,
+            launcher_games,
+            set_launcher_order,
+            game_icon,
             check_for_update,
             install_update
         ])

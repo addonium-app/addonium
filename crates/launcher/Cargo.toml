@@ -13,6 +13,8 @@ workspace = true
 
 [dependencies]
 addonium-core = { workspace = true }
+icns = { workspace = true }
+plist = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]

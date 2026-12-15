@@ -32,4 +32,8 @@ addonsDir: string | null,
 /**
  * Number of addon folders in `Interface/AddOns`.
  */
-addonFolders: number, };
+addonFolders: number, 
+/**
+ * Absolute path of the game's `.app` bundle, when present.
+ */
+appBundle: string | null, };

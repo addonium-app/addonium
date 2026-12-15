@@ -14,7 +14,7 @@ use serde::Serialize;
 mod game;
 mod store;
 
-pub use game::{GameVersion, InstallState, WowInstall};
+pub use game::{GameVersion, InstallState, WowInstall, launcher_games};
 pub use store::{Store, StoreError};
 
 /// Basic facts about the running application, shown in the UI.
