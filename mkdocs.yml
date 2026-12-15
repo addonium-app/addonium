@@ -46,6 +46,7 @@ nav:
       - Architecture: developers/architecture.md
       - Local setup: developers/setup.md
       - WoW install layout: developers/game-installs.md
+      - Testing: developers/testing.md
       - CI and publishing: developers/ci.md
       - Signing and updates: developers/signing.md
       - Roadmap: developers/roadmap.md
