@@ -5,6 +5,7 @@
   import Package from '@lucide/svelte/icons/package'
   import Settings from '@lucide/svelte/icons/settings'
   import EmptyState from './lib/EmptyState.svelte'
+  import SettingsPane from './lib/SettingsPane.svelte'
   import markUrl from './lib/brand/mark-symbol.svg'
   import { getAppInfo, type AppInfo } from './lib/api'
 
@@ -111,20 +112,16 @@
       <h1>{current.label}</h1>
       <p class="muted">{current.blurb}</p>
     </header>
-    <div class="pane-body">
-      <EmptyState
-        icon={current.icon}
-        title="Nothing here yet"
-        text="This pane arrives in a later milestone."
-      >
-        {#if current.upcoming}
-          <ul class="upcoming">
-            {#each current.upcoming as item (item)}
-              <li>{item}</li>
-            {/each}
-          </ul>
-        {/if}
-      </EmptyState>
-    </div>
+    {#if current.id === 'settings'}
+      <SettingsPane {info} upcoming={current.upcoming ?? []} />
+    {:else}
+      <div class="pane-body">
+        <EmptyState
+          icon={current.icon}
+          title="Nothing here yet"
+          text="This pane arrives in a later milestone."
+        />
+      </div>
+    {/if}
   </main>
 </div>
