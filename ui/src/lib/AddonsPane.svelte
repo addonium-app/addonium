@@ -42,6 +42,7 @@
     curseforge: 'CurseForge',
     wago: 'Wago',
     wowinterface: 'WoWInterface',
+    github: 'GitHub',
   }
 
   const selectedGame = $derived(games?.find((g) => g.folder === selected) ?? null)
