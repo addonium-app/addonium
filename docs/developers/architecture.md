@@ -80,6 +80,15 @@ The local state lives in one SQLite file (ADR-0009):
 - **Settings** are a key/value table with JSON values (`Store::setting` / `set_setting`). Keys are
   namespaced, for example `launcher.order`. Secrets never go here (hard rule 5): API keys live in
   the Keychain.
+- **Sources:** `sources.order` (the user's order; defaults to CurseForge, Wago, WoWInterface,
+  GitHub, with sources missing from a stored order appended) and `sources.enabled`. **No source is
+  enabled until the user chooses in onboarding**, so nothing is contacted before they agree.
+- **Mappings** (migration 2, table `mapping`) record which source project each installed addon
+  comes from: one row per game version folder, addon (its group's root folder) and source, with
+  the project ID, channel, how it was matched (`tocId`, `fingerprint`, `name`, `user`) and whether
+  the user confirmed it. Enumerated columns have `CHECK` constraints, and a value the app doesn't
+  know is reported as an error rather than guessed. **This is the only source-related data
+  stored** (ADR-0010). Project details and releases are fetched when the user checks.
 - Inspect a local database with `sqlite3 "$HOME/Library/Application Support/app.addonium.addonium/state.db"`.
 
 ## Source clients

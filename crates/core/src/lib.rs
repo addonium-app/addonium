@@ -13,6 +13,7 @@ use serde::Serialize;
 
 mod addon;
 mod game;
+mod mapping;
 mod store;
 
 pub use addon::{
@@ -20,7 +21,8 @@ pub use addon::{
     SourceIdList, SourceLink,
 };
 pub use game::{GameVersion, InstallState, WowInstall, launcher_games};
-pub use store::{Store, StoreError};
+pub use mapping::{Channel, DEFAULT_SOURCE_ORDER, Mapping, MatchedBy};
+pub use store::{SOURCE_ORDER, SOURCES_ENABLED, Store, StoreError};
 
 /// Basic facts about the running application, shown in the UI.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

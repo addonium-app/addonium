@@ -15,9 +15,9 @@ use addonium_toc::ClientFamily;
 use reqwest::header::HeaderName;
 use serde::Deserialize;
 
-use crate::model::{Channel, Distribution, Module, Project, Release};
+use crate::model::{Distribution, Module, Project, Release};
 use crate::time::rfc3339_ms;
-use crate::{Http, Policy, Secret, Source, SourceClient, SourceError};
+use crate::{Channel, Http, Policy, Secret, Source, SourceClient, SourceError};
 
 /// The public API.
 pub const BASE_URL: &str = "https://api.curseforge.com";

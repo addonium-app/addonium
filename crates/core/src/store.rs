@@ -5,10 +5,13 @@
 
 use std::path::Path;
 
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use thiserror::Error;
+
+use crate::mapping::StoredName;
+use crate::{DEFAULT_SOURCE_ORDER, Mapping, Source};
 
 /// Ordered schema migrations. Append only: never edit or reorder a step that has shipped.
 const MIGRATIONS: &[&str] = &[
@@ -17,7 +20,28 @@ const MIGRATIONS: &[&str] = &[
         key   TEXT PRIMARY KEY NOT NULL,
         value TEXT NOT NULL
     ) STRICT;",
+    // 2: which source project each installed addon maps to (ADR-0010: mappings only, never
+    // source API data). One row per game version, addon and source.
+    "CREATE TABLE mapping (
+        game_folder TEXT NOT NULL,
+        addon       TEXT NOT NULL,
+        source      TEXT NOT NULL
+                    CHECK (source IN ('curseforge', 'wago', 'wowinterface', 'github')),
+        project_id  TEXT NOT NULL CHECK (length(project_id) > 0),
+        channel     TEXT NOT NULL DEFAULT 'stable'
+                    CHECK (channel IN ('stable', 'beta', 'alpha')),
+        matched_by  TEXT NOT NULL
+                    CHECK (matched_by IN ('tocId', 'fingerprint', 'name', 'user')),
+        confirmed   INTEGER NOT NULL DEFAULT 0 CHECK (confirmed IN (0, 1)),
+        PRIMARY KEY (game_folder, addon, source)
+    ) STRICT;",
 ];
+
+/// Setting key: the user's source order (a JSON list of sources).
+pub const SOURCE_ORDER: &str = "sources.order";
+
+/// Setting key: the sources the user enabled (a JSON list of sources).
+pub const SOURCES_ENABLED: &str = "sources.enabled";
 
 #[derive(Debug, Error)]
 pub enum StoreError {
@@ -35,6 +59,29 @@ pub enum StoreError {
     Sqlite(#[from] rusqlite::Error),
     #[error("couldn't encode or decode a setting: {0}")]
     Json(#[from] serde_json::Error),
+    #[error("unexpected value {value:?} in column {column}")]
+    BadValue { column: &'static str, value: String },
+}
+
+fn stored<T: StoredName>(
+    row: &Row<'_>,
+    index: usize,
+    column: &'static str,
+) -> Result<T, StoreError> {
+    let value: String = row.get(index)?;
+    T::from_stored(&value).ok_or(StoreError::BadValue { column, value })
+}
+
+fn mapping_from_row(row: &Row<'_>) -> Result<Mapping, StoreError> {
+    Ok(Mapping {
+        game_folder: row.get(0)?,
+        addon: row.get(1)?,
+        source: stored(row, 2, "source")?,
+        project_id: row.get(3)?,
+        channel: stored(row, 4, "channel")?,
+        matched_by: stored(row, 5, "matched_by")?,
+        confirmed: row.get(6)?,
+    })
 }
 
 /// Number of schema steps this build knows.
@@ -130,6 +177,116 @@ impl Store {
         )?;
         Ok(())
     }
+
+    /// The user's source order. Defaults to [`DEFAULT_SOURCE_ORDER`]; sources missing from a
+    /// stored order (added by a later version) are appended in default order.
+    ///
+    /// # Errors
+    ///
+    /// Fails on a database error or unreadable setting.
+    pub fn source_order(&self) -> Result<Vec<Source>, StoreError> {
+        let mut order: Vec<Source> = self.setting(SOURCE_ORDER)?.unwrap_or_default();
+        let mut seen = std::collections::HashSet::new();
+        order.retain(|s| seen.insert(*s));
+        for source in DEFAULT_SOURCE_ORDER {
+            if !order.contains(&source) {
+                order.push(source);
+            }
+        }
+        Ok(order)
+    }
+
+    /// Stores the user's source order.
+    ///
+    /// # Errors
+    ///
+    /// Fails on a database error.
+    pub fn set_source_order(&self, order: &[Source]) -> Result<(), StoreError> {
+        self.set_setting(SOURCE_ORDER, order)
+    }
+
+    /// The sources the user enabled. **None until the user chooses** in onboarding, so nothing
+    /// is contacted before they agree (hard rule 8).
+    ///
+    /// # Errors
+    ///
+    /// Fails on a database error or unreadable setting.
+    pub fn enabled_sources(&self) -> Result<Vec<Source>, StoreError> {
+        Ok(self.setting(SOURCES_ENABLED)?.unwrap_or_default())
+    }
+
+    /// Stores the enabled sources.
+    ///
+    /// # Errors
+    ///
+    /// Fails on a database error.
+    pub fn set_enabled_sources(&self, sources: &[Source]) -> Result<(), StoreError> {
+        self.set_setting(SOURCES_ENABLED, sources)
+    }
+
+    /// Every mapping for a game version, ordered by addon and source.
+    ///
+    /// # Errors
+    ///
+    /// Fails on a database error or an unexpected stored value.
+    pub fn mappings(&self, game_folder: &str) -> Result<Vec<Mapping>, StoreError> {
+        let mut statement = self.conn.prepare(
+            "SELECT game_folder, addon, source, project_id, channel, matched_by, confirmed
+             FROM mapping WHERE game_folder = ?1 ORDER BY addon, source",
+        )?;
+        let mut rows = statement.query(params![game_folder])?;
+        let mut out = Vec::new();
+        while let Some(row) = rows.next()? {
+            out.push(mapping_from_row(row)?);
+        }
+        Ok(out)
+    }
+
+    /// Creates or replaces the mapping for its game version, addon and source.
+    ///
+    /// # Errors
+    ///
+    /// Fails on a database error (including an empty project ID).
+    pub fn put_mapping(&self, mapping: &Mapping) -> Result<(), StoreError> {
+        self.conn.execute(
+            "INSERT INTO mapping
+                (game_folder, addon, source, project_id, channel, matched_by, confirmed)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+             ON CONFLICT (game_folder, addon, source) DO UPDATE SET
+                project_id = excluded.project_id,
+                channel    = excluded.channel,
+                matched_by = excluded.matched_by,
+                confirmed  = excluded.confirmed",
+            params![
+                mapping.game_folder,
+                mapping.addon,
+                mapping.source.stored(),
+                mapping.project_id,
+                mapping.channel.stored(),
+                mapping.matched_by.stored(),
+                mapping.confirmed,
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Removes one mapping. Removing one that doesn't exist is fine.
+    ///
+    /// # Errors
+    ///
+    /// Fails on a database error.
+    pub fn delete_mapping(
+        &self,
+        game_folder: &str,
+        addon: &str,
+        source: Source,
+    ) -> Result<(), StoreError> {
+        self.conn.execute(
+            "DELETE FROM mapping WHERE game_folder = ?1 AND addon = ?2 AND source = ?3",
+            params![game_folder, addon, source.stored()],
+        )?;
+        Ok(())
+    }
 }
 
 /// Applies the steps not yet recorded in `PRAGMA user_version`, each in its own transaction.
@@ -157,6 +314,7 @@ fn migrate(conn: &mut Connection, steps: &[&str]) -> Result<(), StoreError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{Channel, MatchedBy};
 
     #[test]
     fn fresh_database_is_fully_migrated() {
@@ -221,6 +379,168 @@ mod tests {
             Store::open(&path),
             Err(StoreError::SchemaTooNew { found, supported }) if found == latest_version() + 1 && supported == latest_version()
         ));
+    }
+
+    fn mapping(addon: &str, source: Source, project: &str) -> Mapping {
+        Mapping {
+            game_folder: "_forever_".to_owned(),
+            addon: addon.to_owned(),
+            source,
+            project_id: project.to_owned(),
+            channel: Channel::Stable,
+            matched_by: MatchedBy::Fingerprint,
+            confirmed: false,
+        }
+    }
+
+    #[test]
+    fn mappings_round_trip_replace_and_delete() {
+        let store = Store::open_in_memory().expect("opens");
+        let dbm_cf = mapping("DBM-Core", Source::Curseforge, "3358");
+        let dbm_wowi = Mapping {
+            matched_by: MatchedBy::TocId,
+            ..mapping("DBM-Core", Source::Wowinterface, "8814")
+        };
+        store.put_mapping(&dbm_cf).expect("put");
+        store.put_mapping(&dbm_wowi).expect("put second source");
+        let other_game = Mapping {
+            game_folder: "_classic_era_".to_owned(),
+            ..mapping("Questie", Source::Curseforge, "334372")
+        };
+        store.put_mapping(&other_game).expect("put other game");
+        assert_eq!(
+            store.mappings("_forever_").expect("list"),
+            vec![dbm_cf.clone(), dbm_wowi.clone()]
+        );
+
+        let confirmed = Mapping {
+            confirmed: true,
+            channel: Channel::Beta,
+            matched_by: MatchedBy::User,
+            ..dbm_cf.clone()
+        };
+        store.put_mapping(&confirmed).expect("replace");
+        assert_eq!(
+            store.mappings("_forever_").expect("list"),
+            vec![confirmed, dbm_wowi]
+        );
+
+        store
+            .delete_mapping("_forever_", "DBM-Core", Source::Wowinterface)
+            .expect("delete");
+        store
+            .delete_mapping("_forever_", "DBM-Core", Source::Wowinterface)
+            .expect("again");
+        assert_eq!(store.mappings("_forever_").expect("list").len(), 1);
+        assert_eq!(
+            store.mappings("_classic_era_").expect("list"),
+            vec![other_game]
+        );
+    }
+
+    #[test]
+    fn mapping_constraints_reject_bad_rows() {
+        let store = Store::open_in_memory().expect("opens");
+        assert!(
+            store
+                .put_mapping(&mapping("X", Source::Curseforge, ""))
+                .is_err(),
+            "empty project id"
+        );
+        let bad = store.conn.execute(
+            "INSERT INTO mapping (game_folder, addon, source, project_id, matched_by)
+             VALUES ('_retail_', 'X', 'nowhere', '1', 'tocId')",
+            [],
+        );
+        assert!(bad.is_err(), "unknown source");
+        // A value written by something else is reported, not trusted.
+        store
+            .conn
+            .execute_batch(
+                "PRAGMA ignore_check_constraints = ON;
+                INSERT INTO mapping (game_folder, addon, source, project_id, channel, matched_by)
+                VALUES ('_retail_', 'X', 'curseforge', '1', 'nightly', 'tocId');
+                PRAGMA ignore_check_constraints = OFF;",
+            )
+            .expect("forced insert");
+        assert!(matches!(
+            store.mappings("_retail_"),
+            Err(StoreError::BadValue {
+                column: "channel",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn source_order_and_enabled_sources() {
+        let store = Store::open_in_memory().expect("opens");
+        assert_eq!(
+            store.source_order().expect("order"),
+            DEFAULT_SOURCE_ORDER.to_vec()
+        );
+        assert!(
+            store.enabled_sources().expect("enabled").is_empty(),
+            "nothing enabled by default"
+        );
+
+        store
+            .set_source_order(&[
+                Source::Wowinterface,
+                Source::Curseforge,
+                Source::Wowinterface,
+            ])
+            .expect("set");
+        assert_eq!(
+            store.source_order().expect("order"),
+            vec![
+                Source::Wowinterface,
+                Source::Curseforge,
+                Source::Wago,
+                Source::Github
+            ],
+            "duplicates dropped, missing sources appended"
+        );
+        store
+            .set_enabled_sources(&[Source::Curseforge, Source::Wowinterface])
+            .expect("set");
+        assert_eq!(
+            store.enabled_sources().expect("enabled"),
+            vec![Source::Curseforge, Source::Wowinterface]
+        );
+        let raw: String = store
+            .conn
+            .query_row(
+                "SELECT value FROM setting WHERE key = ?1",
+                params![SOURCE_ORDER],
+                |r| r.get(0),
+            )
+            .expect("raw");
+        assert_eq!(raw, r#"["wowinterface","curseforge","wowinterface"]"#);
+    }
+
+    #[test]
+    fn upgrades_a_version_1_database() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("state.db");
+        {
+            let mut conn = Connection::open(&path).expect("raw open");
+            migrate(&mut conn, &MIGRATIONS[..1]).expect("v1");
+            conn.execute(
+                "INSERT INTO setting (key, value) VALUES ('launcher.order', '[]')",
+                [],
+            )
+            .expect("v1 data");
+        }
+        let store = Store::open(&path).expect("upgrades");
+        assert_eq!(store.schema_version().expect("version"), latest_version());
+        assert_eq!(
+            store
+                .setting::<Vec<String>>("launcher.order")
+                .expect("kept"),
+            Some(vec![])
+        );
+        assert!(store.mappings("_retail_").expect("table exists").is_empty());
     }
 
     #[test]

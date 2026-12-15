@@ -1,6 +1,6 @@
 //! Installed addons as the UI shows them: logical addons made of one or more folders.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// How an addon's TOC `## Interface` relates to the game version.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -33,7 +33,7 @@ pub enum AddonStatus {
 }
 
 /// A source site that hosts the addon, from the IDs in its TOC.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub enum Source {
