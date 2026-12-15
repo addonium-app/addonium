@@ -63,6 +63,25 @@ built-in `core` library. Folder names stay short.
   no remote scripts, styles or connections, only Tauri's IPC channel. The dev server gets a
   slightly looser policy for hot reload (`devCsp` in `tauri.conf.json`).
 
+## State database
+
+The local state lives in one SQLite file (ADR-0009):
+`~/Library/Application Support/app.addonium.addonium/state.db`.
+
+- `addonium-core::Store` opens it at startup, in WAL mode with foreign keys on. The app shares one
+  `Store` behind a mutex, and commands use it off the async runtime threads
+  (`spawn_blocking`).
+- **Migrations** are the append-only `MIGRATIONS` list in `crates/core/src/store.rs`.
+  `PRAGMA user_version` records how many have run, and each runs in its own transaction, so a
+  failing step rolls back and leaves the previous schema intact. Never edit or reorder a shipped
+  step; add a new one.
+- A database written by a **newer** Addonium (higher `user_version`) is refused with an
+  explanation rather than opened. Downgrades aren't supported.
+- **Settings** are a key/value table with JSON values (`Store::setting` / `set_setting`). Keys are
+  namespaced, for example `launcher.order`. Secrets never go here (hard rule 5): API keys live in
+  the Keychain.
+- Inspect a local database with `sqlite3 "$HOME/Library/Application Support/app.addonium.addonium/state.db"`.
+
 ## Security posture of the shell
 
 - **Capabilities:** the main window gets only what the UI needs
