@@ -43,6 +43,18 @@ cargo test -p addonium-toc -- --ignored --nocapture        # parse every TOC, TO
 
 They print what they found, which is useful for spotting behaviour that doesn't match the game.
 
+## Live API tests (opt-in)
+
+Source clients are tested against a local mock server with synthetic responses. A few `#[ignore]`d
+tests talk to the real APIs, with keys read from 1Password only for that run:
+
+```sh
+ADDONIUM_CF_KEY="$(op read 'op://Addonium/Addonium CF API key/password')" \
+  cargo test -p addonium-sources -- --ignored --nocapture
+```
+
+They never run in CI, and they never print keys.
+
 ## Generated TypeScript bindings
 
 `cargo test` regenerates `ui/src/lib/bindings/`. CI fails if the committed bindings differ, so

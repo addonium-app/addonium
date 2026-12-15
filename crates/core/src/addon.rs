@@ -40,6 +40,7 @@ pub enum Source {
     Curseforge,
     Wago,
     Wowinterface,
+    Github,
 }
 
 /// A link to the addon's page on a source site.
