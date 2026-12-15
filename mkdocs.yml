@@ -45,4 +45,5 @@ nav:
           - "0005 SavedVariables parsed as data only": developers/adr/0005-savedvariables-as-data.md
           - "0006 macOS first, cross-platform stack": developers/adr/0006-macos-first.md
           - "0007 GitHub as primary forge": developers/adr/0007-github-primary-forge.md
+          - "0008 Updater endpoint on our own domain": developers/adr/0008-updater-endpoint-own-domain.md
           - Template: developers/adr/template.md

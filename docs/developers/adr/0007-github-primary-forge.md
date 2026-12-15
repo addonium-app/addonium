@@ -1,6 +1,6 @@
 # ADR-0007: GitHub as primary forge
 
-- **Status:** Accepted
+- **Status:** Accepted; the updater-manifest location is superseded by [ADR-0008](0008-updater-endpoint-own-domain.md)
 - **Date:** 2026-12-15
 
 ## Context

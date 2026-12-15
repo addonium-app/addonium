@@ -8,10 +8,11 @@ with the same name, and each bullet has a matching issue. Claude Code creates an
 - GitHub Actions CI: fmt, clippy, tests, svelte-check, eslint, `mkdocs build --strict`
 - Required status checks on the `main-protection` ruleset once CI exists
 - Docs published to GitHub Pages at docs.addonium.app
+- Project website at addonium.app (separate repo [`addonium-app/website`](https://github.com/addonium-app/website), tracked there): landing, download, privacy policy, terms, `security.txt`, and the updater manifest at `addonium.app/updates/latest.json` (ADR-0008)
 - gitleaks pre-commit hook
 - Codemagic macOS pipeline: build, sign (Developer ID Application), notarize, staple, on a hello-world build
 - Tauri updater key wired in (key supplied by the maintainer via CI secrets)
-- ADR: DB library choice
+- ADR: DB library choice (ADR-0009)
 - Docs: local dev setup, CI and signing pages
 
 ## M1: Discovery and parsing
