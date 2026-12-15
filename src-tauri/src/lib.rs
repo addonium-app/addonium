@@ -126,6 +126,19 @@ async fn addon_scan(app: AppHandle, folder: String) -> Result<AddonScan, String>
     .await
 }
 
+/// Opens a source page (Wago, WoWInterface) in the default browser. Only URLs in the exact
+/// formats the scan generates are accepted (validated IPC input); a user click triggers it.
+#[tauri::command]
+fn open_source_link(app: AppHandle, url: String) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    if !addonium_toc::is_source_url(&url) {
+        return Err("not a source page link".to_owned());
+    }
+    app.opener()
+        .open_url(url, None::<&str>)
+        .map_err(|e| e.to_string())
+}
+
 /// The game's icon from its installed app bundle, as a `data:` URL (allowed by the CSP), or
 /// `None`. Only accepts a folder name that discovery currently finds (validated IPC input).
 #[tauri::command]
@@ -193,6 +206,7 @@ async fn install_update(app: AppHandle) -> Result<(), String> {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             // The state database (ADR-0009), opened once and shared with commands, which use it
             // off the async runtime threads.
@@ -209,6 +223,7 @@ pub fn run() {
             set_launcher_order,
             game_icon,
             addon_scan,
+            open_source_link,
             check_for_update,
             install_update
         ])

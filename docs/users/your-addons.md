@@ -15,18 +15,25 @@ Many addons come as several folders, such as a core plus modules or language pac
 groups those into **one entry**, so the list shows addons the way you think of them, not
 folders. The line at the top counts both, for example *18 addons · 73 folders*.
 
-Each entry shows the addon's name and version, plus small labels:
+Each row starts with a **status icon**:
 
-- **CurseForge**, **Wago**, **WoWInterface**: the sites the addon's author says it's published
-  on.
-- **13 folders**: how many folders this addon is made of.
-- **Out of date**: none of the addon's folders say they support this game version, so the game
-  treats it as out of date. That's normal for packs that also include modules for other game
-  versions.
-- **Not for this game version**: the author marked the addon for other game versions only.
+| Icon | Meaning |
+|---|---|
+| Green circle with a check | Up to date (for addons Addonium manages) |
+| Yellow triangle with an exclamation mark | An update is available (for addons Addonium manages) |
+| Orange circle with an exclamation mark | Out of date for this game version: none of its folders say they support it. That's normal for packs that also include modules for other game versions. |
+| Grey circle with a slash | Not for this game version: the author marked it for other game versions only |
+| Hollow grey circle | Not managed by Addonium yet: the addon is there, but Addonium didn't install it |
 
-Click an entry to see its author, its description, and every folder in it, with the reason each
-folder was grouped.
+Then come the addon's **version**, when it was **updated at its source** (shown once Addonium has
+matched it to the site it comes from), and when it was **updated on your Mac**. For addons
+Addonium installs, a label at the end shows **which site it was downloaded from**.
+
+Hover over an icon to see what it means.
+
+Click a row to see the addon's author and description, buttons to **open its page on each site**
+it's published on (Wago, WoWInterface; CurseForge once the addon is matched), and every folder it's
+made of, with the reason each folder was grouped. Links open in your web browser.
 
 <!-- screenshot: Addons pane with grouped addons -->
 

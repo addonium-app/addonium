@@ -15,6 +15,42 @@ pub enum InterfaceStatus {
     Unknown,
 }
 
+/// The status icon shown first on each addon row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub enum AddonStatus {
+    /// Managed by Addonium and at the latest release (from M3).
+    UpToDate,
+    /// Managed by Addonium and a newer release exists (from M3).
+    UpdateAvailable,
+    /// None of its folders list this game version's interface number.
+    OutOfDate,
+    /// `## AllowLoadGameType` excludes this game version.
+    NotForThisVersion,
+    /// Found on disk but not (yet) managed by Addonium.
+    NotManaged,
+}
+
+/// A source site that hosts the addon, from the IDs in its TOC.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub enum Source {
+    Curseforge,
+    Wago,
+    Wowinterface,
+}
+
+/// A link to the addon's page on a source site.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct SourceLink {
+    pub source: Source,
+    pub url: String,
+}
+
 /// Why a folder was grouped into an addon (most to least certain).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -59,7 +95,7 @@ pub struct AddonFolder {
 }
 
 /// A logical addon: its main folder plus any folders grouped with it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct InstalledAddon {
@@ -75,6 +111,17 @@ pub struct InstalledAddon {
     pub interface_status: InterfaceStatus,
     /// `## AllowLoadGameType` verdict for this game version, when it can be judged.
     pub load_allowed: Option<bool>,
+    /// What the row's status icon shows.
+    pub status: AddonStatus,
+    /// When the addon was last installed or replaced on disk: the newest creation time of its
+    /// folders, in milliseconds since the Unix epoch.
+    pub updated_locally_ms: Option<f64>,
+    /// When the source last released it (milliseconds since the epoch); known after matching (M2).
+    pub updated_at_source_ms: Option<f64>,
+    /// Where Addonium downloaded it from, for addons it manages (M3).
+    pub managed_from: Option<Source>,
+    /// Pages on source sites, from the TOC's project IDs.
+    pub links: Vec<SourceLink>,
     /// Main folder first, then the rest by name.
     pub folders: Vec<AddonFolder>,
     /// When grouping was ambiguous: the addons this one might belong to.
@@ -82,7 +129,7 @@ pub struct InstalledAddon {
 }
 
 /// Result of reading one game version's `Interface/AddOns`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct AddonScan {

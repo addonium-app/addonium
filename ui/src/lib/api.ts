@@ -4,24 +4,30 @@
 import { invoke } from '@tauri-apps/api/core'
 import type { AddonFolder } from './bindings/AddonFolder'
 import type { AddonScan } from './bindings/AddonScan'
+import type { AddonStatus } from './bindings/AddonStatus'
 import type { AppInfo } from './bindings/AppInfo'
 import type { GameVersion } from './bindings/GameVersion'
 import type { GroupReason } from './bindings/GroupReason'
 import type { InstalledAddon } from './bindings/InstalledAddon'
 import type { InstallState } from './bindings/InstallState'
 import type { InterfaceStatus } from './bindings/InterfaceStatus'
+import type { Source } from './bindings/Source'
+import type { SourceLink } from './bindings/SourceLink'
 import type { UpdateInfo } from './bindings/UpdateInfo'
 import type { WowInstall } from './bindings/WowInstall'
 
 export type {
   AddonFolder,
   AddonScan,
+  AddonStatus,
   AppInfo,
   GameVersion,
   GroupReason,
   InstalledAddon,
   InstallState,
   InterfaceStatus,
+  Source,
+  SourceLink,
   UpdateInfo,
   WowInstall,
 }
@@ -48,6 +54,11 @@ export function setLauncherOrder(order: string[]): Promise<void> {
 /** Installed addons for a game version, grouped (read-only; cached until they change). */
 export function addonScan(folder: string): Promise<AddonScan> {
   return invoke<AddonScan>('addon_scan', { folder })
+}
+
+/** Opens a source page in the browser (only links the scan generated are accepted). */
+export function openSourceLink(url: string): Promise<void> {
+  return invoke('open_source_link', { url })
 }
 
 /** The game's own app icon as a data: URL, or null. */

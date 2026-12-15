@@ -16,7 +16,8 @@ mod game;
 mod store;
 
 pub use addon::{
-    AddonFolder, AddonScan, GroupReason, InstalledAddon, InterfaceStatus, SourceIdList,
+    AddonFolder, AddonScan, AddonStatus, GroupReason, InstalledAddon, InterfaceStatus, Source,
+    SourceIdList, SourceLink,
 };
 pub use game::{GameVersion, InstallState, WowInstall, launcher_games};
 pub use store::{Store, StoreError};

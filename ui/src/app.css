@@ -34,6 +34,13 @@
   box-sizing: border-box;
 }
 
+html,
+body {
+  height: 100%;
+  /* App shell: only panes scroll, never the window's document. */
+  overflow: hidden;
+}
+
 body {
   margin: 0;
 }

@@ -2,13 +2,77 @@
 
 use std::path::Path;
 
-use addonium_core::{AddonFolder, AddonScan, InstalledAddon, InterfaceStatus, SourceIdList};
+use addonium_core::{
+    AddonFolder, AddonScan, AddonStatus, InstalledAddon, InterfaceStatus, Source, SourceIdList,
+    SourceLink,
+};
 
 use crate::group::{FolderInput, group_folders};
 use crate::select::{
     ClientFamily, Compatibility, choose_toc, compatibility, interface_from_version, load_allowed,
 };
 use crate::toc::{Toc, parse_toc};
+
+/// Links to the addon's pages, built from TOC project IDs. URL formats verified 2026-12-15 (an
+/// unknown ID gives 404). CurseForge page URLs need the project slug, which only its API returns,
+/// so that link comes with matching (M2).
+fn source_links(ids: &SourceIdList) -> Vec<SourceLink> {
+    let mut links = Vec::new();
+    if let Some(id) = ids
+        .wago
+        .as_deref()
+        .filter(|id| id.chars().all(char::is_alphanumeric))
+    {
+        links.push(SourceLink {
+            source: Source::Wago,
+            url: format!("https://addons.wago.io/addons/{id}"),
+        });
+    }
+    if let Some(id) = ids
+        .wowinterface
+        .as_deref()
+        .filter(|id| id.chars().all(|c| c.is_ascii_digit()))
+    {
+        links.push(SourceLink {
+            source: Source::Wowinterface,
+            url: format!("https://www.wowinterface.com/downloads/info{id}"),
+        });
+    }
+    links
+}
+
+/// Whether `url` is exactly a source page link that [`source_links`] can produce. Used to refuse
+/// anything else before opening a URL in the browser.
+#[must_use]
+pub fn is_source_url(url: &str) -> bool {
+    if let Some(id) = url.strip_prefix("https://addons.wago.io/addons/") {
+        return !id.is_empty() && id.chars().all(char::is_alphanumeric);
+    }
+    if let Some(id) = url.strip_prefix("https://www.wowinterface.com/downloads/info") {
+        return !id.is_empty() && id.chars().all(|c| c.is_ascii_digit());
+    }
+    false
+}
+
+/// When a folder was created on disk (its last install or replacement), falling back to its
+/// modification time. Milliseconds since the Unix epoch.
+fn folder_time_ms(dir: &Path) -> Option<f64> {
+    let meta = std::fs::metadata(dir).ok()?;
+    let time = meta.created().or_else(|_| meta.modified()).ok()?;
+    let since = time.duration_since(std::time::UNIX_EPOCH).ok()?;
+    #[allow(clippy::cast_precision_loss)] // ms since 1970 fit an f64 exactly for ~285,000 years
+    Some(since.as_millis() as f64)
+}
+
+fn row_status(load_allowed: Option<bool>, interface: InterfaceStatus) -> AddonStatus {
+    if load_allowed == Some(false) {
+        AddonStatus::NotForThisVersion
+    } else if interface == InterfaceStatus::OutOfDate {
+        AddonStatus::OutOfDate
+    } else {
+        AddonStatus::NotManaged
+    }
+}
 
 /// Sort key that ignores decorative leading punctuation (`<DBM Core> Main` sorts under D).
 fn sort_key(title: &str) -> String {
@@ -112,6 +176,13 @@ pub fn scan_addons(addons_dir: &Path, game_version: Option<&str>) -> std::io::Re
                     })
                 })
                 .collect();
+            let interface_status = best_status(folders.iter().map(|f| f.interface_status));
+            let load_allowed = load_allowed(root_toc, family);
+            let updated_locally_ms = folders
+                .iter()
+                .filter_map(|f| folder_time_ms(&addons_dir.join(&f.name)))
+                .reduce(f64::max);
+            let links = source_links(&ids);
             Some(InstalledAddon {
                 id: group.root.clone(),
                 title: root_toc.title(None).unwrap_or_else(|| group.root.clone()),
@@ -119,8 +190,13 @@ pub fn scan_addons(addons_dir: &Path, game_version: Option<&str>) -> std::io::Re
                 author: root_toc.author(),
                 notes: root_toc.notes(None),
                 source_ids: ids,
-                interface_status: best_status(folders.iter().map(|f| f.interface_status)),
-                load_allowed: load_allowed(root_toc, family),
+                interface_status,
+                load_allowed,
+                status: row_status(load_allowed, interface_status),
+                updated_locally_ms,
+                updated_at_source_ms: None,
+                managed_from: None,
+                links,
                 folders,
                 ambiguous_with: group.ambiguous_with,
             })
@@ -284,6 +360,85 @@ mod tests {
         let scan = scan_addons(tmp.path(), Some("1.60.1")).expect("scans");
         assert_eq!(scan.addons.len(), 1);
         assert_eq!(scan.addons[0].interface_status, InterfaceStatus::Current);
+    }
+
+    #[test]
+    fn links_and_status() {
+        let ids = SourceIdList {
+            curseforge: Some("3358".to_owned()),
+            wago: Some("qv633o6b".to_owned()),
+            wowinterface: Some("25792".to_owned()),
+        };
+        assert_eq!(
+            source_links(&ids),
+            vec![
+                SourceLink {
+                    source: Source::Wago,
+                    url: "https://addons.wago.io/addons/qv633o6b".to_owned()
+                },
+                SourceLink {
+                    source: Source::Wowinterface,
+                    url: "https://www.wowinterface.com/downloads/info25792".to_owned()
+                },
+            ]
+        );
+        let odd = SourceIdList {
+            curseforge: None,
+            wago: Some("../x".to_owned()),
+            wowinterface: Some("12a".to_owned()),
+        };
+        assert!(
+            source_links(&odd).is_empty(),
+            "IDs that could alter the URL are dropped"
+        );
+        assert_eq!(
+            row_status(Some(false), InterfaceStatus::Current),
+            AddonStatus::NotForThisVersion
+        );
+        assert_eq!(
+            row_status(None, InterfaceStatus::OutOfDate),
+            AddonStatus::OutOfDate
+        );
+        assert_eq!(
+            row_status(Some(true), InterfaceStatus::Current),
+            AddonStatus::NotManaged
+        );
+    }
+
+    #[test]
+    fn only_generated_source_urls_are_allowed() {
+        assert!(is_source_url("https://addons.wago.io/addons/qv633o6b"));
+        assert!(is_source_url(
+            "https://www.wowinterface.com/downloads/info25792"
+        ));
+        for bad in [
+            "https://addons.wago.io/addons/",
+            "https://addons.wago.io/addons/x/../../evil",
+            "https://addons.wago.io/addons/x?y=1",
+            "http://addons.wago.io/addons/abc",
+            "https://www.wowinterface.com/downloads/info12a",
+            "https://evil.example/https://addons.wago.io/addons/abc",
+            "file:///etc/passwd",
+            "",
+        ] {
+            assert!(!is_source_url(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn reports_when_folders_were_installed() {
+        let scan = fixture();
+        let core = scan
+            .addons
+            .iter()
+            .find(|a| a.id == "BossMods-Core")
+            .expect("core");
+        assert!(
+            core.updated_locally_ms
+                .is_some_and(|ms| ms > 1_600_000_000_000.0)
+        );
+        assert_eq!(core.updated_at_source_ms, None);
+        assert_eq!(core.managed_from, None);
     }
 
     #[test]
