@@ -12,7 +12,7 @@
 - [ ] CI: GitHub Actions and Codemagic macOS builds
 - [ ] Docs publishing (GitHub Pages at docs.addonium.app)
 - [ ] Signing, notarization and the updater key
-- [ ] Release process (GitHub Releases, updater manifest)
+- [ ] Release process (GitHub Releases, website deploy for the updater manifest)
 - [ ] Source client notes (CurseForge, Wago, WoWInterface, GitHub)
 - [ ] Battle.net / Agent integration notes (undocumented behaviour, observed via traffic capture)
 
