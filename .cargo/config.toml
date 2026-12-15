@@ -1,0 +1,3 @@
+[env]
+# ts-rs writes TypeScript bindings here when `cargo test` runs (see docs/developers/architecture.md).
+TS_RS_EXPORT_DIR = { value = "ui/src/lib/bindings", relative = true }

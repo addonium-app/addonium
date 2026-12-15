@@ -1,20 +1,14 @@
-// Typed wrappers around Tauri commands. Each wrapper mirrors one #[tauri::command]
-// in src-tauri; keep names and shapes in sync (typed bindings are tracked separately).
+// Typed wrappers around Tauri commands. Each wrapper mirrors one #[tauri::command] in
+// src-tauri. The data types come from ./bindings, generated from the Rust structs by ts-rs
+// (`cargo test`), so their shapes can't drift; CI fails if the bindings are stale.
 import { invoke } from '@tauri-apps/api/core'
+import type { AppInfo } from './bindings/AppInfo'
+import type { UpdateInfo } from './bindings/UpdateInfo'
 
-export interface AppInfo {
-  name: string
-  version: string
-}
+export type { AppInfo, UpdateInfo }
 
 export function getAppInfo(): Promise<AppInfo> {
   return invoke<AppInfo>('app_info')
-}
-
-export interface UpdateInfo {
-  version: string
-  notes: string | null
-  date: string | null
 }
 
 /** Asks addonium.app for a newer version. Only call on a user action (hard rule 8). */

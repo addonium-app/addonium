@@ -52,8 +52,13 @@ built-in `core` library. Folder names stay short.
 
 - `ui/` is plain Svelte 5 with Vite and strict TypeScript. There's no SvelteKit: a desktop app has
   no server rendering or URL routing to benefit from.
-- `ui/src/lib/api.ts` holds typed wrappers, one per Tauri command, kept in sync with the Rust side
-  by hand for now. Generated bindings are tracked in [#51](https://github.com/addonium-app/addonium/issues/51).
+- **Typed bindings:** data types that cross into the UI live in Rust (mostly `addonium-core`) and
+  derive `ts_rs::TS` under `cfg(test)`. Running `cargo test` writes their TypeScript definitions to
+  `ui/src/lib/bindings/` (committed, never edited by hand). CI fails if they're stale. The
+  production build carries no ts-rs code.
+- `ui/src/lib/api.ts` holds one hand-written wrapper per Tauri command, typed with those bindings.
+  Command names and arguments aren't generated. `tauri-specta` would generate them too, but its
+  Tauri 2 line is still a release candidate; revisit when it's stable (#51).
 - In production the UI loads from Tauri's custom protocol under a strict Content Security Policy:
   no remote scripts, styles or connections, only Tauri's IPC channel. The dev server gets a
   slightly looser policy for hot reload (`devCsp` in `tauri.conf.json`).

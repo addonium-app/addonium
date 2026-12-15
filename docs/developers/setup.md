@@ -54,7 +54,9 @@ All of these must pass before a PR is ready; CI runs the same commands on every 
 
 - Logic goes in a crate under `crates/`, with unit tests. `src-tauri` only wires commands (see the
   [architecture overview](architecture.md)).
-- A new Tauri command needs a matching typed wrapper in `ui/src/lib/api.ts`.
+- A new Tauri command needs a matching typed wrapper in `ui/src/lib/api.ts`. Types it returns live
+  in Rust with `#[cfg_attr(test, derive(ts_rs::TS), ts(export))]`; run `cargo test` and commit
+  the regenerated `ui/src/lib/bindings/`.
 - Behaviour changes update the relevant docs page in the same PR.
 - `local/` is ignored by git. Use it for private notes and, during early prototyping, recorded
   API responses. Delete recorded responses before committing the code that used them.

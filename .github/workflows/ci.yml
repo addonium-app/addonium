@@ -54,6 +54,14 @@ jobs:
         run: mkdir -p ui/dist && echo '<!doctype html><title>stub</title>' > ui/dist/index.html
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
+      # cargo test regenerates the ts-rs bindings; committed copies must match.
+      - name: TypeScript bindings are up to date
+        run: |
+          if [ -n "$(git status --porcelain -- ui/src/lib/bindings)" ]; then
+            git status --porcelain -- ui/src/lib/bindings
+            echo "::error::ui/src/lib/bindings is stale. Run 'cargo test --workspace' and commit the result."
+            exit 1
+          fi
 
   rust-deny:
     name: "rust: deny"
