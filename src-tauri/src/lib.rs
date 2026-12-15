@@ -4,8 +4,7 @@
 //! `crates/*` workspace members, where it is unit-tested. The updater commands are glue
 //! around `tauri-plugin-updater` and live here because they need the Tauri app handle.
 
-use addonium_core::AppInfo;
-use serde::Serialize;
+use addonium_core::{AppInfo, UpdateInfo};
 use tauri::AppHandle;
 use tauri_plugin_updater::{Error as UpdaterError, UpdaterExt};
 
@@ -13,14 +12,6 @@ use tauri_plugin_updater::{Error as UpdaterError, UpdaterExt};
 #[tauri::command]
 fn app_info() -> AppInfo {
     addonium_core::app_info()
-}
-
-/// An available update, as shown to the user before they choose to install it.
-#[derive(Debug, Serialize)]
-struct UpdateInfo {
-    version: String,
-    notes: Option<String>,
-    date: Option<String>,
 }
 
 /// Checks `https://addonium.app/updates/latest.json` (ADR-0008) for a newer version.

@@ -1,28 +1,40 @@
 //! Domain types, the local state database and sync snapshots.
 //!
-//! Part of [Addonium](https://github.com/addonium-app/addonium). Stub crate: logic lands with
-//! the milestone that owns it (see `docs/developers/roadmap.md`).
+//! Part of [Addonium](https://github.com/addonium-app/addonium).
 //!
 //! Rules that apply here:
 //! - Atomic writes everywhere: write to a temp file, verify, rename (hard rule 7).
 //! - API keys never appear in domain types that are persisted or exported (hard rule 5).
+//!
+//! Types that cross into the UI derive `ts_rs::TS` under `cfg(test)`: `cargo test` writes
+//! their TypeScript definitions to `ui/src/lib/bindings/`, and CI fails if those are stale.
 
 use serde::Serialize;
 
 /// Basic facts about the running application, shown in the UI.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct AppInfo {
-    pub name: &'static str,
-    pub version: &'static str,
+    pub name: String,
+    pub version: String,
 }
 
 /// Returns the application name and version.
 #[must_use]
 pub fn app_info() -> AppInfo {
     AppInfo {
-        name: "Addonium",
-        version: env!("CARGO_PKG_VERSION"),
+        name: "Addonium".to_owned(),
+        version: env!("CARGO_PKG_VERSION").to_owned(),
     }
+}
+
+/// An available app update, shown to the user before they choose to install it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct UpdateInfo {
+    pub version: String,
+    pub notes: Option<String>,
+    pub date: Option<String>,
 }
 
 #[cfg(test)]
