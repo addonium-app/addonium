@@ -9,6 +9,8 @@ strict: true
 
 theme:
   name: material
+  logo: assets/brand/mark-symbol.svg
+  favicon: assets/brand/mark-symbol.svg
   features:
     - navigation.tabs
     - navigation.sections

@@ -5,6 +5,7 @@
   import Package from '@lucide/svelte/icons/package'
   import Settings from '@lucide/svelte/icons/settings'
   import EmptyState from './lib/EmptyState.svelte'
+  import markUrl from './lib/brand/mark-symbol.svg'
   import { getAppInfo, type AppInfo } from './lib/api'
 
   type Pane = 'launcher' | 'addons' | 'news' | 'settings'
@@ -87,7 +88,10 @@
 
 <div class="shell">
   <nav class="sidebar" aria-label="Panes">
-    <div class="brand">Addonium</div>
+    <div class="brand">
+      <img src={markUrl} alt="" width="24" height="24" />
+      Addonium
+    </div>
     {#each mainPanes as pane (pane.id)}
       {@render navButton(pane)}
     {/each}
