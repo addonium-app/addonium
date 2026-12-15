@@ -3,7 +3,10 @@
   --fg: #1d1d1f;
   --muted: #6b6b73;
   --sidebar: #ececf0;
-  --accent: #0b63ce;
+  --surface: #ffffff;
+  /* Brand palette (draft logo, #61): violet + amber. */
+  --accent: #5a48e0;
+  --accent-2: #f5a524;
   --border: #dcdce2;
   font:
     14px/1.5 system-ui,
@@ -20,7 +23,9 @@
     --fg: #ececf1;
     --muted: #a1a1aa;
     --sidebar: #202024;
-    --accent: #6cb2ff;
+    --surface: #222228;
+    --accent: #8f82f5;
+    --accent-2: #f5a524;
     --border: #2e2e34;
   }
 }
@@ -55,6 +60,9 @@ body {
 }
 
 .sidebar button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   text-align: left;
   font: inherit;
   color: inherit;
@@ -67,6 +75,15 @@ body {
 
 .sidebar button:hover {
   background: color-mix(in srgb, var(--fg) 8%, transparent);
+}
+
+.nav-icon {
+  display: inline-flex;
+  color: var(--muted);
+}
+
+.sidebar button.active .nav-icon {
+  color: var(--accent);
 }
 
 .sidebar button.active {
@@ -91,13 +108,29 @@ body {
 }
 
 .upcoming {
-  color: var(--muted);
+  margin: 18px 0 0;
   padding-left: 18px;
+  text-align: left;
+  color: var(--muted);
+}
+
+.upcoming li + li {
+  margin-top: 4px;
 }
 
 .pane {
+  display: flex;
+  flex-direction: column;
   padding: 28px 32px;
   overflow: auto;
+}
+
+.pane-body {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 0 48px;
 }
 
 .pane h1 {
@@ -105,12 +138,7 @@ body {
   font-size: 22px;
 }
 
-.muted,
-.placeholder {
+.muted {
   color: var(--muted);
-}
-
-.placeholder {
-  margin-top: 32px;
-  font-style: italic;
+  margin: 0;
 }

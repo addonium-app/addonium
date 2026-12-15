@@ -1,5 +1,10 @@
 <script lang="ts">
-  import { onMount } from 'svelte'
+  import { onMount, type Component } from 'svelte'
+  import Gamepad2 from '@lucide/svelte/icons/gamepad-2'
+  import Newspaper from '@lucide/svelte/icons/newspaper'
+  import Package from '@lucide/svelte/icons/package'
+  import Settings from '@lucide/svelte/icons/settings'
+  import EmptyState from './lib/EmptyState.svelte'
   import { getAppInfo, type AppInfo } from './lib/api'
 
   type Pane = 'launcher' | 'addons' | 'news' | 'settings'
@@ -7,18 +12,35 @@
     id: Pane
     label: string
     blurb: string
+    icon: Component<{ size?: number; strokeWidth?: number }>
     upcoming?: string[]
   }
 
   const mainPanes: PaneInfo[] = [
-    { id: 'launcher', label: 'Launcher', blurb: 'Launch each game version through Battle.net.' },
-    { id: 'addons', label: 'Addons', blurb: 'Your addons from every source, in one list.' },
-    { id: 'news', label: 'News', blurb: 'Headlines for the game versions you play.' },
+    {
+      id: 'launcher',
+      label: 'Launcher',
+      blurb: 'Launch each game version through Battle.net.',
+      icon: Gamepad2,
+    },
+    {
+      id: 'addons',
+      label: 'Addons',
+      blurb: 'Your addons from every source, in one list.',
+      icon: Package,
+    },
+    {
+      id: 'news',
+      label: 'News',
+      blurb: 'Headlines for the game versions you play.',
+      icon: Newspaper,
+    },
   ]
   const settingsPane: PaneInfo = {
     id: 'settings',
     label: 'Settings',
     blurb: 'How Addonium works for you.',
+    icon: Settings,
     upcoming: [
       'Sources: API keys and the order sources are preferred in',
       'Updates: whether Addonium checks for new versions automatically',
@@ -58,6 +80,7 @@
     aria-current={pane.id === active ? 'page' : undefined}
     onclick={() => (active = pane.id)}
   >
+    <span class="nav-icon" aria-hidden="true"><pane.icon size={16} strokeWidth={2} /></span>
     {pane.label}
   </button>
 {/snippet}
@@ -77,15 +100,24 @@
   </nav>
 
   <main class="pane">
-    <h1>{current.label}</h1>
-    <p class="muted">{current.blurb}</p>
-    {#if current.upcoming}
-      <ul class="upcoming">
-        {#each current.upcoming as item (item)}
-          <li>{item}</li>
-        {/each}
-      </ul>
-    {/if}
-    <p class="placeholder">Nothing here yet. This pane arrives in a later milestone.</p>
+    <header class="pane-header">
+      <h1>{current.label}</h1>
+      <p class="muted">{current.blurb}</p>
+    </header>
+    <div class="pane-body">
+      <EmptyState
+        icon={current.icon}
+        title="Nothing here yet"
+        text="This pane arrives in a later milestone."
+      >
+        {#if current.upcoming}
+          <ul class="upcoming">
+            {#each current.upcoming as item (item)}
+              <li>{item}</li>
+            {/each}
+          </ul>
+        {/if}
+      </EmptyState>
+    </div>
   </main>
 </div>
