@@ -9,5 +9,5 @@ Closes #
 ## Checklist
 
 - [ ] Docs updated in this PR (`docs/users`, `docs/integrators` or `docs/developers`), or no behaviour, configuration, TOC field, UI flow or build change
-- [ ] Tests added or updated (fixtures for parser bugs, recorded responses for network clients)
+- [ ] Tests added or updated (fixtures for parser bugs, synthetic fixtures for network clients; nothing recorded from live APIs)
 - [ ] `cargo fmt --check`, `cargo clippy -- -D warnings`, tests, `svelte-check`, `eslint` and `mkdocs build --strict` pass locally

@@ -21,8 +21,16 @@ source's release file list, so make sure every folder you ship comes from the sa
 
 ## Distribution restrictions
 
-If you have disabled third-party distribution on CurseForge, Addonium respects that. Users see a
-message pointing them to your project page instead of a download.
+If you have disabled third-party distribution on CurseForge, Addonium respects that and never
+downloads your addon from CurseForge. Whether your addon may be distributed is your decision.
+
+- If you also publish the addon on Wago Addons, WoWInterface or GitHub Releases, Addonium offers it
+  from there instead, and tells the user why.
+- If it isn't available anywhere else, users see a message pointing them to your project page.
+
+To help Addonium find the alternative reliably, put every project ID you have (`X-Wago-ID`,
+`X-WoWI-ID`, `X-Curse-Project-ID`) in your TOC, and keep the source link on your CurseForge
+project up to date.
 
 ## Optional integration features
 
