@@ -43,7 +43,7 @@ These are the v1 goals from the [product spec](docs/developers/spec.md), not fin
 
 ## Platforms
 
-macOS first (Apple Silicon and Intel), distributed as a signed and notarized app outside the Mac
+macOS first, **Apple Silicon only** (Intel Macs aren't supported), distributed as a signed and notarized app outside the Mac
 App Store. Windows and Linux come later; the code is structured so they can follow.
 
 ## Documentation
