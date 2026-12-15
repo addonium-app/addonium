@@ -32,6 +32,36 @@
 - **Large TOCs are fine.** Some addons generate TOCs of tens of megabytes as a data store; files up
   to 256 MB are read.
 
+## Which TOC is used for each game version
+
+Like the game, Addonium looks for a TOC named after your folder with a game-version suffix,
+then falls back to the plain one. Both `_` and `-` work before the suffix, and matching is
+case-insensitive. TOCs whose name doesn't match the folder are ignored, as the game does.
+
+The game version is identified by its **version number** (for example 1.15.9 → interface `11509`),
+not by the folder or product name.
+
+| Game version (interface) | Suffixes tried, in order | Evidence |
+|---|---|---|
+| Classic Era (115xx) | `_Vanilla`, `_Classic` | observed |
+| WoW Forever (160xx) | `_Forever`, `_Camelot` | observed (both declare 160xx) |
+| Burning Crusade (2xxxx) | `_TBC`, `_BCC`, `_Classic` | `_TBC` observed |
+| Wrath / Titan (3xxxx) | `_Wrath`, `_WOTLKC`, `_Classic` | `_Wrath` observed |
+| Cataclysm (4xxxx) | `_Cata`, `_Classic` | observed |
+| Mists of Pandaria (5xxxx) | `_Mists`, `_Classic` | observed |
+| Retail (100000+) | `_Mainline` | widely used; not yet observed by us |
+
+"Observed" means seen on a real install, with TOCs of that suffix declaring that interface. If
+your addon uses a suffix the game loads but Addonium doesn't list, please
+[open an integrator request](https://github.com/addonium-app/addonium/issues/new/choose).
+
+- **Compatibility:** if the chosen TOC's `## Interface` lists the game's interface number, the
+  addon is current. If it lists others, the game treats it as out of date. That's normal for
+  packages that ship modules for several game versions.
+- **`## AllowLoadGameType`:** respected when present. Values seen in the wild are `standard`
+  (Retail), `vanilla`, `tbc`, `wrath`, `titan`, `cata`, `mists` and `classic` (any Classic
+  version). For game versions whose type isn't known yet (WoW Forever), it isn't evaluated.
+
 ## Planned: user-triggered upload action (post-v1, draft)
 
 !!! warning "Draft specification"

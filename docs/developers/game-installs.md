@@ -44,6 +44,13 @@ Inside each game-version folder: a `Product Flavor!STRING:0` header, then the pr
 every folder has one; an observed leftover `_retail_` folder didn't. In that case the product is
 inferred from the folder name and marked as inferred.
 
+### Game version number
+
+From the `.build.info` row for the product, including the build (`1.15.9.71313`). If Battle.net
+doesn't list the product (for example an inactive beta), it comes from the app bundle's
+`CFBundleShortVersionString` (`1.60.1`). The version decides which TOC files apply (see the
+integrator page on TOC fields). Observed: the "Classic Beta" product was a 1.60 (Forever) client.
+
 ## Game-version states
 
 | State | Meaning | How it's detected |

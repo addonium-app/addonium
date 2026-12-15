@@ -22,7 +22,8 @@ productInferred: boolean,
  */
 label: string, 
 /**
- * Full game version from `.build.info` (for example `1.15.9.71313`), when Battle.net lists it.
+ * Game version: from `.build.info` with the build number (for example `1.15.9.71313`) when
+ * Battle.net lists it, else the app bundle's short version (for example `1.60.1`).
  */
 version: string | null, state: InstallState, 
 /**
