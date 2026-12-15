@@ -1,15 +1,32 @@
 # TOC fields reference
 
-## Fields Addonium reads today (planned for v1)
+## Checklist for addon authors
 
-| Field | Purpose |
+1. **Put your project IDs in every folder's TOC:** `X-Curse-Project-ID`, `X-Wago-ID`, `X-WoWI-ID`.
+   They're the most reliable way to match and group your addon. The BigWigs packager can add them.
+2. **For multi-folder addons, add `## X-Part-Of: <YourMainFolder>` to every secondary folder.**
+3. **Name every TOC after its folder**, plus a game-version suffix where needed (`MyAddon_Vanilla.toc`);
+   see [which TOC is used](#which-toc-is-used-for-each-game-version).
+4. **List every interface you support** in `## Interface`, separated by commas.
+5. If you use `## AllowLoadGameType`, use the values the game knows (see below).
+
+## Fields Addonium reads
+
+| Field | What Addonium does with it |
 |---|---|
-| `## Title`, `## Version`, `## Author`, `## Interface` | Display and compatibility |
-| `## X-Curse-Project-ID` | CurseForge project match |
-| `## X-Wago-ID` | Wago Addons project match |
-| `## X-WoWI-ID` | WoWInterface project match |
-| `## Dependencies`, `## RequiredDeps`, `## OptionalDeps` | Dependency warnings |
-| `## SavedVariables`, `## SavedVariablesPerCharacter` | Files the addon owns (used by the upload action) |
+| `## Title`, `## Title-<locale>` | Display name (escape codes stripped; localised when available) |
+| `## Notes`, `## Notes-<locale>` | Description in the addon's details |
+| `## Version`, `## Author` | Shown in the list and details |
+| `## Interface` | Compatibility with each game version ("Out of date" when it isn't listed) |
+| `## AllowLoadGameType` | "Not for this game version" when it excludes the game |
+| `## X-Curse-Project-ID`, `## X-Wago-ID`, `## X-WoWI-ID` | Grouping today; matching to the source when matching ships |
+| `## X-Part-Of`, `## Group` | Grouping: names the addon a folder belongs to |
+| `## Dependencies`, `## RequiredDeps` | Grouping (with a shared name stem); dependency warnings later |
+| `## OptionalDeps` | Read; dependency warnings later |
+| `## SavedVariables`, `## SavedVariablesPerCharacter` | Read; used by the planned upload action |
+| `## LoadOnDemand` | Read |
+
+Other fields are kept as-is but not used.
 
 ## How Addonium reads your TOC
 
