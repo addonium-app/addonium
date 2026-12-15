@@ -1,0 +1,58 @@
+# Fuzz targets for Addonium's parsers. Not part of the main workspace: cargo-fuzz needs a nightly
+# toolchain. Run with `cargo +nightly fuzz run <target>` (see docs/developers/testing.md).
+[package]
+name = "addonium-fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4.13"
+addonium-launcher = { path = "../crates/launcher" }
+addonium-toc = { path = "../crates/toc" }
+
+# Its own workspace, so the main workspace (stable toolchain) never builds it.
+[workspace]
+members = ["."]
+
+[profile.release]
+debug = 1
+
+[[bin]]
+name = "toc_parse"
+path = "fuzz_targets/toc_parse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "toc_select"
+path = "fuzz_targets/toc_select.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "escapes"
+path = "fuzz_targets/escapes.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "build_info"
+path = "fuzz_targets/build_info.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "flavor_info"
+path = "fuzz_targets/flavor_info.rs"
+test = false
+doc = false
+bench = false

@@ -68,6 +68,12 @@ The site you're reading is built with MkDocs (Material theme) from `/docs` and p
 
 Preview locally with `pip install -r docs/requirements.txt && mkdocs serve`.
 
+## Fuzzing (weekly)
+
+`.github/workflows/fuzz.yml` fuzzes the parsers on a nightly toolchain every Monday, and on demand
+from the Actions tab. It's separate from the PR checks above, which stay on the pinned stable
+toolchain. Crashing inputs are uploaded as artifacts. See [Testing](testing.md#fuzzing).
+
 ## Secret scanning
 
 Secrets are caught in two places:

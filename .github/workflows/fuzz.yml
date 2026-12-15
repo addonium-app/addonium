@@ -1,0 +1,54 @@
+name: Fuzz
+
+# Fuzzes the parsers (TOC, TOC selection, escape codes, .build.info, .flavor.info) on a nightly
+# toolchain. Separate from CI so pull requests stay on the pinned stable toolchain.
+on:
+  schedule:
+    - cron: "23 3 * * 1" # weekly, Monday 03:23 UTC
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: "Seconds per target"
+        default: "300"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fuzz
+  cancel-in-progress: false
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [toc_parse, toc_select, escapes, build_info, flavor_info]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install nightly and cargo-fuzz
+        run: |
+          rustup toolchain install nightly --profile minimal
+          cargo +nightly install cargo-fuzz --locked
+      - name: Fuzz ${{ matrix.target }}
+        working-directory: fuzz
+        env:
+          TARGET: ${{ matrix.target }}
+          SECONDS_PER_TARGET: ${{ inputs.seconds || '300' }}
+        run: |
+          case "$SECONDS_PER_TARGET" in ''|*[!0-9]*) echo "::error::seconds must be a number"; exit 1;; esac
+          seeds="seeds/$TARGET"
+          if [ "$TARGET" = toc_parse ] || [ "$TARGET" = escapes ]; then seeds="../fixtures/toc"; fi
+          mkdir -p "corpus/$TARGET"
+          cargo +nightly fuzz run "$TARGET" "corpus/$TARGET" "$seeds" -- -max_total_time="$SECONDS_PER_TARGET"
+      - name: Upload crashing inputs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-artifacts-${{ matrix.target }}
+          path: fuzz/artifacts/
+          if-no-files-found: ignore
