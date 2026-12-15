@@ -4,6 +4,7 @@
   import Newspaper from '@lucide/svelte/icons/newspaper'
   import Package from '@lucide/svelte/icons/package'
   import Settings from '@lucide/svelte/icons/settings'
+  import AddonsPane from './lib/AddonsPane.svelte'
   import EmptyState from './lib/EmptyState.svelte'
   import LauncherPane from './lib/LauncherPane.svelte'
   import SettingsPane from './lib/SettingsPane.svelte'
@@ -55,6 +56,13 @@
 
   let active = $state<Pane>('addons')
   let info = $state<AppInfo | null>(null)
+  /** Game version shown in the Addons pane (folder name); the Launcher can set it. */
+  let addonsGame = $state<string | null>(null)
+
+  function showAddons(folder: string) {
+    addonsGame = folder
+    active = 'addons'
+  }
   const current = $derived(allPanes.find((p) => p.id === active) ?? settingsPane)
 
   // ⌘, opens Settings (macOS convention). Moves to the native app menu in #56.
@@ -114,7 +122,9 @@
       <p class="muted">{current.blurb}</p>
     </header>
     {#if current.id === 'launcher'}
-      <LauncherPane />
+      <LauncherPane onShowAddons={showAddons} />
+    {:else if current.id === 'addons'}
+      <AddonsPane bind:selected={addonsGame} />
     {:else if current.id === 'settings'}
       <SettingsPane {info} upcoming={current.upcoming ?? []} />
     {:else}

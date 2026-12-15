@@ -10,6 +10,26 @@ use crate::select::{
 };
 use crate::toc::{Toc, parse_toc};
 
+/// Sort key that ignores decorative leading punctuation (`<DBM Core> Main` sorts under D).
+fn sort_key(title: &str) -> String {
+    title
+        .trim_start_matches(|c: char| !c.is_alphanumeric())
+        .to_lowercase()
+}
+
+/// An addon is as current as its best folder: the game loads each folder separately, so a pack
+/// whose main folder targets another game version can still have current modules.
+fn best_status(statuses: impl Iterator<Item = InterfaceStatus>) -> InterfaceStatus {
+    let rank = |s: &InterfaceStatus| match s {
+        InterfaceStatus::Current => 0,
+        InterfaceStatus::OutOfDate => 1,
+        InterfaceStatus::Unknown => 2,
+    };
+    statuses
+        .min_by_key(rank)
+        .unwrap_or(InterfaceStatus::Unknown)
+}
+
 fn status(c: Compatibility) -> InterfaceStatus {
     match c {
         Compatibility::Current => InterfaceStatus::Current,
@@ -68,7 +88,7 @@ pub fn scan_addons(addons_dir: &Path, game_version: Option<&str>) -> std::io::Re
         .filter_map(|group| {
             let (_, _, root_toc) = by_name(&group.root)?;
             let mut ids = SourceIdList::default();
-            let folders = group
+            let folders: Vec<AddonFolder> = group
                 .members
                 .iter()
                 .filter_map(|(member, reason)| {
@@ -99,14 +119,14 @@ pub fn scan_addons(addons_dir: &Path, game_version: Option<&str>) -> std::io::Re
                 author: root_toc.author(),
                 notes: root_toc.notes(None),
                 source_ids: ids,
-                interface_status: status(compatibility(root_toc, interface)),
+                interface_status: best_status(folders.iter().map(|f| f.interface_status)),
                 load_allowed: load_allowed(root_toc, family),
                 folders,
                 ambiguous_with: group.ambiguous_with,
             })
         })
         .collect();
-    addons.sort_by_key(|a| a.title.to_lowercase());
+    addons.sort_by_key(|a| sort_key(&a.title));
     Ok(AddonScan { addons, unloadable })
 }
 
@@ -248,6 +268,29 @@ mod tests {
                 .iter()
                 .all(|a| a.interface_status == InterfaceStatus::Unknown)
         );
+    }
+
+    #[test]
+    fn a_pack_is_current_if_any_folder_is() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        for (name, iface, cf) in [("Pack-Old", "20506", "9"), ("Pack-New", "16001", "9")] {
+            std::fs::create_dir_all(tmp.path().join(name)).expect("mkdir");
+            std::fs::write(
+                tmp.path().join(name).join(format!("{name}.toc")),
+                format!("## Interface: {iface}\n## X-Curse-Project-ID: {cf}\n"),
+            )
+            .expect("write");
+        }
+        let scan = scan_addons(tmp.path(), Some("1.60.1")).expect("scans");
+        assert_eq!(scan.addons.len(), 1);
+        assert_eq!(scan.addons[0].interface_status, InterfaceStatus::Current);
+    }
+
+    #[test]
+    fn sorting_ignores_decorative_prefixes() {
+        assert!(sort_key("<DBM Core> Main") < sort_key("Details"));
+        assert!(sort_key("AllTheThings") < sort_key("<DBM Core> Main"));
+        assert_eq!(sort_key("|| ***"), "");
     }
 
     #[test]

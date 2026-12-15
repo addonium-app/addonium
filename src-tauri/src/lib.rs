@@ -6,7 +6,8 @@
 
 use std::sync::{Arc, Mutex};
 
-use addonium_core::{AppInfo, GameVersion, Store, UpdateInfo, WowInstall};
+use addonium_core::{AddonScan, AppInfo, GameVersion, Store, UpdateInfo, WowInstall};
+use addonium_toc::ScanCache;
 use base64::Engine as _;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_updater::{Error as UpdaterError, UpdaterExt};
@@ -101,6 +102,30 @@ async fn set_launcher_order(app: AppHandle, order: Vec<String>) -> Result<(), St
     .await
 }
 
+/// The addons installed for one game version, grouped into logical addons (read-only).
+/// Only accepts a folder name that discovery currently finds (validated IPC input). Results are
+/// cached until the game version's addon folders change.
+#[tauri::command]
+async fn addon_scan(app: AppHandle, folder: String) -> Result<AddonScan, String> {
+    let cache = app.state::<Arc<Mutex<ScanCache>>>().inner().clone();
+    blocking(move || {
+        let game = discover_all()?
+            .into_iter()
+            .flat_map(|i| i.game_versions)
+            .find(|g| g.folder == folder)
+            .ok_or_else(|| format!("unknown game version: {folder}"))?;
+        let Some(addons_dir) = game.addons_dir else {
+            return Ok(AddonScan::default());
+        };
+        cache
+            .lock()
+            .map_err(|_| "the addon cache is unavailable".to_owned())?
+            .scan(std::path::Path::new(&addons_dir), game.version.as_deref())
+            .map_err(|e| e.to_string())
+    })
+    .await
+}
+
 /// The game's icon from its installed app bundle, as a `data:` URL (allowed by the CSP), or
 /// `None`. Only accepts a folder name that discovery currently finds (validated IPC input).
 #[tauri::command]
@@ -174,6 +199,7 @@ pub fn run() {
             let path = app.path().app_data_dir()?.join("state.db");
             let store = Store::open(&path)?;
             app.manage(Arc::new(Mutex::new(store)));
+            app.manage(Arc::new(Mutex::new(ScanCache::default())));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -182,6 +208,7 @@ pub fn run() {
             launcher_games,
             set_launcher_order,
             game_icon,
+            addon_scan,
             check_for_update,
             install_update
         ])

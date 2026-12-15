@@ -5,6 +5,13 @@
   import GameIcon from './GameIcon.svelte'
   import { launcherGames, type GameVersion } from './api'
 
+  interface Props {
+    /** Opens the Addons pane on this game version. */
+    onShowAddons: (folder: string) => void
+  }
+
+  let { onShowAddons }: Props = $props()
+
   let games = $state<GameVersion[] | null>(null)
   let error = $state<string | null>(null)
 
@@ -40,7 +47,15 @@
       <li class="tile" class:inactive title={inactive ? 'Not active in Battle.net' : undefined}>
         <GameIcon folder={g.folder} size={128} />
         <span class="name">{g.label}</span>
-        <span class="count">{addonText(g)}</span>
+        <button
+          class="count"
+          onclick={() => {
+            onShowAddons(g.folder)
+          }}
+          aria-label="Show {g.label} addons"
+        >
+          {addonText(g)}
+        </button>
         {#if inactive}<span class="visually-hidden">Not active in Battle.net</span>{/if}
       </li>
     {/each}
@@ -82,8 +97,23 @@
   }
 
   .count {
-    color: var(--muted);
+    font: inherit;
     font-size: 13px;
+    color: var(--accent);
+    background: none;
+    border: 0;
+    padding: 2px 6px;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+
+  .count:hover {
+    text-decoration: underline;
+  }
+
+  .count:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
   }
 
   .loading {

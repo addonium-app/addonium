@@ -8,6 +8,7 @@ version = "0.1.0"
 dependencies = [
  "addonium-core",
  "addonium-launcher",
+ "addonium-toc",
  "base64 0.23.1",
  "serde_json",
  "tauri",
@@ -64,6 +65,7 @@ version = "0.1.0"
 dependencies = [
  "addonium-core",
  "encoding_rs",
+ "tempfile",
  "thiserror 2.0.21",
 ]
 
