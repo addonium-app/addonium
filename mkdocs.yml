@@ -1,0 +1,47 @@
+site_name: Addonium Documentation
+site_description: A macOS-first World of Warcraft addon manager and launcher
+docs_dir: docs
+strict: true
+
+theme:
+  name: material
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.top
+    - search.suggest
+    - content.code.copy
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.tasklist:
+      custom_checkbox: true
+
+nav:
+  - Home: index.md
+  - Users:
+      - users/index.md
+  - Integrators:
+      - integrators/index.md
+      - TOC fields: integrators/toc-fields.md
+  - Developers:
+      - developers/index.md
+      - Product spec: developers/spec.md
+      - Roadmap: developers/roadmap.md
+      - Decisions (ADRs):
+          - developers/adr/index.md
+          - "0001 Bring-your-own API keys, no proxy": developers/adr/0001-byo-keys-no-proxy.md
+          - "0002 Orchestrate Battle.net, never patch game files": developers/adr/0002-orchestrate-battlenet.md
+          - "0003 JSON snapshots per machine for sync": developers/adr/0003-per-machine-json-snapshots.md
+          - "0004 Developer ID distribution, not Mac App Store": developers/adr/0004-developer-id-distribution.md
+          - "0005 SavedVariables parsed as data only": developers/adr/0005-savedvariables-as-data.md
+          - "0006 macOS first, cross-platform stack": developers/adr/0006-macos-first.md
+          - Template: developers/adr/template.md

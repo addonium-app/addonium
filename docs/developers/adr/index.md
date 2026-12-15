@@ -1,0 +1,13 @@
+# Architecture decision records
+
+| ADR | Title | Status |
+|---|---|---|
+| [0001](0001-byo-keys-no-proxy.md) | Bring-your-own API keys, no proxy | Accepted |
+| [0002](0002-orchestrate-battlenet.md) | Orchestrate Battle.net, never patch game files | Accepted |
+| [0003](0003-per-machine-json-snapshots.md) | JSON snapshots per machine for sync | Accepted |
+| [0004](0004-developer-id-distribution.md) | Developer ID distribution, not Mac App Store | Accepted |
+| [0005](0005-savedvariables-as-data.md) | SavedVariables parsed as data only | Accepted |
+| [0006](0006-macos-first.md) | macOS first, cross-platform stack | Accepted |
+
+New ADRs use the [template](template.md) and are numbered sequentially. To change an accepted
+decision, write a new ADR that supersedes it; don't edit the old one.

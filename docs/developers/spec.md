@@ -1,0 +1,121 @@
+# Product specification
+
+Status: **Draft v0.1**. Owner: the maintainer. Changes go through MR and must keep ADRs consistent.
+
+## 1. Problem
+
+WoW players who use addons from several hosts have to run several managers. The WowUp builds for
+CurseForge and Wago are separate, CurseBreaker has dropped CurseForge, and nothing combines them well.
+On macOS the official Battle.net app and its Agent are also unreliable. The Agent often goes "alive but
+non-functional" and has to be killed by hand.
+
+## 2. Goals
+
+- One client for **CurseForge, Wago Addons, WoWInterface and GitHub Releases**, using the user's own API keys.
+- Reliable adoption of existing installs: discovery, grouping, matching, confirmation.
+- Safe updates: atomic installs, rollback, WTF backup.
+- A launcher pane that launches through Battle.net and shows patch status, with an Agent watchdog.
+- A news pane with properly attributed feeds.
+- Portable state: per-machine snapshots in a user-chosen sync folder, import and one-click resync.
+- macOS first, on a stack that ports to Windows and Linux.
+
+## 3. Non-goals
+
+- Modifying game files, patching the game ourselves, or reimplementing Battle.net login.
+- Running a server or proxy of any kind.
+- Hosting or mirroring addons.
+- Telemetry or analytics.
+- Mac App Store distribution.
+
+## 4. Sources
+
+| Source | Auth | Notes |
+|---|---|---|
+| CurseForge | User's own key from the CurseForge for Studios console (instant, self-service) | Respect `allowModDistribution`; batch fingerprint calls; back off on 429 |
+| Wago Addons | User's own key (paid Wago feature) | |
+| WoWInterface | None | |
+| GitHub Releases | Optional personal access token | Anonymous rate limit is 60 requests/hour |
+
+- At least one source must be enabled. There is no bias between sources. Source **order** is user-configurable and decides the preselected source when an addon exists on several.
+- Keys live in the macOS Keychain only. Onboarding copy says plainly: "this key is tied to your account; keep it private".
+- A source failing (bad key, policy change, outage) degrades that source only.
+
+## 5. First-run onboarding
+
+1. **Sources step:** a sidebar lists the sources; clicking one shows instructions and a key field in the main pane, with a "Verify" button. Continue is enabled once at least one source is verified or enabled (WoWI/GitHub need no key). The user can reorder sources here.
+2. **Restore option:** "Restore from sync folder" (see §10) as an alternative to discovery.
+3. **Discovery:** find WoW installs (default `/Applications/World of Warcraft`, plus manual add). Detect game versions from `.build.info` / `.flavor.info`, not folder names alone. Support several installs and versions (retail, classic, classic era, anniversary/"forever", PTR, beta).
+4. **Grouping:** group multi-folder addons into logical addons before matching.
+5. **Adopt selection:** list discovered addons; all selected by default.
+6. **Matching:** for each addon and game version: TOC IDs → fingerprints → name search. Show confidence.
+7. **Mapping confirmation:** if an addon is available on several sources, show a dropdown with the highest-ordered source preselected. Mappings are **per game version**.
+8. **Manual mapping:** unmatched addons get a search flow. The app downloads the chosen release and verifies the fingerprint against the installed files. If they differ, offer "replace with source version" or "keep local".
+9. **Locally modified:** if the fingerprint matches no release, mark the addon "modified locally" and never overwrite it without confirmation.
+10. Build the local state DB and enter the main UI.
+
+## 6. Main UI: three panes
+
+### 6.1 Launcher
+
+- One card per installed game version: version/build, patch status, installed addon count, aggregate addon status (all current / updates available / errors), **Launch** button.
+- Launch goes through Battle.net with `--exec="launch <product>"`, starting Battle.net hidden first if needed (`open -g -j -a Battle.net`).
+- Patch status and triggers come from the Blizzard Agent localhost API (undocumented; learn it by capturing Battle.net ↔ Agent traffic; isolate it behind a trait).
+- **Agent watchdog:** health probe; when Agent doesn't respond, show **"Agent not responding — Restart Agent"**, never an endless spinner. Restart = kill Agent + restart Battle.net.
+
+### 6.2 Addons
+
+- Per game version list: name, source, installed version, latest version and its release date, last updated, status indicator, channel (stable/beta/alpha), pin, dependency warnings.
+- Actions: update, update all (current game version), update all (all game versions), rollback to previous version, ignore, remove, change source/channel, pin.
+- **Upload button** on rows whose TOC declares the upload action (post-v1; see integrator docs).
+- Search and install new addons across enabled sources.
+- Game-running awareness: updates are allowed but flagged "takes effect after /reload"; uploads are blocked.
+- Before any update batch, back up `WTF` (rotating, configurable retention).
+- Keep the previous zip of each addon for one-click rollback.
+
+### 6.3 News
+
+- Feeds per game (retail / classic flavours), filterable.
+- Candidate sources: Wowhead news and blue tracker RSS, Blizzard forums (Discourse `.rss`). Verify before relying on them.
+- Show headline, short excerpt, source and date, and link out. **Never reproduce full articles.**
+
+## 7. Installing and updating
+
+- Download → verify (hash or size) → extract to temp → atomic swap of addon folders → record in DB.
+- Interrupted operations leave the previous version intact.
+- Concurrent downloads with per-source rate limits.
+
+## 8. Local state
+
+- SQLite in the app data directory. Schema is versioned with migrations.
+- Holds: installs, game versions, addons, folder groups, source mappings, channels, pins, ignored and locally-modified flags, release cache, upload trust records, submission log, sync metadata.
+
+## 9. Self-update
+
+- Tauri updater, with bundles signed by our own updater key (see ADR-0004 for distribution).
+
+## 10. Sync folder: per-machine snapshots
+
+- The user picks a local folder (Dropbox, OneDrive, iCloud, Syncthing, …). **The live DB never goes there** (ADR-0003).
+- Each machine writes `state-<machine-uuid>.json` atomically, debounced after changes and on clean exit.
+- Snapshot contents: mappings, channels, pins, ignored/local flags, trust records, source order, UI settings, machine label, OS, hostname, `schema_version`, `updated_at`.
+- Snapshot excludes: install paths, caches, API keys and all secrets.
+- **Machine identity:** a random UUID generated at first run, plus a user-editable label (default: hostname). If the hostname or OS doesn't match the recorded identity at startup (clone or restore), ask "Is this a new machine?" and regenerate the UUID.
+- **Import:** point at the folder, choose a machine from a dropdown (label, OS, last updated). Preview, then apply. Mapping is by game version; game versions missing locally are reported, not failed.
+- **Follow + resync:** after import, remember the source machine (stored locally, never exported). The UI shows "Following: Mac (synced 2 days ago)" and a **Resync** button, with a badge when the source file is newer than the last import. Resync shows a diff, warns about local changes since the last import, and offers **Mirror** (default; exact copy) or **Merge** (keep local-only addons). Exact versions are not synced; mappings, channels and pins are, then a normal update runs.
+- "Forget this machine" removes stale files. If a followed file disappears, say so clearly.
+
+## 11. Post-v1 wishlist
+
+- User-triggered SavedVariables upload action (see integrator docs). An auto-upload allowlist only after feedback, opt-in per addon, bound to endpoint and file, and never while the game is running.
+- Windows build (code signing via Azure Artifact Signing or an OV certificate), then Linux (Wine prefix discovery).
+- Native cloud APIs for sync (app-folder scopes only), if users ask.
+- WTF/SavedVariables sync, kept separate from state sync.
+
+## 12. Open questions
+
+- [ ] App name.
+- [ ] sqlx vs rusqlite.
+- [ ] Wago Addons fingerprint/match API capabilities. Verify what's available.
+- [ ] Exact Agent API surface on current macOS builds (capture before M4).
+- [ ] Battle.net `--exec` behaviour on macOS (open -a args vs binary path).
+- [ ] News feed sources and their terms.
