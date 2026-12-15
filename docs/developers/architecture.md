@@ -113,6 +113,26 @@ lives in memory only; it's never stored.
   back to the TOC's project ID (#19).
 - **Channels.** `releaseType` 1/2/3 maps to stable/beta/alpha. Unavailable files are left out.
 
+**Wago Addons** (`wago::Wago`, key sent as `Authorization: Bearer <key>`):
+
+- **The client endpoints aren't in Wago's public docs**, which cover the author upload API and game
+  data. Everything was verified live (#91):
+    - `GET /api/external/addons/{id}?game_version=…` returns details and the newest release per
+      channel for that game type.
+    - `GET /api/external/addons/_search?query=…&game_version=…` searches.
+    - `POST /api/external/addons/_match` matches installed folders.
+  No key gives 401, and an unknown ID gives 404.
+- **Game types:** `retail`, `mop`, `wotlk`, `bc`, `forever`, `classic` (documented in
+  `GET /api/data/game_versions`). There's **no Cataclysm**, so Cata Classic gets no Wago results.
+- **Matching:** `match_folders` sends folder names and `addonium_matching::wago_hash` values in
+  batches. A hit counts only for a folder whose name and hash are a module of the matched release.
+  Results also carry Wago's record of the addon's CurseForge and WoWInterface IDs.
+- **Pacing:** one request per second, as the documented limit is 60 per minute per account.
+- **Keys:** the key is redacted on its own, so a server echoing the bare key can't leak it. The
+  HTTP layer writes the `Bearer ` prefix itself.
+- Wago's release labels can bundle addons. Questie's Wago package includes QuestieDB
+  (`v12.20.0+v1.1.14`), so matching maps both folders to Questie on Wago.
+
 **WoWInterface** (`wowinterface::Wowinterface`, public `api.mmoui.com/v4` API, no key):
 
 - **One current file per project.** There's no release history or channels, so `releases` returns
@@ -138,9 +158,11 @@ version, in two phases:
       TOC-named projects whose main folder had no hit (the collision fallback, #89).
     - WoWInterface: projects by TOC ID, and projects containing an installed main folder, both from
       one in-memory file list.
+    - Wago: hash matches for every folder, and the projects behind `X-Wago-ID`s no hit covers.
 2. **`decide`** is a pure function that turns evidence into ranked candidates per addon. Each
    candidate has a `Confidence` (Low, Medium, High, Certain). Each addon also gets a `LocalState`:
-   it matches a release, it's *modified locally*, or it's unknown. The rules are on the
+   it matches a release, it's *modified locally*, or it's unknown. A release match from **any**
+   source wins: a Wago build isn't modified just because CurseForge's build differs. The rules are on the
    [integrator page](../integrators/index.md#how-your-addon-gets-matched).
 
 `match_addons` runs both. It then searches by title for addons that need it (nothing confident, or

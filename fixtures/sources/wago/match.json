@@ -1,0 +1,98 @@
+{
+  "addons": [
+    {
+      "id": "exAmPl3a",
+      "name": "Example Cooldowns",
+      "authors": [
+        "ExampleAuthor"
+      ],
+      "website_url": "https://addons.wago.io/addons/example-cooldowns",
+      "thumbnail": null,
+      "matched_release": {
+        "id": "rElSt4bl",
+        "label": "2.0.0",
+        "patch": "12.1.7",
+        "supported_patches": [
+          "12.1.7"
+        ],
+        "created_at": "2026-12-12T18:21:03.000000Z",
+        "link": "https://addons.wago.io/external/download/rElSt4bl?link=synthetic-signed-token"
+      },
+      "recent_releases": {
+        "stable": {
+          "id": "rElSt4bl",
+          "label": "2.0.0",
+          "patch": "12.1.7",
+          "supported_patches": [
+            "12.1.7"
+          ],
+          "created_at": "2026-12-12T18:21:03.000000Z",
+          "link": "https://addons.wago.io/external/download/rElSt4bl?link=synthetic-signed-token"
+        },
+        "beta": {
+          "id": "rElB3ta1",
+          "label": "2.1.0-beta.1",
+          "patch": "12.1.7",
+          "supported_patches": [
+            "12.1.7"
+          ],
+          "created_at": "2026-12-13T09:00:00.000000Z",
+          "link": "https://addons.wago.io/external/download/rElB3ta1?link=synthetic-signed-token"
+        }
+      },
+      "modules": {
+        "ExampleCooldowns": {
+          "hash": "11111111111111111111111111111111"
+        },
+        "ExampleCooldowns_Config": {
+          "hash": "22222222222222222222222222222222"
+        },
+        "ExampleEdited": {
+          "hash": "88888888888888888888888888888888"
+        }
+      },
+      "cf": "900101",
+      "wowi": 90001,
+      "wago": "exAmPl3a"
+    },
+    {
+      "id": "exAmPl3c",
+      "name": "Example Bars",
+      "authors": [
+        "Someone"
+      ],
+      "website_url": "https://addons.wago.io/addons/example-bars",
+      "thumbnail": null,
+      "matched_release": {
+        "id": "rElBar01",
+        "label": "1.0",
+        "patch": "12.1.7",
+        "supported_patches": [
+          "12.1.7"
+        ],
+        "created_at": "2026-11-01T00:00:00.000000Z",
+        "link": "https://addons.wago.io/external/download/rElBar01?link=synthetic-signed-token"
+      },
+      "recent_releases": {
+        "stable": {
+          "id": "rElBar01",
+          "label": "1.0",
+          "patch": "12.1.7",
+          "supported_patches": [
+            "12.1.7"
+          ],
+          "created_at": "2026-11-01T00:00:00.000000Z",
+          "link": "https://addons.wago.io/external/download/rElBar01?link=synthetic-signed-token"
+        }
+      },
+      "modules": {
+        "SomethingElse": {
+          "hash": "33333333333333333333333333333333"
+        }
+      },
+      "cf": null,
+      "wowi": null,
+      "wago": "exAmPl3c"
+    }
+  ]
+}

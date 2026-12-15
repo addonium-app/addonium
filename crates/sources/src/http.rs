@@ -44,6 +44,9 @@ pub struct Http {
     policy: Policy,
     /// Header that carries the key, and the key, when the source needs one.
     auth: Option<(HeaderName, Secret)>,
+    /// Written before the key in the auth header (`"Bearer "` for Wago). The key alone is what's
+    /// redacted, so a server echoing the bare key can't leak it either.
+    auth_prefix: &'static str,
     last_request: Arc<Mutex<Option<Instant>>>,
 }
 
@@ -111,8 +114,16 @@ impl Http {
             base_url,
             policy,
             auth,
+            auth_prefix: "",
             last_request: Arc::new(Mutex::new(None)),
         })
+    }
+
+    /// Writes `prefix` before the key in the auth header, for schemes like `Bearer <key>`.
+    #[must_use]
+    pub fn with_auth_prefix(mut self, prefix: &'static str) -> Self {
+        self.auth_prefix = prefix;
+        self
     }
 
     fn secrets(&self) -> Vec<&Secret> {
@@ -180,7 +191,10 @@ impl Http {
             self.pace().await;
             let mut request = self.client.request(method.clone(), &url);
             if let Some((header, key)) = &self.auth {
-                request = request.header(header.clone(), key.expose());
+                request = request.header(
+                    header.clone(),
+                    format!("{}{}", self.auth_prefix, key.expose()),
+                );
             }
             if let Some(json) = body {
                 request = request.json(json);

@@ -17,12 +17,13 @@ use std::path::Path;
 
 use addonium_core::{Confidence, InstalledAddon, MatchedBy, Source, SourceIdList};
 use addonium_sources::curseforge::{Curseforge, FingerprintHit, FolderFingerprint};
+use addonium_sources::wago::{Wago, WagoFolder, WagoHit};
 use addonium_sources::wowinterface::{ProjectFolders, Wowinterface};
 use addonium_sources::{Distribution, Project, Release, SourceClient, SourceError};
 use addonium_toc::ClientFamily;
 
-use crate::folder_fingerprint;
 use crate::import::ImportedRecord;
+use crate::{folder_fingerprint, wago_hash};
 
 /// Name-search results kept per source and addon.
 const SEARCH_RESULTS: usize = 5;
@@ -33,6 +34,8 @@ pub struct FolderInput {
     pub name: String,
     /// Its CurseForge fingerprint, when it could be computed.
     pub fingerprint: Option<u32>,
+    /// Its Wago hash, when it could be computed.
+    pub wago_hash: Option<String>,
 }
 
 /// One installed addon (a group of folders) to match.
@@ -61,6 +64,7 @@ impl AddonInput {
                 .map(|f| FolderInput {
                     name: f.name.clone(),
                     fingerprint: folder_fingerprint(&addons_dir.join(&f.name)).ok().flatten(),
+                    wago_hash: wago_hash(&addons_dir.join(&f.name)).ok().flatten(),
                 })
                 .collect(),
             ids: addon.source_ids.clone(),
@@ -91,20 +95,22 @@ impl Candidate {
     }
 }
 
-/// What the installed files are, as far as fingerprints can tell (CurseForge only).
+/// What the installed files are, as far as fingerprints and hashes can tell (CurseForge, Wago).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LocalState {
     /// No fingerprint evidence (no CurseForge project, or CurseForge isn't enabled).
     Unknown,
     /// The root folder is exactly this release's.
     Release {
+        source: Source,
         project_id: String,
         release_id: String,
         version: String,
     },
-    /// The addon's CurseForge project is known, but no release has these files: edited locally,
-    /// or a build CurseForge doesn't have. Never overwritten without asking (spec §5.9).
-    ModifiedLocally { project_id: String },
+    /// The addon's project is known (from its TOC), but no release on any source has these
+    /// files: edited locally, or a build none of the enabled sources has. Never overwritten
+    /// without asking (spec §5.9).
+    ModifiedLocally { source: Source, project_id: String },
 }
 
 /// The outcome for one addon.
@@ -170,6 +176,10 @@ pub struct Evidence {
     pub searched: HashMap<String, Vec<Project>>,
     /// Other managers' records for this game version (#105).
     pub imported: Vec<ImportedRecord>,
+    /// Validated Wago hash hits.
+    pub wago_hits: Vec<WagoHit>,
+    /// Wago projects named in TOCs (`X-Wago-ID`) that no hit already covers.
+    pub wago_projects: HashMap<String, Project>,
 }
 
 /// The result of a matching run.
@@ -185,6 +195,7 @@ pub struct MatchReport {
 pub struct Clients {
     pub curseforge: Option<Curseforge>,
     pub wowinterface: Option<Wowinterface>,
+    pub wago: Option<Wago>,
 }
 
 fn normalized(text: &str) -> String {
@@ -285,6 +296,7 @@ fn decide_curseforge(addon: &AddonInput, ev: &Evidence) -> (Vec<Candidate>, Loca
         };
         if !ambiguous {
             local = LocalState::Release {
+                source: Source::Curseforge,
                 project_id: project_id.clone(),
                 release_id: release.id.clone(),
                 version: release.version.clone(),
@@ -311,6 +323,7 @@ fn decide_curseforge(addon: &AddonInput, ev: &Evidence) -> (Vec<Candidate>, Loca
         match fallback {
             Some(release) => {
                 local = LocalState::Release {
+                    source: Source::Curseforge,
                     project_id: toc_id.to_owned(),
                     release_id: release.id.clone(),
                     version: release.version.clone(),
@@ -326,6 +339,7 @@ fn decide_curseforge(addon: &AddonInput, ev: &Evidence) -> (Vec<Candidate>, Loca
             None => {
                 if root.fingerprint.is_some() && matches!(local, LocalState::Unknown) {
                     local = LocalState::ModifiedLocally {
+                        source: Source::Curseforge,
                         project_id: toc_id.to_owned(),
                     };
                 }
@@ -340,6 +354,108 @@ fn decide_curseforge(addon: &AddonInput, ev: &Evidence) -> (Vec<Candidate>, Loca
         }
     }
     (out, local)
+}
+
+/// Wago candidates and the local state for one addon.
+fn decide_wago(addon: &AddonInput, ev: &Evidence) -> (Vec<Candidate>, LocalState) {
+    let mut out = Vec::new();
+    let mut local = LocalState::Unknown;
+    let Some(root) = addon.root() else {
+        return (out, local);
+    };
+    let hit_for = |folder: &FolderInput, project: &str| {
+        ev.wago_hits.iter().find(|h| {
+            h.project.id == project
+                && h.folder.eq_ignore_ascii_case(&folder.name)
+                && folder.wago_hash.is_some()
+        })
+    };
+    let mut projects: Vec<&WagoHit> = Vec::new();
+    for hit in ev
+        .wago_hits
+        .iter()
+        .filter(|h| h.folder.eq_ignore_ascii_case(&root.name))
+    {
+        if !projects.iter().any(|p| p.project.id == hit.project.id) {
+            projects.push(hit);
+        }
+    }
+    let ambiguous = projects.len() > 1;
+    for hit in &projects {
+        let hashed: Vec<&FolderInput> = addon
+            .folders
+            .iter()
+            .filter(|f| f.wago_hash.is_some())
+            .collect();
+        let confidence = if ambiguous {
+            Confidence::Medium
+        } else if hashed.iter().all(|f| hit_for(f, &hit.project.id).is_some()) {
+            Confidence::Certain
+        } else {
+            Confidence::High
+        };
+        if !ambiguous {
+            local = LocalState::Release {
+                source: Source::Wago,
+                project_id: hit.project.id.clone(),
+                release_id: hit.release.id.clone(),
+                version: hit.release.version.clone(),
+            };
+        }
+        out.push(Candidate {
+            source: Source::Wago,
+            project: hit.project.clone(),
+            matched_by: MatchedBy::Fingerprint,
+            confidence,
+            release: Some(hit.release.clone()),
+        });
+    }
+    if let Some(toc_id) = addon.ids.wago.as_deref()
+        && !out.iter().any(|c| c.project.id == toc_id)
+        && let Some(project) = ev.wago_projects.get(toc_id)
+    {
+        if root.wago_hash.is_some() && matches!(local, LocalState::Unknown) {
+            local = LocalState::ModifiedLocally {
+                source: Source::Wago,
+                project_id: toc_id.to_owned(),
+            };
+        }
+        out.push(Candidate {
+            source: Source::Wago,
+            project: project.clone(),
+            matched_by: MatchedBy::TocId,
+            confidence: Confidence::High,
+            release: None,
+        });
+    }
+    (out, local)
+}
+
+/// One local state from several sources: a release match from any source wins (a Wago build
+/// isn't "modified" just because CurseForge's build differs), in the user's source order;
+/// "modified locally" only when no source recognises the files.
+fn combine_local(states: Vec<LocalState>, order: &[Source]) -> LocalState {
+    let rank = |s: &LocalState| match s {
+        LocalState::Release { source, .. } | LocalState::ModifiedLocally { source, .. } => {
+            order.iter().position(|o| o == source).unwrap_or(usize::MAX)
+        }
+        LocalState::Unknown => usize::MAX,
+    };
+    let mut releases: Vec<LocalState> = states
+        .iter()
+        .filter(|s| matches!(s, LocalState::Release { .. }))
+        .cloned()
+        .collect();
+    releases.sort_by_key(rank);
+    if let Some(first) = releases.into_iter().next() {
+        return first;
+    }
+    let mut modified: Vec<LocalState> = states
+        .into_iter()
+        .filter(|s| matches!(s, LocalState::ModifiedLocally { .. }))
+        .collect();
+    modified.sort_by_key(rank);
+    modified.into_iter().next().unwrap_or(LocalState::Unknown)
 }
 
 /// WoWInterface candidates for one addon.
@@ -430,10 +546,18 @@ fn decide_imported(addon: &AddonInput, ev: &Evidence) -> Vec<Candidate> {
             Confidence::Low
         };
         for (source, id) in &record.ids {
-            let project = match (source, ev.cf_projects.get(id)) {
-                (Source::Curseforge, Some(known)) => known.clone(),
+            let known_wago = ev
+                .wago_hits
+                .iter()
+                .map(|h| &h.project)
+                .chain(ev.wago_projects.values())
+                .find(|p| p.id == *id);
+            let project = match (source, ev.cf_projects.get(id), known_wago) {
+                (Source::Curseforge, Some(known), _) | (Source::Wago, _, Some(known)) => {
+                    known.clone()
+                }
                 // A CurseForge ID the API doesn't know (deleted or not WoW): not a candidate.
-                (Source::Curseforge, None) => continue,
+                (Source::Curseforge, None, _) => continue,
                 _ => Project {
                     source: *source,
                     id: id.clone(),
@@ -459,7 +583,10 @@ fn decide_imported(addon: &AddonInput, ev: &Evidence) -> Vec<Candidate> {
 
 /// Ranks and de-duplicates evidence into a match for one addon.
 fn decide_one(addon: &AddonInput, ev: &Evidence, order: &[Source]) -> AddonMatch {
-    let (mut candidates, local) = decide_curseforge(addon, ev);
+    let (mut candidates, cf_local) = decide_curseforge(addon, ev);
+    let (wago_candidates, wago_local) = decide_wago(addon, ev);
+    candidates.extend(wago_candidates);
+    let local = combine_local(vec![cf_local, wago_local], order);
     candidates.extend(decide_wowinterface(addon, ev));
     candidates.extend(decide_imported(addon, ev));
     let names = [normalized(&search_text(addon)), normalized(&addon.addon)];
@@ -531,7 +658,49 @@ pub async fn gather(
     {
         failures.push((Source::Wowinterface, e));
     }
+    if let Some(wago) = &clients.wago
+        && let Err(e) = gather_wago(wago, family, addons, &mut ev).await
+    {
+        failures.push((Source::Wago, e));
+    }
     (ev, failures)
+}
+
+async fn gather_wago(
+    wago: &Wago,
+    family: ClientFamily,
+    addons: &[AddonInput],
+    ev: &mut Evidence,
+) -> Result<(), SourceError> {
+    let folders: Vec<WagoFolder> = addons
+        .iter()
+        .flat_map(|a| &a.folders)
+        .filter_map(|f| {
+            Some(WagoFolder {
+                folder: f.name.clone(),
+                hash: f.wago_hash.clone()?,
+            })
+        })
+        .collect();
+    ev.wago_hits = wago.match_folders(&folders, family).await?;
+    // TOC-named projects that no hit covers (one request each; Wago allows 60 per minute).
+    let mut wanted: Vec<&str> = addons
+        .iter()
+        .filter_map(|a| a.ids.wago.as_deref())
+        .filter(|id| !ev.wago_hits.iter().any(|h| h.project.id == *id))
+        .collect();
+    wanted.sort_unstable();
+    wanted.dedup();
+    for id in wanted {
+        match wago.project(id).await {
+            Ok(project) => {
+                ev.wago_projects.insert(id.to_owned(), project);
+            }
+            Err(SourceError::NotFound) => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
 }
 
 async fn gather_curseforge(
@@ -642,6 +811,14 @@ pub async fn match_addons(
                 Err(e) => failures.push((Source::Curseforge, e)),
             }
         }
+        if let Some(wago) = &clients.wago
+            && !failed(Source::Wago, &failures)
+        {
+            match wago.search(&text, family).await {
+                Ok(projects) => found.extend(projects.into_iter().take(SEARCH_RESULTS)),
+                Err(e) => failures.push((Source::Wago, e)),
+            }
+        }
         if let Some(wowi) = &clients.wowinterface
             && !failed(Source::Wowinterface, &failures)
         {
@@ -708,6 +885,7 @@ mod tests {
                 .map(|(name, fp)| FolderInput {
                     name: (*name).to_owned(),
                     fingerprint: *fp,
+                    wago_hash: None,
                 })
                 .collect(),
             ids: SourceIdList::default(),
@@ -761,6 +939,7 @@ mod tests {
         assert_eq!(
             m.local,
             LocalState::Release {
+                source: Source::Curseforge,
                 project_id: "10".into(),
                 release_id: "100".into(),
                 version: "v100".into()
@@ -856,6 +1035,7 @@ mod tests {
         assert_eq!(
             m.local,
             LocalState::ModifiedLocally {
+                source: Source::Curseforge,
                 project_id: "14".into()
             }
         );
@@ -1106,6 +1286,100 @@ mod tests {
         );
     }
 
+    fn wago_hit(folder: &str, project_id: &str, release_id: &str) -> WagoHit {
+        WagoHit {
+            folder: folder.to_owned(),
+            project: project(Source::Wago, project_id, "Cooldowns"),
+            release: release(project_id, release_id, &[]),
+            latest: vec![],
+            curseforge_id: None,
+            wowinterface_id: None,
+        }
+    }
+
+    fn hashed(folders: &[&str]) -> AddonInput {
+        let mut a = addon(
+            &folders.iter().map(|f| (*f, None)).collect::<Vec<_>>(),
+            "Cooldowns",
+        );
+        for f in &mut a.folders {
+            f.wago_hash = Some(format!("hash-of-{}", f.name));
+        }
+        a
+    }
+
+    #[test]
+    fn wago_hits_on_every_folder_are_certain() {
+        let a = hashed(&["Cooldowns", "Cooldowns_Config"]);
+        let ev = Evidence {
+            wago_hits: vec![
+                wago_hit("Cooldowns", "wAg0", "r1"),
+                wago_hit("Cooldowns_Config", "wAg0", "r1"),
+            ],
+            ..Evidence::default()
+        };
+        let m = &decide(std::slice::from_ref(&a), &ev, &ORDER)[0];
+        assert_eq!(
+            summary(m),
+            vec![(
+                Source::Wago,
+                "wAg0".into(),
+                MatchedBy::Fingerprint,
+                Confidence::Certain
+            )]
+        );
+        assert!(
+            matches!(&m.local, LocalState::Release { source: Source::Wago, release_id, .. } if release_id == "r1")
+        );
+
+        let only_root = Evidence {
+            wago_hits: vec![wago_hit("Cooldowns", "wAg0", "r1")],
+            ..Evidence::default()
+        };
+        assert_eq!(
+            decide(&[a], &only_root, &ORDER)[0].candidates[0].confidence,
+            Confidence::High
+        );
+    }
+
+    #[test]
+    fn a_wago_build_is_not_modified_locally_just_because_curseforge_differs() {
+        // The TOC names a CurseForge project whose releases don't have these files (a Wago
+        // build), but Wago recognises them.
+        let mut a = hashed(&["Cooldowns"]);
+        a.folders[0].fingerprint = Some(7);
+        a.ids.curseforge = Some("14".into());
+        let mut ev = Evidence {
+            wago_hits: vec![wago_hit("Cooldowns", "wAg0", "r1")],
+            ..Evidence::default()
+        };
+        with_cf(&mut ev, "14", "Cooldowns");
+        ev.cf_releases
+            .insert("14".into(), vec![release("14", "300", &[("Cooldowns", 6)])]);
+        let m = &decide(&[a.clone()], &ev, &ORDER)[0];
+        assert!(
+            matches!(
+                &m.local,
+                LocalState::Release {
+                    source: Source::Wago,
+                    ..
+                }
+            ),
+            "{:?}",
+            m.local
+        );
+
+        // Without the Wago hit, it is modified locally (as far as CurseForge can tell).
+        ev.wago_hits.clear();
+        assert_eq!(
+            decide(&[a], &ev, &ORDER)[0].local,
+            LocalState::ModifiedLocally {
+                source: Source::Curseforge,
+                project_id: "14".into()
+            }
+        );
+    }
+
     #[test]
     fn equal_confidence_follows_the_users_source_order() {
         let mut a = addon(&[("Addon", Some(1))], "Addon");
@@ -1170,6 +1444,7 @@ mod flow {
                 .map(|(n, fp)| FolderInput {
                     name: (*n).to_owned(),
                     fingerprint: *fp,
+                    wago_hash: None,
                 })
                 .collect(),
             ids,
@@ -1219,6 +1494,7 @@ mod flow {
                     .expect("cf"),
             ),
             wowinterface: None,
+            wago: None,
         };
         let addons = [input(
             "ExampleBossTimers",
@@ -1266,6 +1542,7 @@ mod flow {
                     .expect("cf"),
             ),
             wowinterface: Some(Wowinterface::with_base_url(&wowi.uri()).expect("wowi")),
+            wago: None,
         };
         let addons = [
             input(

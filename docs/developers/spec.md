@@ -32,7 +32,7 @@ non-functional" and has to be killed by hand.
 | Source | Auth | Notes |
 |---|---|---|
 | CurseForge | User's own key from the CurseForge for Studios console (instant, self-service) | Respect `allowModDistribution`; batch fingerprint calls; back off on 429 |
-| Wago Addons | User's own key (paid Wago feature) | |
+| Wago Addons | User's own key (Wago Patreon supporters create one) | Match by folder hash; 60 requests per minute per account |
 | WoWInterface | None | |
 | GitHub Releases | Optional personal access token | Anonymous rate limit is 60 requests/hour |
 
@@ -121,7 +121,7 @@ non-functional" and has to be killed by hand.
 
 - [x] App name: **Addonium**, bundle identifier `app.addonium.addonium`. Three components because Flathub (a likely Linux channel) requires at least three; macOS and Tauri would accept two.
 - [x] sqlx vs rusqlite: rusqlite with bundled SQLite and our own migration runner ([ADR-0009](adr/0009-sqlite-library.md)).
-- [ ] Wago Addons fingerprint/match API capabilities. Verify what's available.
+- [x] Wago Addons fingerprint/match API capabilities. Verified (#91): `POST /api/external/addons/_match` takes folder names and hashes (MD5 over the same files as CurseForge's fingerprint) and returns the matched release, its modules, and the addon's CurseForge and WoWInterface IDs. See the developer architecture page.
 - [ ] Exact Agent API surface on current macOS builds (capture before M4).
 - [ ] Battle.net `--exec` behaviour on macOS (open -a args vs binary path).
 - [ ] News feed sources and their terms.
