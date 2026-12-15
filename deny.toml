@@ -20,6 +20,8 @@ allow = [
   "Apache-2.0 WITH LLVM-exception",
   "MIT",
   "BSD-3-Clause",
+  # ISC: MIT-equivalent; ring, rustls-webpki, untrusted (TLS for the updater, #8).
+  "ISC",
   "Zlib",
   "Unicode-3.0",
   "CC0-1.0",

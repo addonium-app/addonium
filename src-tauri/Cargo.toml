@@ -17,7 +17,11 @@ tauri-build = { version = "2.8.1", features = [] }
 
 [dependencies]
 addonium-core = { workspace = true }
+serde = { workspace = true }
+# Required by tauri::generate_context! once the config has a `plugins` section.
+serde_json = "1"
 tauri = { version = "2.13.1", features = [] }
+tauri-plugin-updater = "2.14.1"
 
 [lints]
 workspace = true
