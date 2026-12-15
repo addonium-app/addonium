@@ -1,16 +1,19 @@
 <script lang="ts">
   import { onMount } from 'svelte'
+  import ExternalLink from '@lucide/svelte/icons/external-link'
   import Package from '@lucide/svelte/icons/package'
   import Search from '@lucide/svelte/icons/search'
   import EmptyState from './EmptyState.svelte'
   import GameIcon from './GameIcon.svelte'
+  import StatusIcon from './StatusIcon.svelte'
   import {
     addonScan,
     launcherGames,
+    openSourceLink,
     type AddonScan,
     type GameVersion,
     type GroupReason,
-    type InstalledAddon,
+    type Source,
   } from './api'
 
   interface Props {
@@ -23,6 +26,7 @@
   let games = $state<GameVersion[] | null>(null)
   let scan = $state<AddonScan | null>(null)
   let error = $state<string | null>(null)
+  let linkError = $state<string | null>(null)
   let query = $state('')
 
   const reasonText: Record<GroupReason, string> = {
@@ -32,6 +36,12 @@
     siblingPrefix: 'Same name prefix as its siblings',
     prefixDependency: 'Requires the main folder',
     nameExtension: 'Named after the main folder',
+  }
+
+  const sourceName: Record<Source, string> = {
+    curseforge: 'CurseForge',
+    wago: 'Wago',
+    wowinterface: 'WoWInterface',
   }
 
   const selectedGame = $derived(games?.find((g) => g.folder === selected) ?? null)
@@ -81,12 +91,20 @@
     }
   })
 
-  function sources(a: InstalledAddon): string[] {
-    const list: string[] = []
-    if (a.sourceIds.curseforge) list.push('CurseForge')
-    if (a.sourceIds.wago) list.push('Wago')
-    if (a.sourceIds.wowinterface) list.push('WoWInterface')
-    return list
+  const dateFormat = new Intl.DateTimeFormat(undefined, {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  })
+  const date = (ms: number | null) => (ms === null ? '—' : dateFormat.format(new Date(ms)))
+
+  async function open(url: string) {
+    try {
+      await openSourceLink(url)
+      linkError = null
+    } catch {
+      linkError = "Couldn't open the link."
+    }
   }
 
   const plural = (n: number, word: string) => `${String(n)} ${word}${n === 1 ? '' : 's'}`
@@ -126,7 +144,7 @@
   {#if error}
     <p class="error" role="alert">{error}</p>
   {:else if scan === null}
-    <p class="muted status">Reading addons…</p>
+    <p class="muted status-line">Reading addons…</p>
   {:else if scan.addons.length === 0}
     <div class="pane-body">
       <EmptyState
@@ -136,57 +154,79 @@
       />
     </div>
   {:else}
-    <p class="muted status">
+    <p class="muted status-line">
       {plural(scan.addons.length, 'addon')} · {plural(folderCount, 'folder')}
       {#if query && filtered.length !== scan.addons.length}· {filtered.length} shown{/if}
     </p>
-    <ul class="addons">
-      {#each filtered as a (a.id)}
-        <li>
-          <details>
-            <summary>
-              <span class="title">{a.title}</span>
-              {#if a.version}<span class="version">{a.version}</span>{/if}
-              <span class="badges">
-                {#if a.loadAllowed === false}
-                  <span class="badge warn">Not for this game version</span>
-                {:else if a.interfaceStatus === 'outOfDate'}
-                  <span class="badge warn">Out of date</span>
+    {#if linkError}<p class="error" role="alert">{linkError}</p>{/if}
+    <div class="list">
+      <div class="row head" aria-hidden="true">
+        <span></span>
+        <span>Addon</span>
+        <span>Version</span>
+        <span>Updated at source</span>
+        <span>Updated locally</span>
+        <span>Managed from</span>
+      </div>
+      <ul>
+        {#each filtered as a (a.id)}
+          <li>
+            <details>
+              <summary class="row">
+                <StatusIcon status={a.status} />
+                <span class="title">{a.title}</span>
+                <span class="cell">{a.version ?? '—'}</span>
+                <span class="cell">{date(a.updatedAtSourceMs)}</span>
+                <span class="cell">{date(a.updatedLocallyMs)}</span>
+                <span class="cell">
+                  {#if a.managedFrom}<span class="pill">{sourceName[a.managedFrom]}</span>{/if}
+                </span>
+              </summary>
+              <div class="detail">
+                {#if a.author}<p><span class="muted">By</span> {a.author}</p>{/if}
+                {#if a.notes}<p class="muted">{a.notes}</p>{/if}
+                {#if a.links.length || a.sourceIds.curseforge}
+                  <div class="links">
+                    {#each a.links as link (link.url)}
+                      <button onclick={() => open(link.url)}>
+                        Open on {sourceName[link.source]}
+                        <ExternalLink size={13} aria-hidden="true" />
+                      </button>
+                    {/each}
+                    {#if a.sourceIds.curseforge}
+                      <span class="muted hint">
+                        The CurseForge link appears once Addonium matches this addon.
+                      </span>
+                    {/if}
+                  </div>
                 {/if}
-                {#each sources(a) as s (s)}<span class="badge">{s}</span>{/each}
-                {#if a.folders.length > 1}<span class="badge">
-                    {plural(a.folders.length, 'folder')}
-                  </span>{/if}
-              </span>
-            </summary>
-            <div class="detail">
-              {#if a.author}<p><span class="muted">By</span> {a.author}</p>{/if}
-              {#if a.notes}<p class="muted">{a.notes}</p>{/if}
-              {#if a.ambiguousWith.length}
-                <p class="muted">
-                  Might belong with {a.ambiguousWith.join(' or ')}; Addonium will know once it's
-                  matched to its source.
-                </p>
-              {/if}
-              <table>
-                <thead><tr><th>Folder</th><th>Why it's here</th><th>TOC</th></tr></thead>
-                <tbody>
-                  {#each a.folders as f (f.name)}
-                    <tr>
-                      <td class="mono">{f.name}</td>
-                      <td>{reasonText[f.reason]}</td>
-                      <td class="mono">{f.tocFile}</td>
-                    </tr>
-                  {/each}
-                </tbody>
-              </table>
-            </div>
-          </details>
-        </li>
-      {/each}
-    </ul>
+                {#if a.ambiguousWith.length}
+                  <p class="muted">
+                    Might belong with {a.ambiguousWith.join(' or ')}; Addonium will know once it's
+                    matched to its source.
+                  </p>
+                {/if}
+                <table>
+                  <caption class="muted">{plural(a.folders.length, 'folder')}</caption>
+                  <thead><tr><th>Folder</th><th>Why it's here</th><th>TOC</th></tr></thead>
+                  <tbody>
+                    {#each a.folders as f (f.name)}
+                      <tr>
+                        <td class="mono">{f.name}</td>
+                        <td>{reasonText[f.reason]}</td>
+                        <td class="mono">{f.tocFile}</td>
+                      </tr>
+                    {/each}
+                  </tbody>
+                </table>
+              </div>
+            </details>
+          </li>
+        {/each}
+      </ul>
+    </div>
     {#if scan.unloadable.length}
-      <p class="muted status">
+      <p class="muted status-line">
         Not loaded by the game (no matching TOC): {scan.unloadable.join(', ')}
       </p>
     {/if}
@@ -249,74 +289,120 @@
     width: 180px;
   }
 
-  .status {
+  .status-line {
     font-size: 13px;
     margin: 8px 0;
   }
 
-  .addons {
-    list-style: none;
-    margin: 0;
-    padding: 0;
+  .list {
     border-radius: 10px;
     border: 1px solid var(--border);
     background: var(--surface);
+    overflow: hidden;
   }
 
-  .addons li + li {
+  .list ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .list li {
     border-top: 1px solid var(--border);
   }
 
-  summary {
-    display: flex;
+  .row {
+    display: grid;
+    grid-template-columns: 22px minmax(0, 1fr) 110px 130px 130px 110px;
     align-items: center;
-    gap: 10px;
+    gap: 12px;
     padding: 10px 14px;
+  }
+
+  .row.head {
+    padding-block: 8px;
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--muted);
+  }
+
+  summary.row {
     cursor: pointer;
+    list-style: none;
+  }
+
+  summary.row::-webkit-details-marker {
+    display: none;
   }
 
   .title {
     font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
-  .version {
+  .cell {
     color: var(--muted);
     font-size: 13px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
-  .badges {
-    margin-left: auto;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-
-  .badge {
+  .pill {
     font-size: 11px;
     font-weight: 600;
     padding: 2px 8px;
     border-radius: 999px;
-    color: var(--muted);
-    background: color-mix(in srgb, var(--fg) 7%, transparent);
-  }
-
-  .badge.warn {
-    color: #b45309;
-    background: color-mix(in srgb, #f59e0b 18%, transparent);
+    color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
   }
 
   .detail {
-    padding: 0 14px 14px 30px;
+    padding: 0 14px 16px 48px;
     font-size: 13px;
   }
 
   .detail p {
-    margin: 0 0 6px;
+    margin: 0 0 8px;
+  }
+
+  .links {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin: 4px 0 12px;
+  }
+
+  .links button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font: inherit;
+    padding: 5px 12px;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--fg);
+    cursor: pointer;
+  }
+
+  .links .hint {
+    font-size: 12px;
   }
 
   table {
     border-collapse: collapse;
-    margin-top: 6px;
+  }
+
+  caption {
+    text-align: left;
+    font-size: 12px;
+    padding-bottom: 4px;
   }
 
   th {

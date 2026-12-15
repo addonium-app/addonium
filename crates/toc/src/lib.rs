@@ -19,7 +19,7 @@ pub use cache::{ScanCache, addons_signature};
 pub use decode::{TextEncoding, decode};
 pub use escapes::strip_escapes;
 pub use group::{FolderInput, Group, group_folders};
-pub use scan::scan_addons;
+pub use scan::{is_source_url, scan_addons};
 pub use select::{
     ClientFamily, Compatibility, TocChoice, choose_toc, compatibility, interface_from_version,
     load_allowed,
