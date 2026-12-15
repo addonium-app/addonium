@@ -1,6 +1,7 @@
 //! The HTTP layer shared by all source clients: one client, a neutral User-Agent, per-source
 //! pacing, and retries with backoff that honour `Retry-After`. Every error message is redacted.
 
+use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -15,8 +16,11 @@ use crate::secret::{Secret, redact};
 /// How a client paces and retries its requests to one source.
 #[derive(Debug, Clone, Copy)]
 pub struct Policy {
-    /// Minimum gap between two requests to this source.
-    pub min_interval: Duration,
+    /// At most this many requests start in any [`Policy::window`]. Requests within the limit
+    /// go out at once (and can run concurrently); only those beyond it wait.
+    pub burst: u32,
+    /// The rolling window [`Policy::burst`] applies to.
+    pub window: Duration,
     /// Attempts per request (1 = no retries).
     pub max_attempts: u32,
     /// First backoff delay; doubles each retry unless the server sends `Retry-After`.
@@ -28,7 +32,10 @@ pub struct Policy {
 impl Default for Policy {
     fn default() -> Self {
         Self {
-            min_interval: Duration::from_millis(250),
+            // CurseForge and WoWInterface publish no limits; this stays polite while letting a
+            // scan's lookups run together.
+            burst: 10,
+            window: Duration::from_secs(1),
             max_attempts: 3,
             base_backoff: Duration::from_millis(500),
             max_backoff: Duration::from_secs(30),
@@ -47,7 +54,8 @@ pub struct Http {
     /// Written before the key in the auth header (`"Bearer "` for Wago). The key alone is what's
     /// redacted, so a server echoing the bare key can't leak it either.
     auth_prefix: &'static str,
-    last_request: Arc<Mutex<Option<Instant>>>,
+    /// Start times of recent requests, oldest first (at most `burst`).
+    recent: Arc<Mutex<VecDeque<Instant>>>,
 }
 
 /// Installs rustls' `ring` crypto provider once. reqwest is built without a default provider
@@ -115,7 +123,7 @@ impl Http {
             policy,
             auth,
             auth_prefix: "",
-            last_request: Arc::new(Mutex::new(None)),
+            recent: Arc::new(Mutex::new(VecDeque::new())),
         })
     }
 
@@ -134,16 +142,24 @@ impl Http {
         redact(text, &self.secrets())
     }
 
-    /// Waits until at least `min_interval` has passed since the previous request.
+    /// Waits only if `burst` requests already started within the last `window` (a rolling
+    /// window). Waiters queue on the lock, so they go out in order as slots free up.
     async fn pace(&self) {
-        let mut last = self.last_request.lock().await;
-        if let Some(previous) = *last {
-            let elapsed = previous.elapsed();
-            if elapsed < self.policy.min_interval {
-                tokio::time::sleep(self.policy.min_interval - elapsed).await;
+        let burst = usize::try_from(self.policy.burst.max(1)).unwrap_or(usize::MAX);
+        let window = self.policy.window;
+        let mut recent = self.recent.lock().await;
+        while recent.front().is_some_and(|t| t.elapsed() >= window) {
+            recent.pop_front();
+        }
+        if recent.len() >= burst
+            && let Some(oldest) = recent.pop_front()
+        {
+            let elapsed = oldest.elapsed();
+            if elapsed < window {
+                tokio::time::sleep(window - elapsed).await;
             }
         }
-        *last = Some(Instant::now());
+        recent.push_back(Instant::now());
     }
 
     fn backoff(&self, attempt: u32, retry_after: Option<Duration>) -> Duration {
@@ -245,7 +261,8 @@ mod tests {
 
     fn fast() -> Policy {
         Policy {
-            min_interval: Duration::from_millis(0),
+            burst: 1_000,
+            window: Duration::from_millis(1),
             max_attempts: 3,
             base_backoff: Duration::from_millis(5),
             max_backoff: Duration::from_millis(50),
@@ -424,23 +441,33 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn paces_requests_to_the_same_source() {
+    async fn bursts_up_to_the_limit_then_waits_for_the_window() {
         let server = MockServer::start().await;
         Mock::given(method("GET"))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!(0)))
             .mount(&server)
             .await;
         let policy = Policy {
-            min_interval: Duration::from_millis(60),
+            burst: 3,
+            window: Duration::from_millis(300),
             ..fast()
         };
         let http = client(&server, policy);
         let started = Instant::now();
-        for _ in 0..3 {
-            http.get_json::<u32>("/x").await.expect("ok");
+        // Three at once: within the burst, so concurrent and quick.
+        let calls = (0..3).map(|_| http.get_json::<u32>("/x"));
+        for result in futures_util::future::join_all(calls).await {
+            result.expect("ok");
         }
         assert!(
-            started.elapsed() >= Duration::from_millis(120),
+            started.elapsed() < Duration::from_millis(250),
+            "the burst went out at once: {:?}",
+            started.elapsed()
+        );
+        // The fourth must wait for the window.
+        http.get_json::<u32>("/x").await.expect("ok");
+        assert!(
+            started.elapsed() >= Duration::from_millis(300),
             "{:?}",
             started.elapsed()
         );
