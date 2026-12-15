@@ -116,13 +116,15 @@ mod live_pipeline {
             curseforge: Some(Curseforge::new(Secret::new(key)).expect("cf")),
             wowinterface: Some(Wowinterface::new().expect("wowi")),
         };
-        for (folder, family) in [
-            ("_classic_era_", ClientFamily::Vanilla),
-            ("_forever_", ClientFamily::Forever),
-            ("_retail_", ClientFamily::Retail),
+        // Scan with each client's version, as the app does: it decides which flavour TOC
+        // (`_Vanilla`, `-Vanilla`, …) the game loads.
+        for (folder, version, family) in [
+            ("_classic_era_", "1.15.9", ClientFamily::Vanilla),
+            ("_forever_", "1.60.1", ClientFamily::Forever),
+            ("_retail_", "12.1.0", ClientFamily::Retail),
         ] {
             let dir = Path::new(&root).join(folder).join("Interface/AddOns");
-            let Ok(scan) = scan_addons(&dir, None) else {
+            let Ok(scan) = scan_addons(&dir, Some(version)) else {
                 continue;
             };
             let inputs: Vec<AddonInput> = scan

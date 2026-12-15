@@ -191,6 +191,38 @@ fn normalized(text: &str) -> String {
         .collect()
 }
 
+/// Whether a word looks like a version: `v1.1.10`, `1.2.3`, `12.1.30-2-g8d4bd76`, `r275`.
+fn is_version_word(word: &str) -> bool {
+    let w = word.trim_matches(|c: char| !c.is_ascii_alphanumeric());
+    let lower = w.to_ascii_lowercase();
+    if let Some(rest) = lower.strip_prefix('r')
+        && !rest.is_empty()
+        && rest.bytes().all(|b| b.is_ascii_digit())
+    {
+        return true;
+    }
+    let digits = lower.strip_prefix('v').unwrap_or(&lower);
+    digits
+        .split_once('.')
+        .is_some_and(|(major, _)| !major.is_empty() && major.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// The text to search for: the title without version words, or the folder name when nothing
+/// else is left. Titles often carry a version (`QuestieDB v1.1.10`), which derails searches.
+fn search_text(addon: &AddonInput) -> String {
+    let cleaned = addon
+        .title
+        .split_whitespace()
+        .filter(|w| !is_version_word(w))
+        .collect::<Vec<_>>()
+        .join(" ");
+    if normalized(&cleaned).is_empty() {
+        addon.addon.clone()
+    } else {
+        cleaned
+    }
+}
+
 fn module_matches(release: &Release, folder: &FolderInput) -> bool {
     folder.fingerprint.is_some_and(|fp| {
         release
@@ -360,13 +392,14 @@ fn decide_wowinterface(addon: &AddonInput, ev: &Evidence) -> Vec<Candidate> {
 fn decide_one(addon: &AddonInput, ev: &Evidence, order: &[Source]) -> AddonMatch {
     let (mut candidates, local) = decide_curseforge(addon, ev);
     candidates.extend(decide_wowinterface(addon, ev));
-    let title = normalized(&addon.title);
+    let names = [normalized(&search_text(addon)), normalized(&addon.addon)];
     for project in ev.searched.get(&addon.addon).into_iter().flatten() {
+        let name = normalized(&project.name);
         candidates.push(Candidate {
             source: project.source,
             project: project.clone(),
             matched_by: MatchedBy::Name,
-            confidence: if !title.is_empty() && normalized(&project.name) == title {
+            confidence: if !name.is_empty() && names.contains(&name) {
                 Confidence::Medium
             } else {
                 Confidence::Low
@@ -514,14 +547,15 @@ pub async fn match_addons(
     let failed =
         |s: Source, failures: &[(Source, SourceError)]| failures.iter().any(|(f, _)| *f == s);
     for (addon, result) in addons.iter().zip(&first) {
-        if !result.needs_search() || addon.title.trim().is_empty() {
+        if !result.needs_search() {
             continue;
         }
+        let text = search_text(addon);
         let mut found = Vec::new();
         if let Some(cf) = &clients.curseforge
             && !failed(Source::Curseforge, &failures)
         {
-            match cf.search(&addon.title, family).await {
+            match cf.search(&text, family).await {
                 Ok(projects) => found.extend(projects.into_iter().take(SEARCH_RESULTS)),
                 Err(e) => failures.push((Source::Curseforge, e)),
             }
@@ -529,7 +563,7 @@ pub async fn match_addons(
         if let Some(wowi) = &clients.wowinterface
             && !failed(Source::Wowinterface, &failures)
         {
-            match wowi.search(&addon.title, family).await {
+            match wowi.search(&text, family).await {
                 Ok(projects) => found.extend(projects.into_iter().take(SEARCH_RESULTS)),
                 Err(e) => failures.push((Source::Wowinterface, e)),
             }
@@ -839,6 +873,64 @@ mod tests {
         );
         assert!(m.confident().is_none());
         assert_eq!(m.proposals().len(), 1, "Low isn't proposed");
+    }
+
+    #[test]
+    fn version_words_are_left_out_of_searches() {
+        for word in [
+            "v1.1.10",
+            "1.2.3",
+            "12.1.30-2-g8d4bd76",
+            "r275",
+            "(v2.0)",
+            "V3.4",
+        ] {
+            assert!(is_version_word(word), "{word}");
+        }
+        for word in ["QuestieDB", "r", "rare", "v", "Version", "2D", "x.y"] {
+            assert!(!is_version_word(word), "{word}");
+        }
+        let a = addon(&[("QuestieDB", None)], "QuestieDB v1.1.10");
+        assert_eq!(search_text(&a), "QuestieDB");
+        let only_version = addon(&[("Weird", None)], "v1.0");
+        assert_eq!(
+            search_text(&only_version),
+            "Weird",
+            "falls back to the folder name"
+        );
+    }
+
+    #[test]
+    fn exact_name_ignores_the_version_and_accepts_the_folder_name() {
+        let a = addon(&[("QuestieDB", None)], "QuestieDB v1.1.10");
+        let ev = Evidence {
+            searched: HashMap::from([(
+                "QuestieDB".to_owned(),
+                vec![
+                    project(Source::Curseforge, "1", "Guidelime: CatchUp"),
+                    project(Source::Curseforge, "2", "QuestieDB"),
+                ],
+            )]),
+            ..Evidence::default()
+        };
+        let m = &decide(&[a], &ev, &ORDER)[0];
+        assert_eq!(
+            summary(m),
+            vec![
+                (
+                    Source::Curseforge,
+                    "2".into(),
+                    MatchedBy::Name,
+                    Confidence::Medium
+                ),
+                (
+                    Source::Curseforge,
+                    "1".into(),
+                    MatchedBy::Name,
+                    Confidence::Low
+                ),
+            ]
+        );
     }
 
     #[test]
