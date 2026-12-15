@@ -1,6 +1,6 @@
 # ADR-0009: SQLite through rusqlite, with our own migration runner
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-15
 
 ## Context
