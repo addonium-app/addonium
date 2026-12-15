@@ -29,6 +29,7 @@
   },
   "license": "Apache-2.0",
   "dependencies": {
+    "@lucide/svelte": "1.92.0",
     "@tauri-apps/api": "2.13.0"
   }
 }
