@@ -50,8 +50,6 @@ version = "0.1.0"
 dependencies = [
  "addonium-sources",
  "addonium-toc",
- "reqwest",
- "serde_json",
  "tempfile",
  "tokio",
 ]
@@ -65,7 +63,9 @@ name = "addonium-sources"
 version = "0.1.0"
 dependencies = [
  "addonium-core",
+ "addonium-toc",
  "apple-native-keyring-store",
+ "form_urlencoded",
  "keyring-core",
  "reqwest",
  "rustls",

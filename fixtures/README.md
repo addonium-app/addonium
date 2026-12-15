@@ -19,5 +19,6 @@ Layout (grows with M1):
 fixtures/
   toc/            TOC files, one folder per case
   installs/       trimmed WoW install trees (.build.info, .flavor.info, Interface/AddOns)
+  sources/        synthetic API responses for source clients (never recorded ones)
   savedvariables/ SavedVariables samples (post-v1 upload action)
 ```

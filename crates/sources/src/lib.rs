@@ -9,10 +9,13 @@
 //! - Source API data is never persisted; only the mappings the user confirms are (ADR-0010).
 //! - Calls happen only because the user asked (hard rule 8).
 
+pub mod curseforge;
 mod error;
 mod http;
 mod keychain;
+mod model;
 mod secret;
+mod time;
 
 pub use addonium_core::Source;
 pub use error::SourceError;
@@ -22,41 +25,124 @@ pub use keychain::KeychainStore;
 pub use keychain::{
     KEYCHAIN_SERVICE, MemoryStore, SecretStore, SecretStoreError, account, validate_key,
 };
+pub use model::{Channel, Distribution, Module, Project, Release};
 pub use secret::{Secret, redact};
+pub use time::rfc3339_ms;
 
-/// What every source client offers. Grows as the clients land (#17, #90, #91, #92).
+use addonium_toc::ClientFamily;
+use std::future::Future;
+
+/// What every source client offers. Project IDs are the source's own, as strings.
 pub trait SourceClient {
     /// Which source this is.
     fn kind(&self) -> Source;
 
     /// Checks that the client can talk to the source (and that its key, if any, is accepted).
-    fn verify(&self) -> impl std::future::Future<Output = Result<(), SourceError>> + Send;
+    fn verify(&self) -> impl Future<Output = Result<(), SourceError>> + Send;
+
+    /// One project.
+    fn project(&self, id: &str) -> impl Future<Output = Result<Project, SourceError>> + Send;
+
+    /// Projects matching `text` that support the client family, most relevant first.
+    fn search(
+        &self,
+        text: &str,
+        family: ClientFamily,
+    ) -> impl Future<Output = Result<Vec<Project>, SourceError>> + Send;
+
+    /// Recent releases of a project for a client family, newest first, every channel.
+    fn releases(
+        &self,
+        project_id: &str,
+        family: ClientFamily,
+    ) -> impl Future<Output = Result<Vec<Release>, SourceError>> + Send;
 }
 
 #[cfg(test)]
 mod live {
+    use super::curseforge::{Curseforge, FolderFingerprint};
     use super::*;
 
-    /// Talks to the real CurseForge API through [`Http`] (TLS, key header, JSON). Opt-in:
+    /// The CurseForge client against the real API. Opt-in:
     /// `ADDONIUM_CF_KEY="$(op read 'op://Addonium/Addonium CF API key/password')" \
     ///   cargo test -p addonium-sources -- --ignored --nocapture`
     #[tokio::test]
     #[ignore = "needs a CurseForge API key (set ADDONIUM_CF_KEY)"]
-    async fn curseforge_game_endpoint() {
+    async fn curseforge_client() {
         let Ok(key) = std::env::var("ADDONIUM_CF_KEY") else {
             return;
         };
-        let http = Http::new(
-            "https://api.curseforge.com",
-            Policy::default(),
-            Some((
-                reqwest::header::HeaderName::from_static("x-api-key"),
-                Secret::new(key),
-            )),
-        )
-        .expect("client");
-        let game: serde_json::Value = http.get_json("/v1/games/1").await.expect("game 1");
-        println!("CurseForge game 1: {}", game["data"]["name"]);
-        assert_eq!(game["data"]["id"], 1);
+        let cf = Curseforge::new(Secret::new(key)).expect("client");
+        cf.verify().await.expect("key accepted");
+
+        // DBM withholds distribution on CurseForge; Questie allows it.
+        let dbm = cf.project("3358").await.expect("DBM");
+        let questie = cf.project("334372").await.expect("Questie");
+        println!(
+            "{} → {:?}; {} → {:?}",
+            dbm.name, dbm.distribution, questie.name, questie.distribution
+        );
+        assert_eq!(dbm.distribution, Distribution::Withheld);
+        assert_eq!(questie.distribution, Distribution::Allowed);
+
+        let releases = cf
+            .releases("3358", ClientFamily::Forever)
+            .await
+            .expect("releases");
+        let newest = releases.first().expect("DBM has Forever releases");
+        println!(
+            "DBM for Forever: {} releases, newest {} ({:?})",
+            releases.len(),
+            newest.version,
+            newest.channel
+        );
+        assert!(
+            releases.iter().all(Release::withheld),
+            "withheld project → no download URLs"
+        );
+        let questie_releases = cf
+            .releases("334372", ClientFamily::Vanilla)
+            .await
+            .expect("releases");
+        assert!(
+            questie_releases.iter().any(|r| !r.withheld()),
+            "Questie downloads are allowed"
+        );
+
+        let found = cf
+            .search("Questie", ClientFamily::Vanilla)
+            .await
+            .expect("search");
+        println!(
+            "search 'Questie': {:?}",
+            found.iter().take(3).map(|p| &p.name).collect::<Vec<_>>()
+        );
+        assert!(found.iter().any(|p| p.id == "334372"));
+
+        // Real module fingerprints from the newest release must come back as hits.
+        let folders: Vec<FolderFingerprint> = newest
+            .modules
+            .iter()
+            .filter_map(|m| {
+                m.fingerprint.map(|f| FolderFingerprint {
+                    folder: m.folder.clone(),
+                    fingerprint: f,
+                })
+            })
+            .collect();
+        let hits = cf.match_fingerprints(&folders).await.expect("fingerprints");
+        println!(
+            "fingerprint hits: {} for {} folders",
+            hits.len(),
+            folders.len()
+        );
+        for folder in &folders {
+            assert!(
+                hits.iter()
+                    .any(|h| h.folder == folder.folder && h.project_id == "3358"),
+                "{}",
+                folder.folder
+            );
+        }
     }
 }

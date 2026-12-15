@@ -16,7 +16,5 @@ addonium-toc = { workspace = true }
 
 [dev-dependencies]
 addonium-sources = { workspace = true }
-reqwest = { workspace = true }
-serde_json = { workspace = true }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
