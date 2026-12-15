@@ -14,6 +14,7 @@ use serde::Serialize;
 mod addon;
 mod game;
 mod mapping;
+mod setup;
 mod store;
 
 pub use addon::{
@@ -22,6 +23,7 @@ pub use addon::{
 };
 pub use game::{GameVersion, InstallState, WowInstall, launcher_games};
 pub use mapping::{Channel, Confidence, DEFAULT_SOURCE_ORDER, Mapping, MatchedBy};
+pub use setup::{KeyRequirement, OnboardingState, SourceState};
 pub use store::{SOURCE_ORDER, SOURCES_ENABLED, Store, StoreError};
 
 /// Basic facts about the running application, shown in the UI.

@@ -6,7 +6,12 @@
 
 use std::sync::{Arc, Mutex};
 
-use addonium_core::{AddonScan, AppInfo, GameVersion, Store, UpdateInfo, WowInstall};
+use addonium_core::{
+    AddonScan, AppInfo, GameVersion, OnboardingState, Source, SourceState, Store, UpdateInfo,
+    WowInstall,
+};
+use addonium_sources::SecretStore;
+use addonium_sources::setup;
 use addonium_toc::ScanCache;
 use base64::Engine as _;
 use tauri::{AppHandle, Manager};
@@ -28,6 +33,148 @@ async fn discover_installs() -> Result<Vec<WowInstall>, String> {
 }
 
 type SharedStore = Arc<Mutex<Store>>;
+
+/// Where source keys live: the macOS Keychain (hard rule 5). Other platforms get their own
+/// store later (ADR-0006); until then keys there last only while the app runs.
+type SharedSecrets = Arc<dyn SecretStore>;
+
+fn secrets(app: &AppHandle) -> SharedSecrets {
+    app.state::<SharedSecrets>().inner().clone()
+}
+
+#[cfg(target_os = "macos")]
+fn open_secrets() -> Result<SharedSecrets, String> {
+    addonium_sources::KeychainStore::new()
+        .map(|k| Arc::new(k) as SharedSecrets)
+        .map_err(|e| e.to_string())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn open_secrets() -> Result<SharedSecrets, String> {
+    Ok(Arc::new(addonium_sources::MemoryStore::default()))
+}
+
+/// Runs `f` with the store locked, off the async runtime threads.
+async fn with_store<T: Send + 'static>(
+    app: &AppHandle,
+    f: impl FnOnce(&Store, &dyn SecretStore) -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    let store = store(app);
+    let secrets = secrets(app);
+    blocking(move || {
+        let store = store
+            .lock()
+            .map_err(|_| "the state database is unavailable".to_owned())?;
+        f(&store, secrets.as_ref())
+    })
+    .await
+}
+
+/// Every source in the user's order: enabled, needs a key, has one. Never the key itself.
+#[tauri::command]
+async fn source_setup(app: AppHandle) -> Result<Vec<SourceState>, String> {
+    with_store(&app, |store, secrets| {
+        setup::states(store, secrets).map_err(|e| e.to_string())
+    })
+    .await
+}
+
+/// Verifies a pasted key with its source (one request, because the user clicked Verify), then
+/// stores it in the Keychain and enables the source. The key is never returned or logged.
+#[tauri::command]
+async fn save_source_key(
+    app: AppHandle,
+    source: Source,
+    key: String,
+) -> Result<Vec<SourceState>, String> {
+    let secret = setup::verify_key(source, &key)
+        .await
+        .map_err(|e| e.to_string())?;
+    drop(key);
+    with_store(&app, move |store, secrets| {
+        setup::save_key(store, secrets, source, &secret).map_err(|e| e.to_string())?;
+        setup::states(store, secrets).map_err(|e| e.to_string())
+    })
+    .await
+}
+
+/// Removes a source's key from the Keychain (a source that requires one is turned off).
+#[tauri::command]
+async fn remove_source_key(app: AppHandle, source: Source) -> Result<Vec<SourceState>, String> {
+    with_store(&app, move |store, secrets| {
+        setup::remove_key(store, secrets, source).map_err(|e| e.to_string())?;
+        setup::states(store, secrets).map_err(|e| e.to_string())
+    })
+    .await
+}
+
+/// Turns a source on or off (one that requires a key needs it first). No network call.
+#[tauri::command]
+async fn set_source_enabled(
+    app: AppHandle,
+    source: Source,
+    enabled: bool,
+) -> Result<Vec<SourceState>, String> {
+    with_store(&app, move |store, secrets| {
+        setup::set_enabled(store, secrets, source, enabled).map_err(|e| e.to_string())?;
+        setup::states(store, secrets).map_err(|e| e.to_string())
+    })
+    .await
+}
+
+/// Saves the source order (preferred first).
+#[tauri::command]
+async fn set_source_order(app: AppHandle, order: Vec<Source>) -> Result<Vec<SourceState>, String> {
+    with_store(&app, move |store, secrets| {
+        setup::set_order(store, &order).map_err(|e| e.to_string())?;
+        setup::states(store, secrets).map_err(|e| e.to_string())
+    })
+    .await
+}
+
+/// Onboarding progress: whether it's finished, and the step to resume at.
+#[tauri::command]
+async fn onboarding_state(app: AppHandle) -> Result<OnboardingState, String> {
+    with_store(&app, |store, _| {
+        store.onboarding().map_err(|e| e.to_string())
+    })
+    .await
+}
+
+/// Remembers the onboarding step to resume at (a short step ID).
+#[tauri::command]
+async fn set_onboarding_step(app: AppHandle, step: String) -> Result<(), String> {
+    with_store(&app, move |store, _| {
+        store.set_onboarding_step(&step).map_err(|e| e.to_string())
+    })
+    .await
+}
+
+/// Marks onboarding finished, or not (to run it again from Settings).
+#[tauri::command]
+async fn set_onboarding_completed(app: AppHandle, completed: bool) -> Result<(), String> {
+    with_store(&app, move |store, _| {
+        store
+            .set_onboarding_completed(completed)
+            .map_err(|e| e.to_string())
+    })
+    .await
+}
+
+/// Opens a help page in the browser. Only these fixed pages can be opened (validated IPC input).
+#[tauri::command]
+fn open_help(app: AppHandle, topic: String) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let url = match topic.as_str() {
+        // Where each source's key is created.
+        "curseforge-keys" => "https://console.curseforge.com/",
+        "wago-keys" => "https://addons.wago.io/account/apikeys",
+        _ => return Err("unknown help page".to_owned()),
+    };
+    app.opener()
+        .open_url(url, None::<&str>)
+        .map_err(|e| e.to_string())
+}
 
 /// Settings key for the user's launcher order: a list of game-version folder names.
 const LAUNCHER_ORDER: &str = "launcher.order";
@@ -214,6 +361,7 @@ pub fn run() {
             let store = Store::open(&path)?;
             app.manage(Arc::new(Mutex::new(store)));
             app.manage(Arc::new(Mutex::new(ScanCache::default())));
+            app.manage(open_secrets()?);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -225,7 +373,16 @@ pub fn run() {
             addon_scan,
             open_source_link,
             check_for_update,
-            install_update
+            install_update,
+            source_setup,
+            save_source_key,
+            remove_source_key,
+            set_source_enabled,
+            set_source_order,
+            onboarding_state,
+            set_onboarding_step,
+            set_onboarding_completed,
+            open_help
         ])
         .run(tauri::generate_context!())
         .expect("failed to start the Addonium application");

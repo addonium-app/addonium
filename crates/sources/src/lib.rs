@@ -15,6 +15,7 @@ mod http;
 mod keychain;
 mod model;
 mod secret;
+pub mod setup;
 mod time;
 pub mod wago;
 pub mod wowinterface;

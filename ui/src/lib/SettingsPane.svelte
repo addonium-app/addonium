@@ -1,13 +1,16 @@
 <script lang="ts">
   import LauncherOrder from './LauncherOrder.svelte'
+  import SourceSetup from './SourceSetup.svelte'
   import { checkForUpdate, installUpdate, type AppInfo, type UpdateInfo } from './api'
 
   interface Props {
     info: AppInfo | null
     upcoming: string[]
+    /** Runs first-time setup again. */
+    onRunSetup: () => void
   }
 
-  let { info, upcoming }: Props = $props()
+  let { info, upcoming, onRunSetup }: Props = $props()
 
   type UpdateState =
     | { kind: 'idle' }
@@ -78,6 +81,23 @@
   {/if}
 </section>
 
+<section class="group wide">
+  <h2>Sources</h2>
+  <p class="hint">Where Addonium finds and updates addons, preferred first.</p>
+  <SourceSetup />
+</section>
+
+<section class="group">
+  <h2>Setup</h2>
+  <div class="row">
+    <div>
+      <div class="label">First-time setup</div>
+      <div class="status">Go through the setup steps again.</div>
+    </div>
+    <button onclick={onRunSetup}>Run setup again</button>
+  </div>
+</section>
+
 <section class="group">
   <h2>Launcher order</h2>
   <p class="hint">The order of the game icons in the Launcher.</p>
@@ -97,6 +117,10 @@
   .group {
     max-width: 640px;
     margin-top: 28px;
+  }
+
+  .group.wide {
+    max-width: 820px;
   }
 
   h2 {

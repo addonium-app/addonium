@@ -212,6 +212,20 @@ entry per source (`curseforge`, `wago`, `github`).
 - Inspect or remove entries with Keychain Access, or with
   `security find-generic-password -s app.addonium.addonium -a curseforge`.
 
+## Onboarding
+
+First-run setup (spec §5) is `ui/src/lib/Onboarding.svelte`. `App.svelte` shows it until
+`onboarding.completed` is set, and **Settings → Run setup again** clears that.
+
+- **Progress:** the current step's ID is saved (`onboarding.step`), so quitting mid-way resumes
+  there.
+- **Sources step:** `SourceSetup.svelte`, also used in Settings. It calls the source commands, whose
+  logic is in `addonium_sources::setup`:
+    - **Save key:** validate, verify with one request, then store in the Keychain and enable.
+    - **Remove key**, enable or disable, and reorder.
+  The UI only receives `SourceState` (enabled, needs a key, has a key), never a key.
+- **Help links:** `open_help` opens only a fixed list of pages, where each source's keys are made.
+
 ## Security posture of the shell
 
 - **Capabilities:** the main window gets only what the UI needs
