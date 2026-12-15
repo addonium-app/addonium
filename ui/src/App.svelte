@@ -2,16 +2,43 @@
   import { onMount } from 'svelte'
   import { getAppInfo, type AppInfo } from './lib/api'
 
-  type Pane = 'launcher' | 'addons' | 'news'
-  const panes: { id: Pane; label: string; blurb: string }[] = [
+  type Pane = 'launcher' | 'addons' | 'news' | 'settings'
+  interface PaneInfo {
+    id: Pane
+    label: string
+    blurb: string
+    upcoming?: string[]
+  }
+
+  const mainPanes: PaneInfo[] = [
     { id: 'launcher', label: 'Launcher', blurb: 'Launch each game version through Battle.net.' },
     { id: 'addons', label: 'Addons', blurb: 'Your addons from every source, in one list.' },
     { id: 'news', label: 'News', blurb: 'Headlines for the game versions you play.' },
   ]
+  const settingsPane: PaneInfo = {
+    id: 'settings',
+    label: 'Settings',
+    blurb: 'How Addonium works for you.',
+    upcoming: [
+      'Sources: API keys and the order sources are preferred in',
+      'Updates: whether Addonium checks for new versions automatically',
+      'Sync folder: export and import your setup between Macs',
+      'Backups: how many WTF backups to keep',
+    ],
+  }
+  const allPanes = [...mainPanes, settingsPane]
 
   let active = $state<Pane>('addons')
   let info = $state<AppInfo | null>(null)
-  const current = $derived(panes.find((p) => p.id === active) ?? panes[0])
+  const current = $derived(allPanes.find((p) => p.id === active) ?? settingsPane)
+
+  // ⌘, opens Settings (macOS convention). Moves to the native app menu in #56.
+  function onKeydown(event: KeyboardEvent) {
+    if (event.metaKey && event.key === ',') {
+      event.preventDefault()
+      active = 'settings'
+    }
+  }
 
   onMount(async () => {
     try {
@@ -23,28 +50,42 @@
   })
 </script>
 
+<svelte:window onkeydown={onKeydown} />
+
+{#snippet navButton(pane: PaneInfo)}
+  <button
+    class:active={pane.id === active}
+    aria-current={pane.id === active ? 'page' : undefined}
+    onclick={() => (active = pane.id)}
+  >
+    {pane.label}
+  </button>
+{/snippet}
+
 <div class="shell">
   <nav class="sidebar" aria-label="Panes">
     <div class="brand">Addonium</div>
-    {#each panes as pane (pane.id)}
-      <button
-        class:active={pane.id === active}
-        aria-current={pane.id === active ? 'page' : undefined}
-        onclick={() => (active = pane.id)}
-      >
-        {pane.label}
-      </button>
+    {#each mainPanes as pane (pane.id)}
+      {@render navButton(pane)}
     {/each}
-    <footer class="version">
-      {#if info}{info.name} {info.version}{:else}Addonium{/if}
-    </footer>
+    <div class="sidebar-bottom">
+      {@render navButton(settingsPane)}
+      <footer class="version">
+        {#if info}{info.name} {info.version}{:else}Addonium{/if}
+      </footer>
+    </div>
   </nav>
 
   <main class="pane">
-    {#if current}
-      <h1>{current.label}</h1>
-      <p class="muted">{current.blurb}</p>
-      <p class="placeholder">Nothing here yet. This pane arrives in a later milestone.</p>
+    <h1>{current.label}</h1>
+    <p class="muted">{current.blurb}</p>
+    {#if current.upcoming}
+      <ul class="upcoming">
+        {#each current.upcoming as item (item)}
+          <li>{item}</li>
+        {/each}
+      </ul>
     {/if}
+    <p class="placeholder">Nothing here yet. This pane arrives in a later milestone.</p>
   </main>
 </div>

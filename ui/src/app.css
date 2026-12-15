@@ -75,11 +75,24 @@ body {
   font-weight: 600;
 }
 
-.version {
+.sidebar-bottom {
   margin-top: auto;
-  padding: 0 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.version {
+  padding: 6px 10px 0;
   color: var(--muted);
   font-size: 12px;
+}
+
+.upcoming {
+  color: var(--muted);
+  padding-left: 18px;
 }
 
 .pane {
