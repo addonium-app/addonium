@@ -13,6 +13,7 @@ publish = false
 [workspace.dependencies]
 addonium-core = { path = "crates/core" }
 addonium-launcher = { path = "crates/launcher" }
+addonium-toc = { path = "crates/toc" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 plist = "1.10.5"

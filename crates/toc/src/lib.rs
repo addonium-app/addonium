@@ -7,6 +7,7 @@
 //! - Malformed input degrades gracefully and never panics; every parser bug gets a fixture in
 //!   `fixtures/toc/`.
 
+mod cache;
 mod decode;
 mod escapes;
 mod group;
@@ -14,6 +15,7 @@ mod scan;
 mod select;
 mod toc;
 
+pub use cache::{ScanCache, addons_signature};
 pub use decode::{TextEncoding, decode};
 pub use escapes::strip_escapes;
 pub use group::{FolderInput, Group, group_folders};

@@ -36,6 +36,7 @@ nav:
   - Users:
       - users/index.md
       - Finding your game: users/finding-your-game.md
+      - Your addons: users/your-addons.md
   - Integrators:
       - integrators/index.md
       - TOC fields: integrators/toc-fields.md

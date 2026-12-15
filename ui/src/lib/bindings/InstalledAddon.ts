@@ -16,7 +16,7 @@ id: string, title: string, version: string | null, author: string | null, notes:
  */
 sourceIds: SourceIdList, 
 /**
- * Status of the main folder's TOC.
+ * Best status among the addon's folders: the game loads each folder separately.
  */
 interfaceStatus: InterfaceStatus, 
 /**

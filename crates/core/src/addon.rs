@@ -71,7 +71,7 @@ pub struct InstalledAddon {
     pub notes: Option<String>,
     /// IDs declared by any folder of the addon (they never conflict within a group).
     pub source_ids: SourceIdList,
-    /// Status of the main folder's TOC.
+    /// Best status among the addon's folders: the game loads each folder separately.
     pub interface_status: InterfaceStatus,
     /// `## AllowLoadGameType` verdict for this game version, when it can be judged.
     pub load_allowed: Option<bool>,

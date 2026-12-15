@@ -17,7 +17,8 @@ update.
 
 Open the **Launcher** pane. Each game version you have installed, for example *Classic Era* or
 *Forever*, gets a large icon with its name and the number of addons it has. The icons come from the
-game itself.
+game itself. Click the addon count to see that game version's addons (see
+[Your addons](your-addons.md)).
 
 - A game version that Battle.net isn't currently managing is shown **greyed out**.
 - Game versions that aren't installed any more don't appear, even if their addons folder is still

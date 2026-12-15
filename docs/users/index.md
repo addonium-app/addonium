@@ -11,7 +11,7 @@
     - [ ] Getting a Wago Addons API key
     - [ ] Optional: a GitHub token for higher rate limits
 - [x] [Finding your WoW installation](finding-your-game.md)
-- [ ] Your existing addons
+- [x] [Your existing addons](your-addons.md)
 - [ ] Adopting addons you already have
 - [ ] Updating, pinning, release channels and rollback
 - [ ] Launching the game
