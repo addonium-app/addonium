@@ -60,9 +60,14 @@ built-in `core` library. Folder names stay short.
 
 ## Security posture of the shell
 
-- **Capabilities:** the main window is granted **no** Tauri core permissions
-  (`src-tauri/capabilities/default.json`). The app's own commands don't need any. Add permissions
-  only when a feature needs them, and say why in the PR.
+- **Capabilities:** the main window gets only what the UI needs
+  (`src-tauri/capabilities/default.json`): `core:window:allow-start-dragging` and
+  `core:window:allow-internal-toggle-maximize`. Those let the unified title bar's drag region move
+  the window and zoom it on double-click. The app's own commands need no permissions. Add
+  permissions only when a feature needs them, and say why in the PR.
+- **Window chrome:** macOS unified title bar (`titleBarStyle: "Overlay"`, title text hidden). The
+  traffic lights sit over the sidebar, and the window title stays "Addonium" for Mission Control
+  and the Window menu.
 - **Unsafe code:** `unsafe_code = "forbid"` across the workspace (`[workspace.lints]`).
   Exceptions need an ADR.
 - **Network:** the app makes no network calls at startup. Each request must trace back to a user

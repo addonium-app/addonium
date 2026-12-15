@@ -44,11 +44,22 @@ body {
   height: 100vh;
 }
 
+.titlebar {
+  /* Covers the macOS title bar area (traffic lights sit over the sidebar). */
+  position: fixed;
+  inset: 0 0 auto;
+  height: 44px;
+  z-index: 10;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
 .sidebar {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 16px 10px;
+  /* Room for the traffic lights above the brand. */
+  padding: 52px 10px 16px;
   background: var(--sidebar);
   border-right: 1px solid var(--border);
 }

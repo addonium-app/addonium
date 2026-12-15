@@ -1,7 +1,12 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Main window. Grants no Tauri core permissions: the app's own commands need none. Add permissions only when a feature needs them, with a reason.",
-  "windows": ["main"],
-  "permissions": []
+  "description": "Main window. Only what the UI needs: start-dragging and internal-toggle-maximize let the unified title bar's drag region (data-tauri-drag-region) move the window and zoom it on double-click. The app's own commands need no permissions. Add others only when a feature needs them, with a reason.",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "core:window:allow-start-dragging",
+    "core:window:allow-internal-toggle-maximize"
+  ]
 }
