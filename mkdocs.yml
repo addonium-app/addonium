@@ -44,4 +44,5 @@ nav:
           - "0004 Developer ID distribution, not Mac App Store": developers/adr/0004-developer-id-distribution.md
           - "0005 SavedVariables parsed as data only": developers/adr/0005-savedvariables-as-data.md
           - "0006 macOS first, cross-platform stack": developers/adr/0006-macos-first.md
+          - "0007 GitHub as primary forge": developers/adr/0007-github-primary-forge.md
           - Template: developers/adr/template.md

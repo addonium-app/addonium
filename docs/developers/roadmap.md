@@ -1,11 +1,14 @@
 # Roadmap
 
-Each milestone below exists as a GitLab milestone with the same name. Claude Code creates and
-maintains them with `glab`.
+Each milestone below exists as a [GitHub milestone](https://github.com/addonium-app/addonium/milestones)
+with the same name, and each bullet has a matching issue. Claude Code creates and maintains them with `gh`.
 
 ## M0: Foundations
 - Cargo workspace + Tauri 2 + Svelte 5/TS scaffold matching the layout in `CLAUDE.md`
-- GitLab CI: fmt, clippy, tests, svelte-check, eslint, `mkdocs build --strict`
+- GitHub Actions CI: fmt, clippy, tests, svelte-check, eslint, `mkdocs build --strict`
+- Required status checks on the `main-protection` ruleset once CI exists
+- Docs published to GitHub Pages at docs.addonium.app
+- gitleaks pre-commit hook
 - Codemagic macOS pipeline: build, sign (Developer ID Application), notarize, staple, on a hello-world build
 - Tauri updater key wired in (key supplied by the maintainer via CI secrets)
 - ADR: DB library choice

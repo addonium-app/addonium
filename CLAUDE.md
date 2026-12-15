@@ -19,9 +19,10 @@ Windows and Linux come later; nothing in v1 may make them harder.
 - **Core:** Rust (stable), organised as a Cargo workspace
 - **Local DB:** SQLite (sqlx or rusqlite — decide in M0, record as ADR)
 - **Secrets:** OS keychain via the `keyring` crate. Never in SQLite, never in config files, never in logs.
-- **Docs:** MkDocs (Material theme) from `/docs`
-- **VCS / tracking:** self-hosted GitLab, driven with the local `glab` CLI
-- **CI:** GitLab CI for lint/test/docs on Linux; Codemagic (cloud macOS) for macOS build, signing and notarization
+- **Docs:** MkDocs (Material theme) from `/docs`, published to GitHub Pages at docs.addonium.app
+- **VCS / tracking:** GitHub, public repo `addonium-app/addonium`, driven with the `gh` CLI (ADR-0007)
+- **CI:** GitHub Actions for lint/test/docs on Linux; Codemagic (cloud macOS) for macOS build, signing and notarization
+- **Releases:** GitHub Releases host the `.dmg` and the Tauri updater artifacts
 
 ## Layout (target)
 
@@ -55,20 +56,23 @@ Tauri commands must stay thin: validate input, call a crate, map errors. All log
 
 ## Git and commit rules
 
-- **Never add AI attribution to commits, merge requests, or issues.** No `Co-Authored-By` trailers, no "Generated with Claude Code" footers, no session links. This is also enforced in `.claude/settings.json`; do not override it.
+- **Never add AI attribution to commits, pull requests, issues, or comments.** No `Co-Authored-By` trailers, no "Generated with Claude Code" footers, no session links. This is also enforced in `.claude/settings.json`; do not override it.
 - Conventional Commits (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`, `ci:`), imperative mood, ≤72-char subject.
-- Reference the GitLab issue in the body: `Refs #12` while in progress, `Closes #12` on the commit/MR that finishes it.
+- Reference the GitHub issue in the body: `Refs #12` while in progress, `Closes #12` on the commit/PR that finishes it.
 - One logical change per commit. Docs updates go in the same commit as the code they describe.
-- Work on feature branches (`<issue-number>-short-slug`), merge via MR. Never push directly to `main`.
+- Work on feature branches (`<issue-number>-short-slug`), merge via PR. Never push directly to `main`.
+- PRs are **squash-merged** (the only merge method enabled). The squash commit uses the PR title and body, so the PR title must be a valid Conventional Commit subject and the body must carry `Closes #N`.
+- The `main-protection` ruleset blocks direct pushes, force pushes and deletion of `main` and requires linear history. Never force-push.
 
-## GitLab workflow (via `glab`)
+## GitHub workflow (via `gh`)
 
-The GitLab instance is self-hosted; `glab` is already authenticated against it. Use `glab` for all tracking — do not ask the maintainer to create issues by hand.
+The repository is `addonium-app/addonium` on GitHub; `gh` is already authenticated. Use `gh` for all tracking — do not ask the maintainer to create issues by hand.
 
-- **Milestones** mirror `docs/developers/roadmap.md` (M0…M6, then Backlog). Create any that are missing at the start of work.
-- **Issues:** before starting a piece of work, find or create its issue (`glab issue create`) with a short description, acceptance criteria as a checklist, milestone, and labels.
-- **Labels (scoped):** `type::feature|bug|chore|docs|spike`, `area::ui|core|sources|matching|install|launcher|news|sync|ci|docs`, `prio::high|medium|low`.
-- Keep issues current: tick checklist items as you go, comment on notable decisions, close via MR.
+- **The repo is public.** Everything written in issues, PRs, commits and comments is world-readable: no secrets, private hostnames, internal infrastructure details or personal data.
+- **Milestones** mirror `docs/developers/roadmap.md` (M0…M6, then Backlog). `gh` has no milestone subcommand: list and create them with `gh api repos/addonium-app/addonium/milestones`. Create any that are missing at the start of work.
+- **Issues:** before starting a piece of work, find or create its issue (`gh issue create --milestone … --label …`) with a short description, acceptance criteria as a checklist, milestone, and labels.
+- **Labels (scoped, one colour per scope):** `type:feature|bug|chore|docs|spike`, `area:ui|core|sources|matching|install|launcher|news|sync|ci|docs`, `prio:high|medium|low`. Don't add labels outside these scopes without asking.
+- Keep issues current: tick checklist items as you go, comment on notable decisions, close via PR.
 - Discovered work that is out of scope for the current issue → new issue in the right milestone (or Backlog), never silent scope creep.
 - At the end of each session, post a short progress comment on every issue you touched.
 
@@ -93,11 +97,11 @@ The GitLab instance is self-hosted; `glab` is already authenticated against it. 
 - Parsers (`toc`, `svparse`, fingerprinting) are tested against real fixtures in `/fixtures`; add a fixture for every bug found.
 - Network clients are tested against recorded responses; no live API calls in CI.
 - Filesystem operations are tested in temp dirs, including interrupted-write scenarios.
-- `cargo clippy -- -D warnings`, `cargo fmt --check`, `svelte-check`, `eslint`, and `mkdocs build --strict` must pass before an MR is ready.
+- `cargo clippy -- -D warnings`, `cargo fmt --check`, `svelte-check`, `eslint`, and `mkdocs build --strict` must pass before a PR is ready.
 
 ## Working style
 
 - Start each milestone in plan mode; post the plan as a comment on the milestone's tracking issue before coding.
-- Prefer small, reviewable MRs.
+- Prefer small, reviewable PRs.
 - When the spec is ambiguous, ask — or record the assumption in the issue and proceed if it is cheap to reverse.
 - If you are guessing about an undocumented Blizzard behaviour (Agent API, `--exec` arguments), say so in code comments and docs, and isolate it behind a trait so it can be replaced.

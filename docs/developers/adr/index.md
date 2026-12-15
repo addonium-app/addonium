@@ -8,6 +8,7 @@
 | [0004](0004-developer-id-distribution.md) | Developer ID distribution, not Mac App Store | Accepted |
 | [0005](0005-savedvariables-as-data.md) | SavedVariables parsed as data only | Accepted |
 | [0006](0006-macos-first.md) | macOS first, cross-platform stack | Accepted |
+| [0007](0007-github-primary-forge.md) | GitHub as primary forge | Accepted |
 
 New ADRs use the [template](template.md) and are numbered sequentially. To change an accepted
 decision, write a new ADR that supersedes it; don't edit the old one.
