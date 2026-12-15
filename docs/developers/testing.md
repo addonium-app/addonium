@@ -55,6 +55,22 @@ ADDONIUM_CF_KEY="$(op read 'op://Addonium/Addonium CF API key/password')" \
 
 They never run in CI, and they never print keys.
 
+CurseForge fingerprints have two opt-in helpers in `addonium-matching`:
+
+```sh
+# Fingerprint every folder of a real install and check them against CurseForge
+ADDONIUM_WOW_ROOT="/Applications/World of Warcraft" \
+ADDONIUM_CF_KEY="$(op read 'op://Addonium/Addonium CF API key/password')" \
+  cargo test -p addonium-matching curseforge_exact -- --ignored --nocapture
+
+# Print the fingerprints of the folders in a directory, e.g. an unpacked release zip
+ADDONIUM_FP_DIR=path/to/unpacked cargo test -p addonium-matching print_fingerprints -- --ignored --nocapture
+```
+
+A folder counts as recognised only when a returned **World of Warcraft** file has a module with the
+folder's name and fingerprint. The lookup also matches whole-file fingerprints from other games, so
+its `exactFingerprints` list alone isn't trusted.
+
 The Keychain store has an opt-in test that writes, reads, replaces and deletes a real login
 Keychain entry under a throwaway service name (`app.addonium.addonium.test-<pid>`), cleaning up
 after itself:
