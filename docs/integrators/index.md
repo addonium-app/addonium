@@ -6,15 +6,28 @@ fields let you integrate more closely.
 ## How your addon gets matched
 
 !!! info "In development"
-    Matching addons to their sources is being built (milestone M2). Today Addonium finds your addon,
-    reads its TOC and groups its folders; see the [TOC fields reference](toc-fields.md) for what
-    already works.
+    Matching is built (milestone M2), but the screen where users confirm matches is still in
+    progress. Wago Addons and GitHub Releases are added later in M2.
 
-Addonium will try the following in order and stop at the first confident result:
+For each addon in each game version, Addonium gathers evidence from every source the user enabled.
+Each candidate project gets a confidence:
 
-1. **Project IDs in your TOC:** `X-Curse-Project-ID`, `X-Wago-ID`, `X-WoWI-ID`.
-2. **Fingerprints:** file hashes compared against the source's release index (CurseForge fingerprint API).
-3. **Name search:** a fallback the user has to confirm.
+| Evidence | Confidence |
+|---|---|
+| CurseForge fingerprints: every installed folder is exactly in one release | **Certain** |
+| CurseForge fingerprints: the main folder is exactly in a release | High |
+| A project ID in your TOC (`X-Curse-Project-ID`, `X-WoWI-ID`) | High |
+| WoWInterface lists a file with exactly your folders, and only one project does | High |
+| Several projects contain your main folder | Medium |
+| A name search finds a project with exactly your addon's title | Medium |
+| Other name search results | Low |
+
+A name search only runs when nothing reached High, or when every High result is withheld from
+third-party clients (see below). Users confirm matches; Addonium never acts on a guess.
+
+If your TOC names a CurseForge project but no release of it has the installed files, Addonium marks
+the addon **modified locally**. It never overwrites such an addon without asking. This also happens
+when someone installed a build CurseForge doesn't host, for example from GitHub.
 
 The single most useful thing you can do: **put your project IDs in every TOC you ship.** The BigWigs
 packager does this for you if configured.

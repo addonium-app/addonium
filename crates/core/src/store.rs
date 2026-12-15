@@ -35,6 +35,24 @@ const MIGRATIONS: &[&str] = &[
         confirmed   INTEGER NOT NULL DEFAULT 0 CHECK (confirmed IN (0, 1)),
         PRIMARY KEY (game_folder, addon, source)
     ) STRICT;",
+    // 3: `matched_by` gains 'folders' (WoWInterface folder-set matches). SQLite can't alter a
+    // CHECK constraint, so the table is rebuilt with its rows.
+    "CREATE TABLE mapping_new (
+        game_folder TEXT NOT NULL,
+        addon       TEXT NOT NULL,
+        source      TEXT NOT NULL
+                    CHECK (source IN ('curseforge', 'wago', 'wowinterface', 'github')),
+        project_id  TEXT NOT NULL CHECK (length(project_id) > 0),
+        channel     TEXT NOT NULL DEFAULT 'stable'
+                    CHECK (channel IN ('stable', 'beta', 'alpha')),
+        matched_by  TEXT NOT NULL
+                    CHECK (matched_by IN ('tocId', 'fingerprint', 'folders', 'name', 'user')),
+        confirmed   INTEGER NOT NULL DEFAULT 0 CHECK (confirmed IN (0, 1)),
+        PRIMARY KEY (game_folder, addon, source)
+    ) STRICT;
+    INSERT INTO mapping_new SELECT * FROM mapping;
+    DROP TABLE mapping;
+    ALTER TABLE mapping_new RENAME TO mapping;",
 ];
 
 /// Setting key: the user's source order (a JSON list of sources).
@@ -541,6 +559,37 @@ mod tests {
             Some(vec![])
         );
         assert!(store.mappings("_retail_").expect("table exists").is_empty());
+    }
+
+    #[test]
+    fn version_2_mappings_survive_the_rebuild_and_accept_folders() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("state.db");
+        {
+            let mut conn = Connection::open(&path).expect("raw open");
+            migrate(&mut conn, &MIGRATIONS[..2]).expect("v2");
+            conn.execute(
+                "INSERT INTO mapping (game_folder, addon, source, project_id, channel, matched_by, confirmed)
+                 VALUES ('_forever_', 'DBM-Core', 'curseforge', '3358', 'beta', 'fingerprint', 1)",
+                [],
+            )
+            .expect("v2 row");
+        }
+        let store = Store::open(&path).expect("upgrades");
+        assert_eq!(
+            store.mappings("_forever_").expect("kept"),
+            vec![Mapping {
+                channel: Channel::Beta,
+                confirmed: true,
+                ..mapping("DBM-Core", Source::Curseforge, "3358")
+            }]
+        );
+        store
+            .put_mapping(&Mapping {
+                matched_by: MatchedBy::Folders,
+                ..mapping("DBM-Core", Source::Wowinterface, "8814")
+            })
+            .expect("folders accepted");
     }
 
     #[test]

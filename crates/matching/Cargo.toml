@@ -12,9 +12,12 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+addonium-core = { workspace = true }
+addonium-sources = { workspace = true }
 addonium-toc = { workspace = true }
 
 [dev-dependencies]
-addonium-sources = { workspace = true }
+serde_json = { workspace = true }
+wiremock = { workspace = true }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

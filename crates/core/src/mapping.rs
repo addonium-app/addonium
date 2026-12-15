@@ -15,6 +15,21 @@ pub enum Channel {
     Alpha,
 }
 
+/// How sure matching is about a candidate, from least to most.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub enum Confidence {
+    /// A name search result: the user has to pick.
+    Low,
+    /// Likely, but other projects fit too (or only the name matches exactly).
+    Medium,
+    /// One clear project (a TOC project ID, a unique folder or fingerprint match).
+    High,
+    /// The installed files are exactly a known release (CurseForge fingerprints).
+    Certain,
+}
+
 /// How a mapping was found.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -24,6 +39,8 @@ pub enum MatchedBy {
     TocId,
     /// A CurseForge folder fingerprint.
     Fingerprint,
+    /// The source lists a release with the same folder names (WoWInterface).
+    Folders,
     /// A name search the user confirmed.
     Name,
     /// The user picked the project themselves.
@@ -87,11 +104,18 @@ impl StoredName for Channel {
 }
 
 impl StoredName for MatchedBy {
-    const ALL: &'static [Self] = &[Self::TocId, Self::Fingerprint, Self::Name, Self::User];
+    const ALL: &'static [Self] = &[
+        Self::TocId,
+        Self::Fingerprint,
+        Self::Folders,
+        Self::Name,
+        Self::User,
+    ];
     fn stored(self) -> &'static str {
         match self {
             Self::TocId => "tocId",
             Self::Fingerprint => "fingerprint",
+            Self::Folders => "folders",
             Self::Name => "name",
             Self::User => "user",
         }

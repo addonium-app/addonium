@@ -1,0 +1,1052 @@
+//! Matching installed addons to source projects, per game version (spec §5.6, #19).
+//!
+//! Two phases, so the rules are testable without a network:
+//!
+//! 1. [`gather`] asks the enabled sources for **evidence**: CurseForge fingerprint hits and the
+//!    projects behind TOC IDs and hits; WoWInterface projects by TOC ID and by folder name; and,
+//!    for addons still unclear, a name search.
+//! 2. [`decide`] turns evidence into ranked [`Candidate`]s per addon, with a [`Confidence`] and
+//!    whether the installed files are a known release ([`LocalState`]).
+//!
+//! [`match_addons`] runs both, searching by name only for addons that need it. A source that
+//! fails is reported and skipped; the others carry on. Nothing here is stored: the caller saves
+//! only the mappings the user confirms (ADR-0010).
+
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
+
+use addonium_core::{Confidence, InstalledAddon, MatchedBy, Source, SourceIdList};
+use addonium_sources::curseforge::{Curseforge, FingerprintHit, FolderFingerprint};
+use addonium_sources::wowinterface::{ProjectFolders, Wowinterface};
+use addonium_sources::{Distribution, Project, Release, SourceClient, SourceError};
+use addonium_toc::ClientFamily;
+
+use crate::folder_fingerprint;
+
+/// Name-search results kept per source and addon.
+const SEARCH_RESULTS: usize = 5;
+
+/// One installed folder of an addon.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FolderInput {
+    pub name: String,
+    /// Its CurseForge fingerprint, when it could be computed.
+    pub fingerprint: Option<u32>,
+}
+
+/// One installed addon (a group of folders) to match.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AddonInput {
+    /// The root folder's name: the addon's ID within its game version.
+    pub addon: String,
+    pub title: String,
+    /// Root folder first.
+    pub folders: Vec<FolderInput>,
+    /// Project IDs from the addon's TOCs.
+    pub ids: SourceIdList,
+}
+
+impl AddonInput {
+    /// Builds the input for a scanned addon, computing each folder's fingerprint. Reads files:
+    /// call it off the async runtime.
+    #[must_use]
+    pub fn from_installed(addons_dir: &Path, addon: &InstalledAddon) -> Self {
+        Self {
+            addon: addon.id.clone(),
+            title: addon.title.clone(),
+            folders: addon
+                .folders
+                .iter()
+                .map(|f| FolderInput {
+                    name: f.name.clone(),
+                    fingerprint: folder_fingerprint(&addons_dir.join(&f.name)).ok().flatten(),
+                })
+                .collect(),
+            ids: addon.source_ids.clone(),
+        }
+    }
+
+    fn root(&self) -> Option<&FolderInput> {
+        self.folders.first()
+    }
+}
+
+/// A source project an addon might be.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Candidate {
+    pub source: Source,
+    pub project: Project,
+    pub matched_by: MatchedBy,
+    pub confidence: Confidence,
+    /// The release whose files match the installed ones, when fingerprints identify it.
+    pub release: Option<Release>,
+}
+
+impl Candidate {
+    /// Whether this source withholds the addon from third-party clients.
+    #[must_use]
+    pub fn withheld(&self) -> bool {
+        self.project.distribution == Distribution::Withheld
+    }
+}
+
+/// What the installed files are, as far as fingerprints can tell (CurseForge only).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LocalState {
+    /// No fingerprint evidence (no CurseForge project, or CurseForge isn't enabled).
+    Unknown,
+    /// The root folder is exactly this release's.
+    Release {
+        project_id: String,
+        release_id: String,
+        version: String,
+    },
+    /// The addon's CurseForge project is known, but no release has these files: edited locally,
+    /// or a build CurseForge doesn't have. Never overwritten without asking (spec §5.9).
+    ModifiedLocally { project_id: String },
+}
+
+/// The outcome for one addon.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AddonMatch {
+    pub addon: String,
+    /// Best first: confidence, then the user's source order, then name.
+    pub candidates: Vec<Candidate>,
+    pub local: LocalState,
+    /// Source repositories listed by withheld projects: where the same addon may be available
+    /// (GitHub, #92).
+    pub source_code_hints: Vec<String>,
+}
+
+impl AddonMatch {
+    /// The best candidate if it's at least [`Confidence::High`].
+    #[must_use]
+    pub fn confident(&self) -> Option<&Candidate> {
+        self.candidates
+            .first()
+            .filter(|c| c.confidence >= Confidence::High)
+    }
+
+    /// The best candidate per source, at least [`Confidence::Medium`]: what to propose as
+    /// mappings for the user to confirm.
+    #[must_use]
+    pub fn proposals(&self) -> Vec<&Candidate> {
+        let mut seen = HashSet::new();
+        self.candidates
+            .iter()
+            .filter(|c| c.confidence >= Confidence::Medium && seen.insert(c.source))
+            .collect()
+    }
+
+    /// Whether a name search could help: nothing confident, or every confident candidate is
+    /// withheld (look for the same addon elsewhere, spec §4).
+    #[must_use]
+    pub fn needs_search(&self) -> bool {
+        let confident: Vec<&Candidate> = self
+            .candidates
+            .iter()
+            .filter(|c| c.confidence >= Confidence::High)
+            .collect();
+        confident.is_empty() || confident.iter().all(|c| c.withheld())
+    }
+}
+
+/// Everything the sources said, keyed for [`decide`].
+#[derive(Debug, Clone, Default)]
+pub struct Evidence {
+    /// Validated CurseForge fingerprint hits.
+    pub cf_hits: Vec<FingerprintHit>,
+    /// CurseForge projects by ID (from TOC IDs and hits).
+    pub cf_projects: HashMap<String, Project>,
+    /// Recent releases of CurseForge projects named in TOCs whose root folder had no hit: the
+    /// fallback when a fingerprint collision hides the real file (#89).
+    pub cf_releases: HashMap<String, Vec<Release>>,
+    /// WoWInterface projects by ID (from TOC IDs).
+    pub wowi_projects: HashMap<String, Project>,
+    /// WoWInterface projects containing one of the installed root folders.
+    pub wowi_folders: Vec<ProjectFolders>,
+    /// Name-search results per addon.
+    pub searched: HashMap<String, Vec<Project>>,
+}
+
+/// The result of a matching run.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MatchReport {
+    pub matches: Vec<AddonMatch>,
+    /// Sources that failed; their evidence is missing, the rest is used.
+    pub failures: Vec<(Source, SourceError)>,
+}
+
+/// The source clients to use: only enabled sources are given.
+#[derive(Debug, Clone, Default)]
+pub struct Clients {
+    pub curseforge: Option<Curseforge>,
+    pub wowinterface: Option<Wowinterface>,
+}
+
+fn normalized(text: &str) -> String {
+    text.chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|c| c.to_ascii_lowercase())
+        .collect()
+}
+
+fn module_matches(release: &Release, folder: &FolderInput) -> bool {
+    folder.fingerprint.is_some_and(|fp| {
+        release
+            .modules
+            .iter()
+            .any(|m| m.fingerprint == Some(fp) && m.folder.eq_ignore_ascii_case(&folder.name))
+    })
+}
+
+/// Certain when every fingerprinted folder of the addon is in the release, else High.
+fn release_confidence(addon: &AddonInput, release: &Release) -> Confidence {
+    let fingerprinted: Vec<&FolderInput> = addon
+        .folders
+        .iter()
+        .filter(|f| f.fingerprint.is_some())
+        .collect();
+    if !fingerprinted.is_empty() && fingerprinted.iter().all(|f| module_matches(release, f)) {
+        Confidence::Certain
+    } else {
+        Confidence::High
+    }
+}
+
+/// CurseForge candidates and the local state for one addon.
+fn decide_curseforge(addon: &AddonInput, ev: &Evidence) -> (Vec<Candidate>, LocalState) {
+    let mut out = Vec::new();
+    let mut local = LocalState::Unknown;
+    let Some(root) = addon.root() else {
+        return (out, local);
+    };
+
+    // Releases containing the root folder, newest first, grouped by project.
+    let mut by_project: Vec<(String, Vec<&Release>)> = Vec::new();
+    for hit in ev.cf_hits.iter().filter(|h| {
+        h.folder.eq_ignore_ascii_case(&root.name) && Some(h.fingerprint) == root.fingerprint
+    }) {
+        match by_project.iter_mut().find(|(id, _)| *id == hit.project_id) {
+            Some((_, releases)) => releases.push(&hit.release),
+            None => by_project.push((hit.project_id.clone(), vec![&hit.release])),
+        }
+    }
+    let ambiguous = by_project.len() > 1;
+    for (project_id, mut releases) in by_project {
+        let Some(project) = ev.cf_projects.get(&project_id) else {
+            continue;
+        };
+        releases.sort_by(|a, b| {
+            b.released_ms
+                .partial_cmp(&a.released_ms)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+        let release = releases[0];
+        let confidence = if ambiguous {
+            Confidence::Medium
+        } else {
+            release_confidence(addon, release)
+        };
+        if !ambiguous {
+            local = LocalState::Release {
+                project_id: project_id.clone(),
+                release_id: release.id.clone(),
+                version: release.version.clone(),
+            };
+        }
+        out.push(Candidate {
+            source: Source::Curseforge,
+            project: project.clone(),
+            matched_by: MatchedBy::Fingerprint,
+            confidence,
+            release: Some(release.clone()),
+        });
+    }
+
+    // The TOC's project ID, when fingerprints didn't already find that project.
+    if let Some(toc_id) = addon.ids.curseforge.as_deref()
+        && !out.iter().any(|c| c.project.id == toc_id)
+        && let Some(project) = ev.cf_projects.get(toc_id)
+    {
+        let fallback = ev
+            .cf_releases
+            .get(toc_id)
+            .and_then(|releases| releases.iter().find(|r| module_matches(r, root)));
+        match fallback {
+            Some(release) => {
+                local = LocalState::Release {
+                    project_id: toc_id.to_owned(),
+                    release_id: release.id.clone(),
+                    version: release.version.clone(),
+                };
+                out.push(Candidate {
+                    source: Source::Curseforge,
+                    project: project.clone(),
+                    matched_by: MatchedBy::Fingerprint,
+                    confidence: release_confidence(addon, release),
+                    release: Some(release.clone()),
+                });
+            }
+            None => {
+                if root.fingerprint.is_some() && matches!(local, LocalState::Unknown) {
+                    local = LocalState::ModifiedLocally {
+                        project_id: toc_id.to_owned(),
+                    };
+                }
+                out.push(Candidate {
+                    source: Source::Curseforge,
+                    project: project.clone(),
+                    matched_by: MatchedBy::TocId,
+                    confidence: Confidence::High,
+                    release: None,
+                });
+            }
+        }
+    }
+    (out, local)
+}
+
+/// WoWInterface candidates for one addon.
+fn decide_wowinterface(addon: &AddonInput, ev: &Evidence) -> Vec<Candidate> {
+    let mut out = Vec::new();
+    if let Some(project) = addon
+        .ids
+        .wowinterface
+        .as_deref()
+        .and_then(|id| ev.wowi_projects.get(id))
+    {
+        out.push(Candidate {
+            source: Source::Wowinterface,
+            project: project.clone(),
+            matched_by: MatchedBy::TocId,
+            confidence: Confidence::High,
+            release: None,
+        });
+    }
+    let Some(root) = addon.root() else {
+        return out;
+    };
+    let installed: HashSet<String> = addon
+        .folders
+        .iter()
+        .map(|f| f.name.to_lowercase())
+        .collect();
+    let containing: Vec<&ProjectFolders> = ev
+        .wowi_folders
+        .iter()
+        .filter(|p| p.folders.iter().any(|f| f.eq_ignore_ascii_case(&root.name)))
+        .collect();
+    let unique = containing.len() == 1;
+    for found in containing {
+        let theirs: HashSet<String> = found.folders.iter().map(|f| f.to_lowercase()).collect();
+        let confidence = if unique && theirs == installed {
+            Confidence::High
+        } else {
+            Confidence::Medium
+        };
+        out.push(Candidate {
+            source: Source::Wowinterface,
+            project: found.project.clone(),
+            matched_by: MatchedBy::Folders,
+            confidence,
+            release: None,
+        });
+    }
+    out
+}
+
+/// Ranks and de-duplicates evidence into a match for one addon.
+fn decide_one(addon: &AddonInput, ev: &Evidence, order: &[Source]) -> AddonMatch {
+    let (mut candidates, local) = decide_curseforge(addon, ev);
+    candidates.extend(decide_wowinterface(addon, ev));
+    let title = normalized(&addon.title);
+    for project in ev.searched.get(&addon.addon).into_iter().flatten() {
+        candidates.push(Candidate {
+            source: project.source,
+            project: project.clone(),
+            matched_by: MatchedBy::Name,
+            confidence: if !title.is_empty() && normalized(&project.name) == title {
+                Confidence::Medium
+            } else {
+                Confidence::Low
+            },
+            release: None,
+        });
+    }
+
+    let rank = |s: Source| order.iter().position(|o| *o == s).unwrap_or(usize::MAX);
+    candidates.sort_by(|a, b| {
+        b.confidence
+            .cmp(&a.confidence)
+            .then(rank(a.source).cmp(&rank(b.source)))
+            .then(a.project.name.cmp(&b.project.name))
+    });
+    // One entry per project: the strongest evidence wins.
+    let mut seen = HashSet::new();
+    candidates.retain(|c| seen.insert((c.source, c.project.id.clone())));
+
+    let source_code_hints = candidates
+        .iter()
+        .filter(|c| c.withheld())
+        .filter_map(|c| c.project.source_code_url.clone())
+        .collect::<Vec<_>>();
+    AddonMatch {
+        addon: addon.addon.clone(),
+        candidates,
+        local,
+        source_code_hints,
+    }
+}
+
+/// Turns evidence into a match per addon, in input order.
+#[must_use]
+pub fn decide(addons: &[AddonInput], ev: &Evidence, order: &[Source]) -> Vec<AddonMatch> {
+    addons.iter().map(|a| decide_one(a, ev, order)).collect()
+}
+
+/// Asks the enabled sources for evidence about `addons` (everything but name search).
+pub async fn gather(
+    clients: &Clients,
+    family: ClientFamily,
+    addons: &[AddonInput],
+) -> (Evidence, Vec<(Source, SourceError)>) {
+    let mut ev = Evidence::default();
+    let mut failures = Vec::new();
+
+    if let Some(cf) = &clients.curseforge
+        && let Err(e) = gather_curseforge(cf, family, addons, &mut ev).await
+    {
+        failures.push((Source::Curseforge, e));
+    }
+    if let Some(wowi) = &clients.wowinterface
+        && let Err(e) = gather_wowinterface(wowi, family, addons, &mut ev).await
+    {
+        failures.push((Source::Wowinterface, e));
+    }
+    (ev, failures)
+}
+
+async fn gather_curseforge(
+    cf: &Curseforge,
+    family: ClientFamily,
+    addons: &[AddonInput],
+    ev: &mut Evidence,
+) -> Result<(), SourceError> {
+    let folders: Vec<FolderFingerprint> = addons
+        .iter()
+        .flat_map(|a| &a.folders)
+        .filter_map(|f| {
+            f.fingerprint.map(|fingerprint| FolderFingerprint {
+                folder: f.name.clone(),
+                fingerprint,
+            })
+        })
+        .collect();
+    ev.cf_hits = cf.match_fingerprints(&folders).await?;
+
+    let mut ids: Vec<u64> = addons
+        .iter()
+        .filter_map(|a| a.ids.curseforge.as_deref()?.parse().ok())
+        .chain(ev.cf_hits.iter().filter_map(|h| h.project_id.parse().ok()))
+        .collect();
+    ids.sort_unstable();
+    ids.dedup();
+    for project in cf.projects(&ids).await? {
+        ev.cf_projects.insert(project.id.clone(), project);
+    }
+
+    // Collision fallback: TOC-named projects whose root folder had no hit in that project.
+    for addon in addons {
+        let (Some(toc_id), Some(root)) = (addon.ids.curseforge.as_deref(), addon.root()) else {
+            continue;
+        };
+        let hit = ev.cf_hits.iter().any(|h| {
+            h.project_id == toc_id
+                && h.folder.eq_ignore_ascii_case(&root.name)
+                && Some(h.fingerprint) == root.fingerprint
+        });
+        if hit
+            || root.fingerprint.is_none()
+            || !ev.cf_projects.contains_key(toc_id)
+            || ev.cf_releases.contains_key(toc_id)
+        {
+            continue;
+        }
+        let releases = cf.releases(toc_id, family).await?;
+        ev.cf_releases.insert(toc_id.to_owned(), releases);
+    }
+    Ok(())
+}
+
+async fn gather_wowinterface(
+    wowi: &Wowinterface,
+    family: ClientFamily,
+    addons: &[AddonInput],
+    ev: &mut Evidence,
+) -> Result<(), SourceError> {
+    let ids: Vec<u64> = addons
+        .iter()
+        .filter_map(|a| a.ids.wowinterface.as_deref()?.parse().ok())
+        .collect();
+    for project in wowi.projects_by_id(&ids).await? {
+        ev.wowi_projects.insert(project.id.clone(), project);
+    }
+    let roots: Vec<String> = addons
+        .iter()
+        .filter_map(|a| a.root().map(|r| r.name.clone()))
+        .collect();
+    ev.wowi_folders = wowi.projects_with_folders(&roots, family).await?;
+    Ok(())
+}
+
+/// Matches addons for one game version: gathers evidence, decides, then searches by name for
+/// addons that need it and decides again.
+pub async fn match_addons(
+    clients: &Clients,
+    family: ClientFamily,
+    addons: &[AddonInput],
+    order: &[Source],
+) -> MatchReport {
+    let (mut ev, mut failures) = gather(clients, family, addons).await;
+    let first = decide(addons, &ev, order);
+
+    let failed =
+        |s: Source, failures: &[(Source, SourceError)]| failures.iter().any(|(f, _)| *f == s);
+    for (addon, result) in addons.iter().zip(&first) {
+        if !result.needs_search() || addon.title.trim().is_empty() {
+            continue;
+        }
+        let mut found = Vec::new();
+        if let Some(cf) = &clients.curseforge
+            && !failed(Source::Curseforge, &failures)
+        {
+            match cf.search(&addon.title, family).await {
+                Ok(projects) => found.extend(projects.into_iter().take(SEARCH_RESULTS)),
+                Err(e) => failures.push((Source::Curseforge, e)),
+            }
+        }
+        if let Some(wowi) = &clients.wowinterface
+            && !failed(Source::Wowinterface, &failures)
+        {
+            match wowi.search(&addon.title, family).await {
+                Ok(projects) => found.extend(projects.into_iter().take(SEARCH_RESULTS)),
+                Err(e) => failures.push((Source::Wowinterface, e)),
+            }
+        }
+        ev.searched.insert(addon.addon.clone(), found);
+    }
+
+    MatchReport {
+        matches: decide(addons, &ev, order),
+        failures,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use addonium_sources::{Channel, Module};
+
+    const ORDER: [Source; 4] = addonium_core::DEFAULT_SOURCE_ORDER;
+
+    fn project(source: Source, id: &str, name: &str) -> Project {
+        Project {
+            source,
+            id: id.to_owned(),
+            name: name.to_owned(),
+            summary: String::new(),
+            authors: vec![],
+            url: None,
+            source_code_url: None,
+            distribution: Distribution::Allowed,
+        }
+    }
+
+    fn release(project_id: &str, id: &str, modules: &[(&str, u32)]) -> Release {
+        Release {
+            project_id: project_id.to_owned(),
+            id: id.to_owned(),
+            version: format!("v{id}"),
+            file_name: format!("{id}.zip"),
+            channel: Channel::Stable,
+            released_ms: id.parse().ok(),
+            download_url: Some("https://example.invalid/x.zip".to_owned()),
+            game_versions: vec![],
+            modules: modules
+                .iter()
+                .map(|(folder, fp)| Module {
+                    folder: (*folder).to_owned(),
+                    fingerprint: Some(*fp),
+                })
+                .collect(),
+        }
+    }
+
+    fn addon(folders: &[(&str, Option<u32>)], title: &str) -> AddonInput {
+        AddonInput {
+            addon: folders[0].0.to_owned(),
+            title: title.to_owned(),
+            folders: folders
+                .iter()
+                .map(|(name, fp)| FolderInput {
+                    name: (*name).to_owned(),
+                    fingerprint: *fp,
+                })
+                .collect(),
+            ids: SourceIdList::default(),
+        }
+    }
+
+    fn hit(folder: &str, fp: u32, r: &Release) -> FingerprintHit {
+        FingerprintHit {
+            folder: folder.to_owned(),
+            fingerprint: fp,
+            project_id: r.project_id.clone(),
+            release: r.clone(),
+            exact: true,
+        }
+    }
+
+    fn with_cf(ev: &mut Evidence, id: &str, name: &str) {
+        ev.cf_projects
+            .insert(id.to_owned(), project(Source::Curseforge, id, name));
+    }
+
+    fn summary(m: &AddonMatch) -> Vec<(Source, String, MatchedBy, Confidence)> {
+        m.candidates
+            .iter()
+            .map(|c| (c.source, c.project.id.clone(), c.matched_by, c.confidence))
+            .collect()
+    }
+
+    #[test]
+    fn all_folders_in_one_release_is_certain() {
+        let a = addon(
+            &[("Timers", Some(1)), ("Timers_Options", Some(2))],
+            "Timers",
+        );
+        let r = release("10", "100", &[("Timers", 1), ("Timers_Options", 2)]);
+        let mut ev = Evidence {
+            cf_hits: vec![hit("Timers", 1, &r), hit("Timers_Options", 2, &r)],
+            ..Evidence::default()
+        };
+        with_cf(&mut ev, "10", "Timers");
+        let m = &decide(&[a], &ev, &ORDER)[0];
+        assert_eq!(
+            summary(m),
+            vec![(
+                Source::Curseforge,
+                "10".into(),
+                MatchedBy::Fingerprint,
+                Confidence::Certain
+            )]
+        );
+        assert_eq!(
+            m.local,
+            LocalState::Release {
+                project_id: "10".into(),
+                release_id: "100".into(),
+                version: "v100".into()
+            }
+        );
+        assert!(!m.needs_search());
+    }
+
+    #[test]
+    fn only_the_root_matching_is_high_and_the_newest_release_is_named() {
+        let a = addon(&[("Timers", Some(1)), ("Timers_Edited", Some(9))], "Timers");
+        let old = release("10", "100", &[("Timers", 1), ("Timers_Edited", 2)]);
+        let new = release("10", "200", &[("Timers", 1), ("Timers_Edited", 3)]);
+        let mut ev = Evidence {
+            cf_hits: vec![hit("Timers", 1, &old), hit("Timers", 1, &new)],
+            ..Evidence::default()
+        };
+        with_cf(&mut ev, "10", "Timers");
+        let m = &decide(&[a], &ev, &ORDER)[0];
+        assert_eq!(m.candidates[0].confidence, Confidence::High);
+        assert_eq!(
+            m.candidates[0].release.as_ref().map(|r| r.id.as_str()),
+            Some("200")
+        );
+    }
+
+    #[test]
+    fn root_in_two_projects_is_ambiguous() {
+        let a = addon(&[("Lib", Some(1))], "Lib");
+        let mut ev = Evidence {
+            cf_hits: vec![
+                hit("Lib", 1, &release("10", "100", &[("Lib", 1)])),
+                hit("Lib", 1, &release("20", "200", &[("Lib", 1)])),
+            ],
+            ..Evidence::default()
+        };
+        with_cf(&mut ev, "10", "Lib A");
+        with_cf(&mut ev, "20", "Lib B");
+        let m = &decide(&[a], &ev, &ORDER)[0];
+        assert!(
+            m.candidates
+                .iter()
+                .all(|c| c.confidence == Confidence::Medium)
+        );
+        assert_eq!(m.local, LocalState::Unknown);
+        assert!(m.needs_search());
+    }
+
+    #[test]
+    fn toc_id_with_a_collision_falls_back_to_the_projects_releases() {
+        let mut a = addon(&[("Notes", Some(7))], "Notes");
+        a.ids.curseforge = Some("14".into());
+        let mut ev = Evidence::default();
+        with_cf(&mut ev, "14", "Notes");
+        ev.cf_releases.insert(
+            "14".into(),
+            vec![
+                release("14", "300", &[("Notes", 6)]),
+                release("14", "299", &[("Notes", 7)]),
+            ],
+        );
+        let m = &decide(&[a], &ev, &ORDER)[0];
+        assert_eq!(
+            summary(m),
+            vec![(
+                Source::Curseforge,
+                "14".into(),
+                MatchedBy::Fingerprint,
+                Confidence::Certain
+            )]
+        );
+        assert!(matches!(&m.local, LocalState::Release { release_id, .. } if release_id == "299"));
+    }
+
+    #[test]
+    fn toc_id_without_a_matching_release_is_modified_locally() {
+        let mut a = addon(&[("Notes", Some(7))], "Notes");
+        a.ids.curseforge = Some("14".into());
+        let mut ev = Evidence::default();
+        with_cf(&mut ev, "14", "Notes");
+        ev.cf_releases
+            .insert("14".into(), vec![release("14", "300", &[("Notes", 6)])]);
+        let m = &decide(&[a.clone()], &ev, &ORDER)[0];
+        assert_eq!(
+            summary(m),
+            vec![(
+                Source::Curseforge,
+                "14".into(),
+                MatchedBy::TocId,
+                Confidence::High
+            )]
+        );
+        assert_eq!(
+            m.local,
+            LocalState::ModifiedLocally {
+                project_id: "14".into()
+            }
+        );
+
+        // Without a fingerprint nothing can be said about the files.
+        a.folders[0].fingerprint = None;
+        assert_eq!(decide(&[a], &ev, &ORDER)[0].local, LocalState::Unknown);
+    }
+
+    #[test]
+    fn toc_id_of_an_unknown_project_gives_nothing() {
+        let mut a = addon(&[("Gone", Some(7))], "Gone");
+        a.ids.curseforge = Some("404".into());
+        let m = &decide(&[a], &Evidence::default(), &ORDER)[0];
+        assert!(m.candidates.is_empty());
+        assert!(m.needs_search());
+    }
+
+    #[test]
+    fn wowinterface_by_toc_id_and_by_folders() {
+        let mut a = addon(&[("Pins", None), ("Pins_Data", None)], "Pins");
+        let mut ev = Evidence {
+            wowi_folders: vec![ProjectFolders {
+                project: project(Source::Wowinterface, "900", "Pins"),
+                folders: vec!["pins".into(), "PINS_DATA".into()],
+            }],
+            ..Evidence::default()
+        };
+        let m = &decide(&[a.clone()], &ev, &ORDER)[0];
+        assert_eq!(
+            summary(m),
+            vec![(
+                Source::Wowinterface,
+                "900".into(),
+                MatchedBy::Folders,
+                Confidence::High
+            )]
+        );
+
+        // A second project containing the root folder makes both uncertain.
+        ev.wowi_folders.push(ProjectFolders {
+            project: project(Source::Wowinterface, "901", "Pins Fork"),
+            folders: vec!["Pins".into(), "Pins_Data".into(), "Pins_Extra".into()],
+        });
+        let m = &decide(&[a.clone()], &ev, &ORDER)[0];
+        assert!(
+            m.candidates
+                .iter()
+                .all(|c| c.confidence == Confidence::Medium)
+        );
+
+        // The TOC's ID settles it.
+        a.ids.wowinterface = Some("900".into());
+        ev.wowi_projects
+            .insert("900".into(), project(Source::Wowinterface, "900", "Pins"));
+        let m = &decide(&[a], &ev, &ORDER)[0];
+        assert_eq!(
+            summary(m)[0],
+            (
+                Source::Wowinterface,
+                "900".into(),
+                MatchedBy::TocId,
+                Confidence::High
+            )
+        );
+        assert_eq!(m.candidates.len(), 2, "one entry per project");
+    }
+
+    #[test]
+    fn name_search_results_rank_below_evidence() {
+        let a = addon(&[("BossTimers", None)], "Boss Timers!");
+        let mut ev = Evidence::default();
+        ev.searched.insert(
+            "BossTimers".into(),
+            vec![
+                project(Source::Curseforge, "1", "Boss Timers Classic"),
+                project(Source::Wowinterface, "2", "boss-timers"),
+            ],
+        );
+        let m = &decide(&[a], &ev, &ORDER)[0];
+        assert_eq!(
+            summary(m),
+            vec![
+                (
+                    Source::Wowinterface,
+                    "2".into(),
+                    MatchedBy::Name,
+                    Confidence::Medium
+                ),
+                (
+                    Source::Curseforge,
+                    "1".into(),
+                    MatchedBy::Name,
+                    Confidence::Low
+                ),
+            ]
+        );
+        assert!(m.confident().is_none());
+        assert_eq!(m.proposals().len(), 1, "Low isn't proposed");
+    }
+
+    #[test]
+    fn equal_confidence_follows_the_users_source_order() {
+        let mut a = addon(&[("Addon", Some(1))], "Addon");
+        a.ids.curseforge = Some("10".into());
+        a.ids.wowinterface = Some("20".into());
+        let mut ev = Evidence::default();
+        with_cf(&mut ev, "10", "Addon");
+        ev.wowi_projects
+            .insert("20".into(), project(Source::Wowinterface, "20", "Addon"));
+        let wowi_first = [Source::Wowinterface, Source::Curseforge];
+        let m = &decide(&[a.clone()], &ev, &wowi_first)[0];
+        assert_eq!(m.candidates[0].source, Source::Wowinterface);
+        let m = &decide(&[a], &ev, &ORDER)[0];
+        assert_eq!(m.candidates[0].source, Source::Curseforge);
+        assert_eq!(m.proposals().len(), 2, "one proposal per source");
+    }
+
+    #[test]
+    fn withheld_matches_still_ask_for_alternatives() {
+        let a = addon(&[("Meters", Some(5))], "Meters");
+        let r = release("30", "300", &[("Meters", 5)]);
+        let mut ev = Evidence {
+            cf_hits: vec![hit("Meters", 5, &r)],
+            ..Evidence::default()
+        };
+        let mut withheld = project(Source::Curseforge, "30", "Meters");
+        withheld.distribution = Distribution::Withheld;
+        withheld.source_code_url = Some("https://github.com/example/meters".into());
+        ev.cf_projects.insert("30".into(), withheld);
+        let m = &decide(&[a], &ev, &ORDER)[0];
+        assert_eq!(m.candidates[0].confidence, Confidence::Certain);
+        assert!(m.candidates[0].withheld());
+        assert!(m.needs_search(), "look for the addon on other sources");
+        assert_eq!(
+            m.source_code_hints,
+            vec!["https://github.com/example/meters"]
+        );
+    }
+}
+
+#[cfg(test)]
+mod flow {
+    use super::*;
+    use addonium_sources::Secret;
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    fn fixture(source: &str, name: &str) -> serde_json::Value {
+        let path = format!(
+            "{}/../../fixtures/sources/{source}/{name}",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        serde_json::from_str(&std::fs::read_to_string(&path).expect("fixture")).expect("json")
+    }
+
+    fn input(addon: &str, folders: &[(&str, Option<u32>)], ids: SourceIdList) -> AddonInput {
+        AddonInput {
+            addon: addon.to_owned(),
+            title: addon.to_owned(),
+            folders: folders
+                .iter()
+                .map(|(n, fp)| FolderInput {
+                    name: (*n).to_owned(),
+                    fingerprint: *fp,
+                })
+                .collect(),
+            ids,
+        }
+    }
+
+    async fn wowi_server() -> MockServer {
+        let server = MockServer::start().await;
+        Mock::given(path("/v4/game/WOW/filelist.json"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(fixture("wowinterface", "filelist.json")),
+            )
+            .mount(&server)
+            .await;
+        server
+    }
+
+    #[tokio::test]
+    async fn collision_fallback_through_the_real_client() {
+        let cf_server = MockServer::start().await;
+        // The lookup finds nothing (as when a collision hides the file)…
+        Mock::given(method("POST"))
+            .and(path("/v1/fingerprints/1"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "data": { "exactMatches": [], "partialMatches": [] }
+            })))
+            .mount(&cf_server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/v1/mods"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(fixture("curseforge", "mods.json")),
+            )
+            .mount(&cf_server)
+            .await;
+        // …so the TOC's project is checked release by release.
+        Mock::given(path("/v1/mods/900101/files"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(fixture("curseforge", "files.json")),
+            )
+            .expect(1)
+            .mount(&cf_server)
+            .await;
+        let clients = Clients {
+            curseforge: Some(
+                Curseforge::with_base_url(&cf_server.uri(), Secret::new("synthetic-key-123"))
+                    .expect("cf"),
+            ),
+            wowinterface: None,
+        };
+        let addons = [input(
+            "ExampleBossTimers",
+            &[
+                ("ExampleBossTimers", Some(111)),
+                ("ExampleBossTimers_Options", Some(222)),
+            ],
+            SourceIdList {
+                curseforge: Some("900101".into()),
+                ..SourceIdList::default()
+            },
+        )];
+        let report = match_addons(
+            &clients,
+            ClientFamily::Forever,
+            &addons,
+            &addonium_core::DEFAULT_SOURCE_ORDER,
+        )
+        .await;
+        assert!(report.failures.is_empty(), "{:?}", report.failures);
+        let m = &report.matches[0];
+        let best = m.confident().expect("confident");
+        assert_eq!(
+            (best.project.id.as_str(), best.confidence, best.matched_by),
+            ("900101", Confidence::Certain, MatchedBy::Fingerprint)
+        );
+        // files.json: 111/222 are in every release; the newest available one is named.
+        assert!(
+            matches!(&m.local, LocalState::Release { project_id, .. } if project_id == "900101")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_failing_source_degrades_only_itself() {
+        let cf_server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .respond_with(ResponseTemplate::new(403))
+            .mount(&cf_server)
+            .await;
+        let wowi = wowi_server().await;
+        let clients = Clients {
+            curseforge: Some(
+                Curseforge::with_base_url(&cf_server.uri(), Secret::new("synthetic-key-123"))
+                    .expect("cf"),
+            ),
+            wowinterface: Some(Wowinterface::with_base_url(&wowi.uri()).expect("wowi")),
+        };
+        let addons = [
+            input(
+                "ExampleMapPins",
+                &[
+                    ("ExampleMapPins", Some(1)),
+                    ("ExampleMapPins_Data", Some(2)),
+                ],
+                SourceIdList::default(),
+            ),
+            input(
+                "Example Classic Only",
+                &[("Nothing", None)],
+                SourceIdList::default(),
+            ),
+        ];
+        let report = match_addons(
+            &clients,
+            ClientFamily::Vanilla,
+            &addons,
+            &addonium_core::DEFAULT_SOURCE_ORDER,
+        )
+        .await;
+        assert_eq!(
+            report.failures,
+            vec![(Source::Curseforge, SourceError::Unauthorized)],
+            "reported once; CurseForge isn't searched after failing"
+        );
+        let pins = &report.matches[0];
+        assert_eq!(
+            pins.confident()
+                .map(|c| (c.source, c.project.id.as_str(), c.matched_by)),
+            Some((Source::Wowinterface, "90001", MatchedBy::Folders))
+        );
+        // The unmatched addon was searched on WoWInterface by its title.
+        let other = &report.matches[1];
+        assert_eq!(
+            other
+                .candidates
+                .first()
+                .map(|c| (c.project.id.as_str(), c.matched_by, c.confidence)),
+            Some(("90002", MatchedBy::Name, Confidence::Medium))
+        );
+        assert_eq!(
+            cf_server.received_requests().await.expect("recorded").len(),
+            1,
+            "a rejected key isn't retried"
+        );
+    }
+}

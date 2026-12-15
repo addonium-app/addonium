@@ -68,6 +68,9 @@ ADDONIUM_CF_KEY="$(op read 'op://Addonium/Addonium CF API key/password')" \
 ADDONIUM_FP_DIR=path/to/unpacked cargo test -p addonium-matching print_fingerprints -- --ignored --nocapture
 ```
 
+The whole matching pipeline (scan, fingerprints, CurseForge, WoWInterface, name search) can be run
+against a real install the same way, with `live_matching` in place of `curseforge_exact`.
+
 A folder counts as recognised only when a returned **World of Warcraft** file has a module with the
 folder's name and fingerprint. The lookup also matches whole-file fingerprints from other games, so
 its `exactFingerprints` list alone isn't trusted.
