@@ -1,7 +1,25 @@
 # CI and publishing
 
-This page grows with M0. The `main` ruleset's required checks (#4) and the Codemagic macOS builds
-(#7) are added here as they land.
+This page grows with M0. The Codemagic macOS builds (#7) are added here when they land.
+
+## Branch protection (`main-protection` ruleset)
+
+`main` is protected by a repository ruleset. Repository admins can bypass it; nobody else can.
+
+- Changes land only through a **pull request**, merged with **squash** (the only method enabled).
+  No approving review is required, which suits a single maintainer.
+- **Linear history**, **signed commits** (GitHub signs squash merges itself), no force pushes,
+  no branch deletion.
+- **Required status checks:** the five CI jobs below (`rust: fmt`, `rust: clippy + test`,
+  `rust: deny`, `ui: lint + check + build`, `docs: mkdocs strict`). A PR can't merge until all of
+  them pass.
+- Branches **don't** have to be up to date with `main` before merging (the "strict" policy is off).
+  Squash merges and a small team make that safe for now; turn it on if merge skew ever bites.
+- **CodeQL** (default setup: Rust, JavaScript/TypeScript, Actions) runs on every PR and reports
+  findings, but isn't a required check: it takes several minutes and its alerts are triaged in the
+  Security tab.
+
+Renaming a CI job breaks the required check of the same name. Update the ruleset in the same PR.
 
 ## Pull request checks (GitHub Actions)
 
