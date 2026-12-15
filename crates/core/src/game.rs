@@ -35,6 +35,8 @@ pub struct GameVersion {
     pub addons_dir: Option<String>,
     /// Number of addon folders in `Interface/AddOns`.
     pub addon_folders: u32,
+    /// Absolute path of the game's `.app` bundle, when present.
+    pub app_bundle: Option<String>,
 }
 
 /// A World of Warcraft install folder and the game versions found in it.
@@ -45,4 +47,82 @@ pub struct WowInstall {
     /// Absolute path of the install, for example `/Applications/World of Warcraft`.
     pub root: String,
     pub game_versions: Vec<GameVersion>,
+}
+
+/// The game versions to show in the launcher, in the user's order.
+///
+/// Leftover versions (no game installed) are left out. Versions named in `order` (by folder) come
+/// first, in that order; the rest follow in discovery order, so new game versions still appear.
+#[must_use]
+pub fn launcher_games(installs: &[WowInstall], order: &[String]) -> Vec<GameVersion> {
+    let mut games: Vec<(usize, GameVersion)> = installs
+        .iter()
+        .flat_map(|i| i.game_versions.iter())
+        .filter(|g| g.state != InstallState::Leftover)
+        .cloned()
+        .enumerate()
+        .collect();
+    games.sort_by_key(|(discovered, g)| {
+        order
+            .iter()
+            .position(|f| *f == g.folder)
+            .map_or((1, *discovered), |pos| (0, pos))
+    });
+    games.into_iter().map(|(_, g)| g).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn game(folder: &str, state: InstallState) -> GameVersion {
+        GameVersion {
+            folder: folder.to_owned(),
+            product: None,
+            product_inferred: false,
+            label: folder.to_owned(),
+            version: None,
+            state,
+            addons_dir: None,
+            addon_folders: 0,
+            app_bundle: None,
+        }
+    }
+
+    fn install() -> Vec<WowInstall> {
+        vec![WowInstall {
+            root: "/wow".to_owned(),
+            game_versions: vec![
+                game("_classic_era_", InstallState::Installed),
+                game("_forever_", InstallState::Installed),
+                game("_classic_beta_", InstallState::Inactive),
+                game("_retail_", InstallState::Leftover),
+            ],
+        }]
+    }
+
+    fn folders(games: &[GameVersion]) -> Vec<&str> {
+        games.iter().map(|g| g.folder.as_str()).collect()
+    }
+
+    #[test]
+    fn hides_leftovers_and_keeps_discovery_order_by_default() {
+        assert_eq!(
+            folders(&launcher_games(&install(), &[])),
+            ["_classic_era_", "_forever_", "_classic_beta_"]
+        );
+    }
+
+    #[test]
+    fn applies_the_saved_order_and_appends_new_versions() {
+        let order = [
+            "_classic_beta_".to_owned(),
+            "_forever_".to_owned(),
+            "_gone_".to_owned(),
+        ];
+        assert_eq!(
+            folders(&launcher_games(&install(), &order)),
+            ["_classic_beta_", "_forever_", "_classic_era_"]
+        );
+    }
 }

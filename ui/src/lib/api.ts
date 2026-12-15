@@ -19,6 +19,21 @@ export function discoverInstalls(): Promise<WowInstall[]> {
   return invoke<WowInstall[]>('discover_installs')
 }
 
+/** Game versions for the launcher, in the user's order; leftovers are left out. */
+export function launcherGames(): Promise<GameVersion[]> {
+  return invoke<GameVersion[]>('launcher_games')
+}
+
+/** Saves the launcher order (game-version folder names). */
+export function setLauncherOrder(order: string[]): Promise<void> {
+  return invoke('set_launcher_order', { order })
+}
+
+/** The game's own app icon as a data: URL, or null. */
+export function gameIcon(folder: string): Promise<string | null> {
+  return invoke<string | null>('game_icon', { folder })
+}
+
 /** Asks addonium.app for a newer version. Only call on a user action (hard rule 8). */
 export function checkForUpdate(): Promise<UpdateInfo | null> {
   return invoke<UpdateInfo | null>('check_for_update')

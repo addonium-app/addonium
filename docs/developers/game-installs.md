@@ -55,6 +55,19 @@ inferred from the folder name and marked as inferred.
 Folder names are never trusted for the version: `.flavor.info` comes first, then the folder name as
 a labelled guess.
 
+## Launcher icons
+
+The Launcher shows each game version's **own app icon**, read from the installed bundle. We never
+ship Blizzard artwork. `app_icon_png` reads `CFBundleIconFile` from `Contents/Info.plist`, opens
+that `.icns` under `Contents/Resources` (names containing `/` or `..` are refused) and renders the
+variant closest to the requested size as PNG. The UI receives it as a `data:` URL, which the CSP
+allows. Observed: Classic Era and Forever both use `wow.icns`; the Classic Beta uses
+`wow-test.icns`.
+
+The Launcher hides **leftover** game versions and greys out **inactive** ones. The order is the
+user's (`launcher.order` setting, a list of folder names); versions not in that list follow in
+discovery order. `launcher_games` in `addonium-core` implements this and is unit-tested.
+
 ## Product codes
 
 | Code | Label | Folder | Verified |

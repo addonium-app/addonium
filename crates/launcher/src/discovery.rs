@@ -112,7 +112,12 @@ fn game_version(
     let product = flavor.or_else(|| product_for_folder(folder).map(str::to_owned));
 
     let children = subdirs(dir)?;
-    let has_app = children.iter().any(|c| c.ends_with(".app"));
+    let app_bundle = children
+        .iter()
+        .filter(|c| c.ends_with(".app"))
+        .min()
+        .map(|c| dir.join(c).to_string_lossy().into_owned());
+    let has_app = app_bundle.is_some();
     let row = product.as_deref().and_then(|p| {
         rows.iter()
             .filter(|r| r.product == p)
@@ -156,6 +161,7 @@ fn game_version(
         state,
         addons_dir,
         addon_folders,
+        app_bundle,
     })
 }
 

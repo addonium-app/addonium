@@ -2,33 +2,19 @@
   import { onMount } from 'svelte'
   import Gamepad2 from '@lucide/svelte/icons/gamepad-2'
   import EmptyState from './EmptyState.svelte'
-  import { discoverInstalls, type GameVersion, type InstallState, type WowInstall } from './api'
+  import GameIcon from './GameIcon.svelte'
+  import { launcherGames, type GameVersion } from './api'
 
-  let installs = $state<WowInstall[] | null>(null)
+  let games = $state<GameVersion[] | null>(null)
   let error = $state<string | null>(null)
 
-  const stateText: Record<InstallState, string> = {
-    installed: 'Installed',
-    inactive: 'Not active in Battle.net',
-    leftover: 'Not installed · addons only',
-  }
-
-  /** "1.15.9.71313" → "1.15.9 (build 71313)" */
-  function formatVersion(v: string | null): string | null {
-    if (!v) return null
-    const parts = v.split('.')
-    if (parts.length < 4) return v
-    return `${parts.slice(0, -1).join('.')} (build ${String(parts.at(-1))})`
-  }
-
   function addonText(g: GameVersion): string {
-    if (!g.addonsDir) return 'No AddOns folder'
-    return g.addonFolders === 1 ? '1 addon folder' : `${String(g.addonFolders)} addon folders`
+    return g.addonFolders === 1 ? '1 addon' : `${String(g.addonFolders)} addons`
   }
 
   onMount(async () => {
     try {
-      installs = await discoverInstalls()
+      games = await launcherGames()
     } catch (e) {
       error = typeof e === 'string' ? e : 'Discovery failed.'
     }
@@ -37,9 +23,9 @@
 
 {#if error}
   <p class="error" role="alert">Couldn't read your World of Warcraft folder: {error}</p>
-{:else if installs === null}
-  <p class="muted">Looking for World of Warcraft…</p>
-{:else if installs.length === 0}
+{:else if games === null}
+  <p class="muted loading">Looking for World of Warcraft…</p>
+{:else if games.length === 0}
   <div class="pane-body">
     <EmptyState
       icon={Gamepad2}
@@ -48,111 +34,73 @@
     />
   </div>
 {:else}
-  {#each installs as install (install.root)}
-    <p class="root">{install.root}</p>
-    <div class="cards">
-      {#each install.gameVersions as g (g.folder)}
-        <article class="card" class:dim={g.state !== 'installed'}>
-          <header>
-            <h2>{g.label}</h2>
-            <span class="badge {g.state}">{stateText[g.state]}</span>
-          </header>
-          <dl>
-            {#if formatVersion(g.version)}
-              <dt>Version</dt>
-              <dd>{formatVersion(g.version)}</dd>
-            {/if}
-            <dt>Addons</dt>
-            <dd>{addonText(g)}</dd>
-            <dt>Folder</dt>
-            <dd class="mono">{g.folder}</dd>
-          </dl>
-        </article>
-      {/each}
-    </div>
-  {/each}
-  <p class="muted note">Launching through Battle.net arrives in a later milestone.</p>
+  <ul class="tiles">
+    {#each games as g (g.folder)}
+      {@const inactive = g.state !== 'installed'}
+      <li class="tile" class:inactive title={inactive ? 'Not active in Battle.net' : undefined}>
+        <GameIcon folder={g.folder} size={128} />
+        <span class="name">{g.label}</span>
+        <span class="count">{addonText(g)}</span>
+        {#if inactive}<span class="visually-hidden">Not active in Battle.net</span>{/if}
+      </li>
+    {/each}
+  </ul>
 {/if}
 
 <style>
-  .root {
-    margin: 24px 0 12px;
-    color: var(--muted);
-    font-size: 12px;
-  }
-
-  .cards {
+  .tiles {
+    list-style: none;
+    margin: 32px 0 0;
+    padding: 0;
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-    gap: 14px;
+    grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+    gap: 28px 16px;
   }
 
-  .card {
-    padding: 16px;
-    border-radius: 12px;
-    background: var(--surface);
-    border: 1px solid var(--border);
-  }
-
-  .card.dim {
-    opacity: 0.72;
-  }
-
-  .card header {
+  .tile {
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    margin-bottom: 12px;
+    align-items: center;
+    gap: 4px;
+    text-align: center;
   }
 
-  h2 {
-    margin: 0;
-    font-size: 16px;
+  .tile :global(img),
+  .tile :global(.fallback) {
+    margin-bottom: 8px;
+    filter: drop-shadow(0 6px 14px rgb(0 0 0 / 0.18));
   }
 
-  .badge {
-    align-self: flex-start;
-    font-size: 11px;
+  .tile.inactive {
+    filter: grayscale(1);
+    opacity: 0.45;
+  }
+
+  .name {
     font-weight: 600;
-    padding: 2px 8px;
-    border-radius: 999px;
+    font-size: 15px;
+  }
+
+  .count {
     color: var(--muted);
-    background: color-mix(in srgb, var(--fg) 8%, transparent);
-  }
-
-  .badge.installed {
-    color: var(--accent);
-    background: color-mix(in srgb, var(--accent) 14%, transparent);
-  }
-
-  dl {
-    display: grid;
-    grid-template-columns: auto 1fr;
-    gap: 4px 12px;
-    margin: 0;
     font-size: 13px;
   }
 
-  dt {
-    color: var(--muted);
-  }
-
-  dd {
-    margin: 0;
-  }
-
-  .mono {
-    font-family: ui-monospace, monospace;
-    font-size: 12px;
-  }
-
-  .note {
-    margin-top: 20px;
-    font-size: 12px;
+  .loading {
+    margin-top: 24px;
   }
 
   .error {
     margin-top: 24px;
     color: #c0392b;
+  }
+
+  .visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 </style>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import LauncherOrder from './LauncherOrder.svelte'
   import { checkForUpdate, installUpdate, type AppInfo, type UpdateInfo } from './api'
 
   interface Props {
@@ -78,6 +79,12 @@
 </section>
 
 <section class="group">
+  <h2>Launcher order</h2>
+  <p class="hint">The order of the game icons in the Launcher.</p>
+  <LauncherOrder />
+</section>
+
+<section class="group">
   <h2>Coming later</h2>
   <ul class="upcoming">
     {#each upcoming as item (item)}
@@ -141,6 +148,12 @@
     background: var(--accent);
     border-color: var(--accent);
     color: #fff;
+  }
+
+  .hint {
+    margin: -4px 0 10px;
+    color: var(--muted);
+    font-size: 13px;
   }
 
   .notes {
