@@ -86,6 +86,9 @@
   </button>
 {/snippet}
 
+<!-- Unified title bar: the window is dragged (and zoomed on double-click) from this strip. -->
+<div class="titlebar" data-tauri-drag-region></div>
+
 <div class="shell">
   <nav class="sidebar" aria-label="Panes">
     <div class="brand">
@@ -98,7 +101,7 @@
     <div class="sidebar-bottom">
       {@render navButton(settingsPane)}
       <footer class="version">
-        {#if info}{info.name} {info.version}{:else}Addonium{/if}
+        {#if info}Version {info.version}{/if}
       </footer>
     </div>
   </nav>
