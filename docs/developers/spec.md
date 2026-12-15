@@ -17,7 +17,7 @@ non-functional" and has to be killed by hand.
 - A launcher pane that launches through Battle.net and shows patch status, with an Agent watchdog.
 - A news pane with properly attributed feeds.
 - Portable state: per-machine snapshots in a user-chosen sync folder, import and one-click resync.
-- macOS first, on a stack that ports to Windows and Linux.
+- macOS first, on a stack that ports to Windows and Linux. **v1 targets Apple Silicon Macs only** (`aarch64-apple-darwin`). Intel Macs are not built or tested; supporting them would cost far more than it brings.
 
 ## 3. Non-goals
 
