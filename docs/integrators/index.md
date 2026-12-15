@@ -5,7 +5,12 @@ fields let you integrate more closely.
 
 ## How your addon gets matched
 
-Addonium tries the following in order and stops at the first confident result:
+!!! info "In development"
+    Matching addons to their sources is being built (milestone M2). Today Addonium finds your addon,
+    reads its TOC and groups its folders; see the [TOC fields reference](toc-fields.md) for what
+    already works.
+
+Addonium will try the following in order and stop at the first confident result:
 
 1. **Project IDs in your TOC:** `X-Curse-Project-ID`, `X-Wago-ID`, `X-WoWI-ID`.
 2. **Fingerprints:** file hashes compared against the source's release index (CurseForge fingerprint API).
