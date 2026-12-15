@@ -16,6 +16,7 @@ mod keychain;
 mod model;
 mod secret;
 mod time;
+pub mod wowinterface;
 
 pub use addonium_core::Source;
 pub use error::SourceError;
@@ -144,5 +145,52 @@ mod live {
                 folder.folder
             );
         }
+    }
+
+    /// The WoWInterface client against the real API (no key). Opt-in:
+    /// `cargo test -p addonium-sources wowinterface_client -- --ignored --nocapture`
+    #[tokio::test]
+    #[ignore = "talks to the real WoWInterface API"]
+    async fn wowinterface_client() {
+        let wowi = super::wowinterface::Wowinterface::new().expect("client");
+        wowi.verify().await.expect("API answers");
+        let project = wowi.project("15716").await.expect("HandyNotes");
+        println!(
+            "{} by {:?}: {}",
+            project.name, project.authors, project.summary
+        );
+        let releases = wowi
+            .releases("15716", ClientFamily::Retail)
+            .await
+            .expect("releases");
+        let release = releases.first().expect("HandyNotes supports Retail");
+        println!(
+            "{} {} {:?} folders {:?}",
+            release.version,
+            release.file_name,
+            release.released_ms,
+            release
+                .modules
+                .iter()
+                .map(|m| &m.folder)
+                .collect::<Vec<_>>()
+        );
+        assert!(
+            release
+                .download_url
+                .as_deref()
+                .is_some_and(|u| u.starts_with("https://"))
+        );
+        let found = wowi
+            .search("HandyNotes", ClientFamily::Vanilla)
+            .await
+            .expect("search");
+        println!(
+            "search: {} results, first {:?}",
+            found.len(),
+            found.first().map(|p| &p.name)
+        );
+        assert!(found.iter().any(|p| p.id == "15716"));
+        assert_eq!(wowi.project("999999999").await, Err(SourceError::NotFound));
     }
 }

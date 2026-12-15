@@ -1,0 +1,145 @@
+[
+  {
+    "id": 90001,
+    "categoryId": 24,
+    "version": "2.4.0",
+    "lastUpdate": 1797099663000,
+    "addonStatus": "Live",
+    "title": "Example Map Pins",
+    "author": "ExampleAuthor",
+    "fileInfoUri": "https://www.wowinterface.com/downloads/info90001-ExampleMapPins.html",
+    "downloads": 5000,
+    "downloadsMonthly": 10,
+    "favorites": 1,
+    "gameVersions": [],
+    "checksum": "00000000000000000000000000000000",
+    "addons": [
+      {
+        "path": "ExampleMapPins",
+        "addOnVersion": "2.4.0",
+        "apiVersion": "120100 11507 16001",
+        "requiredDependencies": [
+          "ExampleLib"
+        ]
+      },
+      {
+        "path": "ExampleMapPins_Data",
+        "addOnVersion": "2.4.0",
+        "apiVersion": "####### 11507"
+      }
+    ]
+  },
+  {
+    "id": 90002,
+    "categoryId": 24,
+    "version": "2.4.0",
+    "lastUpdate": 1797099663000,
+    "addonStatus": "Live",
+    "title": "Example Classic Only",
+    "author": "ExampleAuthor",
+    "fileInfoUri": "https://www.wowinterface.com/downloads/info90002-ExampleClassicOnly.html",
+    "downloads": 3000,
+    "downloadsMonthly": 10,
+    "favorites": 1,
+    "gameVersions": [
+      "1.15.7"
+    ],
+    "checksum": "00000000000000000000000000000000",
+    "addons": [
+      {
+        "path": "ExampleClassicOnly",
+        "addOnVersion": "2.4.0",
+        "apiVersion": "11507",
+        "requiredDependencies": [
+          "ExampleLib"
+        ]
+      }
+    ]
+  },
+  {
+    "id": 90003,
+    "categoryId": 24,
+    "version": "2.4.0",
+    "lastUpdate": 1797099663000,
+    "addonStatus": "Live",
+    "title": "Example Undeclared",
+    "author": "ExampleAuthor",
+    "fileInfoUri": "https://www.wowinterface.com/downloads/info90003-ExampleUndeclared.html",
+    "downloads": 2000,
+    "downloadsMonthly": 10,
+    "favorites": 1,
+    "gameVersions": [],
+    "checksum": "00000000000000000000000000000000",
+    "addons": []
+  },
+  {
+    "id": 90004,
+    "categoryId": 24,
+    "version": "2.4.0",
+    "lastUpdate": 1797099663000,
+    "addonStatus": "Live",
+    "title": "Example Old Retail",
+    "author": "ExampleAuthor",
+    "fileInfoUri": "https://www.wowinterface.com/downloads/info90004-ExampleOldRetail.html",
+    "downloads": 1000,
+    "downloadsMonthly": 10,
+    "favorites": 1,
+    "gameVersions": [
+      "6.0.2"
+    ],
+    "checksum": "00000000000000000000000000000000",
+    "addons": [
+      {
+        "path": "ExampleOldRetail",
+        "addOnVersion": "2.4.0",
+        "apiVersion": "60002",
+        "requiredDependencies": [
+          "ExampleLib"
+        ]
+      }
+    ]
+  },
+  {
+    "id": 90005,
+    "categoryId": 24,
+    "version": "2.4.0",
+    "lastUpdate": 1797099663000,
+    "addonStatus": "Live",
+    "title": "Unrelated Addon",
+    "author": "ExampleAuthor",
+    "fileInfoUri": "https://www.wowinterface.com/downloads/info90005-UnrelatedAddon.html",
+    "downloads": 9000,
+    "downloadsMonthly": 10,
+    "favorites": 1,
+    "gameVersions": [
+      "12.1.0"
+    ],
+    "checksum": "00000000000000000000000000000000",
+    "addons": [
+      {
+        "path": "Unrelated",
+        "addOnVersion": "2.4.0",
+        "apiVersion": "120100",
+        "requiredDependencies": [
+          "ExampleLib"
+        ]
+      }
+    ]
+  },
+  {
+    "id": 90006,
+    "categoryId": 24,
+    "version": null,
+    "lastUpdate": 1700000000000,
+    "addonStatus": "Live",
+    "title": "Example Nulls",
+    "author": null,
+    "fileInfoUri": "https://www.wowinterface.com/downloads/info90006-ExampleNulls.html",
+    "downloads": null,
+    "downloadsMonthly": 0,
+    "favorites": 0,
+    "gameVersions": null,
+    "checksum": null,
+    "addons": null
+  }
+]
