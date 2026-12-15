@@ -37,6 +37,7 @@ non-functional" and has to be killed by hand.
 | GitHub Releases | Optional personal access token | Anonymous rate limit is 60 requests/hour |
 
 - At least one source must be enabled. There is no bias between sources. Source **order** is user-configurable and decides the preselected source when an addon exists on several.
+- **Availability comes before order.** A source can only be preselected if it can legally deliver the addon. Whether an addon may be distributed by third parties is the **author's** decision. When a source withholds it (CurseForge `allowModDistribution: false`, or no download URL), Addonium never works around that on the withholding source. Instead it honours the user's order among the remaining enabled sources that offer the same addon, and says why. Alternatives are found through the TOC project IDs for other sources, name search, and the withholding project's source link (CurseForge often lists a GitHub repository). If no enabled source can deliver the addon, show an explanatory state linking to the author's page. Fingerprint matching still identifies withheld addons, so update availability can be shown either way.
 - Keys live in the macOS Keychain only. Onboarding copy says plainly: "this key is tied to your account; keep it private".
 - A source failing (bad key, policy change, outage) degrades that source only.
 
@@ -48,7 +49,7 @@ non-functional" and has to be killed by hand.
 4. **Grouping:** group multi-folder addons into logical addons before matching.
 5. **Adopt selection:** list discovered addons; all selected by default.
 6. **Matching:** for each addon and game version: TOC IDs → fingerprints → name search. Show confidence.
-7. **Mapping confirmation:** if an addon is available on several sources, show a dropdown with the highest-ordered source preselected. Mappings are **per game version**.
+7. **Mapping confirmation:** if an addon is available on several sources, show a dropdown with the highest-ordered source **that can deliver it** preselected (see §4, "Availability comes before order"). Mappings are **per game version**.
 8. **Manual mapping:** unmatched addons get a search flow. The app downloads the chosen release and verifies the fingerprint against the installed files. If they differ, offer "replace with source version" or "keep local".
 9. **Locally modified:** if the fingerprint matches no release, mark the addon "modified locally" and never overwrite it without confirmation.
 10. **Updates:** ask whether Addonium may check for app updates automatically (pre-selected on; changeable later in Settings, see §9). Installing an update always needs the user's confirmation.

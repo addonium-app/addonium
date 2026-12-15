@@ -37,8 +37,9 @@ These are the v1 goals from the [product spec](docs/developers/spec.md), not fin
 - **Hands off the game.** Addonium never modifies game files and never sees your Battle.net
   login. It only writes inside `Interface/AddOns` and its own backups.
 - **Addon data is data.** TOC and SavedVariables files are parsed, never executed.
-- **Respect for authors.** If an author has turned off third-party distribution, Addonium says so
-  and links to their page instead of working around it.
+- **Respect for authors.** If an author has turned off third-party distribution on a site, Addonium
+  never downloads the addon from there. It offers the addon from another source the author
+  publishes to, or links to the author's page.
 
 ## Platforms
 
