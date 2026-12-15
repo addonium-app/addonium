@@ -2,12 +2,12 @@
 
 - **[Product spec](spec.md)**: what we are building and why. Start here.
 - **[Roadmap](roadmap.md)**: milestones, mirrored as [GitHub milestones](https://github.com/addonium-app/addonium/milestones).
+- **[Architecture overview](architecture.md)**: crate map, dependency direction, shell security.
+- **[Local development setup](setup.md)**: prerequisites and everyday commands.
 - **[Architecture decisions](adr/index.md)**: accepted ADRs. Do not work against them without a superseding ADR.
 
 ## Planned pages
 
-- [ ] Architecture overview and crate map
-- [ ] Local development setup (Rust, Node, Tauri prerequisites, MkDocs)
 - [ ] Testing strategy and fixtures
 - [ ] CI: GitHub Actions and Codemagic macOS builds
 - [ ] Docs publishing (GitHub Pages at docs.addonium.app)

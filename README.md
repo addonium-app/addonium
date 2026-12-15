@@ -56,6 +56,11 @@ Full documentation lives at **[docs.addonium.app](https://docs.addonium.app)** (
 - **[Contributors](https://docs.addonium.app/developers/):** spec, architecture decisions, build
   and release.
 
+## Building from source
+
+See [Local development setup](docs/developers/setup.md). In short: Xcode Command Line Tools,
+`rustup`, Node 26, then `npm ci && npm run dev`.
+
 ## Contributing
 
 Issues and pull requests are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) first and

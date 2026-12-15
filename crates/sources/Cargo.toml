@@ -1,0 +1,12 @@
+[package]
+name = "addonium-sources"
+description = "Clients for addon sources: CurseForge, Wago Addons, WoWInterface and GitHub Releases"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
