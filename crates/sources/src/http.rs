@@ -81,15 +81,34 @@ impl Http {
             ))
             .map_err(|e| SourceError::Network(e.to_string()))?,
         );
+        let base_url = base_url.into().trim_end_matches('/').to_owned();
+        let origin = reqwest::Url::parse(&base_url)
+            .map_err(|e| SourceError::Network(format!("invalid base URL: {e}")))?;
         let client = reqwest::Client::builder()
             .default_headers(headers)
+            // Keys travel in custom headers, which reqwest keeps across redirects to other hosts.
+            // Only follow redirects within the source's own origin; anything else stops and
+            // surfaces as an error, so a key is never sent to a host it wasn't meant for.
+            .redirect(reqwest::redirect::Policy::custom(move |attempt| {
+                let target = attempt.url();
+                let same_origin = target.scheme() == origin.scheme()
+                    && target.host_str() == origin.host_str()
+                    && target.port_or_known_default() == origin.port_or_known_default();
+                if attempt.previous().len() >= 5 {
+                    attempt.error("too many redirects")
+                } else if same_origin {
+                    attempt.follow()
+                } else {
+                    attempt.stop()
+                }
+            }))
             .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(30))
             .build()
             .map_err(|e| SourceError::Network(e.to_string()))?;
         Ok(Self {
             client,
-            base_url: base_url.into().trim_end_matches('/').to_owned(),
+            base_url,
             policy,
             auth,
             last_request: Arc::new(Mutex::new(None)),
@@ -331,6 +350,63 @@ mod tests {
             assert!(!err.to_string().contains(KEY), "{path}: {err}");
             assert!(!format!("{err:?}").contains(KEY), "{path}: {err:?}");
         }
+    }
+
+    #[tokio::test]
+    async fn never_follows_a_redirect_to_another_host() {
+        let source = MockServer::start().await;
+        let elsewhere = MockServer::start().await;
+        Mock::given(path("/leak"))
+            .respond_with(
+                ResponseTemplate::new(302)
+                    .insert_header("Location", format!("{}/steal", elsewhere.uri())),
+            )
+            .mount(&source)
+            .await;
+        Mock::given(path("/steal"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!(0)))
+            .mount(&elsewhere)
+            .await;
+        let err = client(&source, fast())
+            .get_json::<u32>("/leak")
+            .await
+            .expect_err("redirect refused");
+        assert!(
+            matches!(err, SourceError::Unexpected { status: 302, .. }),
+            "{err:?}"
+        );
+        assert!(
+            elsewhere
+                .received_requests()
+                .await
+                .expect("recorded")
+                .is_empty(),
+            "the other host must never be contacted, let alone receive the key"
+        );
+    }
+
+    #[tokio::test]
+    async fn follows_redirects_within_the_same_source() {
+        let source = MockServer::start().await;
+        Mock::given(path("/old"))
+            .respond_with(
+                ResponseTemplate::new(301)
+                    .insert_header("Location", format!("{}/new", source.uri())),
+            )
+            .mount(&source)
+            .await;
+        Mock::given(path("/new"))
+            .and(header("x-api-key", KEY))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!(7)))
+            .mount(&source)
+            .await;
+        assert_eq!(
+            client(&source, fast())
+                .get_json::<u32>("/old")
+                .await
+                .expect("followed"),
+            7
+        );
     }
 
     #[tokio::test]

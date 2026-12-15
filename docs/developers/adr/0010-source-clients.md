@@ -28,6 +28,9 @@ with the user's own credentials (ADR-0001). Several constraints apply together:
    `Serialize`, and is exposed only to build its own source's auth header. Every error message is
    passed through `redact()` and server detail is truncated. Tests use a server that echoes the
    key back.
+   **Redirects are followed only within the source's own origin** (same scheme, host and port,
+   at most 5 hops). Keys travel in custom headers, which HTTP clients keep across hosts, so any
+   other redirect stops and becomes an error. Downloads from CDNs use requests without the key.
 4. **No persisted source API data.** Only what the user decides is stored: which source and project
    an addon maps to, the channel, and the confirmation (#94). Release information is fetched when
    the user checks and kept in memory only. This follows CurseForge's terms and keeps us honest
