@@ -1,6 +1,6 @@
 # Product specification
 
-Status: **Draft v0.1**. Owner: the maintainer. Changes go through MR and must keep ADRs consistent.
+Status: **Draft v0.1**. Owner: the maintainer. Changes go through a pull request and must keep ADRs consistent.
 
 ## 1. Problem
 
@@ -92,6 +92,7 @@ non-functional" and has to be killed by hand.
 ## 9. Self-update
 
 - Tauri updater, with bundles signed by our own updater key (see ADR-0004 for distribution).
+- macOS builds are produced, signed and notarized on Codemagic. Release artifacts and the updater manifest (`latest.json`) are published on GitHub Releases (ADR-0007).
 
 ## 10. Sync folder: per-machine snapshots
 

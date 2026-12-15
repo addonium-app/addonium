@@ -1,0 +1,52 @@
+name: Integrator request (addon authors)
+description: For addon authors. Report a matching or grouping problem with your addon, or request TOC/integration support.
+title: "[Integrator]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping Addonium support your addon well. The [integrator docs](https://docs.addonium.app/integrators/) explain how matching works and which TOC fields we read.
+  - type: input
+    id: addon
+    attributes:
+      label: Addon name
+      description: As shown in game, plus the folder name(s) if different.
+    validations:
+      required: true
+  - type: textarea
+    id: links
+    attributes:
+      label: Project pages
+      description: Links to the addon on each source it's published to.
+      placeholder: |
+        CurseForge: https://www.curseforge.com/wow/addons/…
+        Wago: https://addons.wago.io/addons/…
+        WoWInterface: https://www.wowinterface.com/downloads/…
+        GitHub: https://github.com/…
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What kind of request is this?
+      options:
+        - My addon is matched to the wrong project, or not matched at all
+        - My multi-folder addon is grouped incorrectly
+        - Support for a TOC field
+        - Feedback on the draft upload action
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: What happens today, and what should happen?
+    validations:
+      required: true
+  - type: textarea
+    id: toc
+    attributes:
+      label: Relevant TOC excerpt
+      description: The `##` header lines from your TOC file(s), if relevant.
+      render: text

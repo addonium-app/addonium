@@ -1,0 +1,80 @@
+name: Bug report
+description: Something in Addonium doesn't work as expected.
+title: "[Bug]: "
+labels: ["type:bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a problem.
+        **Never paste API keys or tokens.** Addonium redacts them from its own logs, but please double-check anything you paste.
+        Security problems go through [private vulnerability reporting](https://github.com/addonium-app/addonium/security/advisories/new), not here.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did you see, and what did you expect to see instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open the Addons pane
+        2. Click "Update all"
+        3. …
+    validations:
+      required: true
+  - type: input
+    id: app-version
+    attributes:
+      label: Addonium version
+      description: Shown in Addonium → About.
+    validations:
+      required: true
+  - type: input
+    id: os-version
+    attributes:
+      label: macOS version
+      placeholder: e.g. macOS 26.2, Apple Silicon
+    validations:
+      required: true
+  - type: dropdown
+    id: flavor
+    attributes:
+      label: Game version(s) affected
+      multiple: true
+      options:
+        - Retail
+        - Classic
+        - Classic Era
+        - Anniversary
+        - PTR / Beta
+        - Not game-specific
+  - type: dropdown
+    id: sources
+    attributes:
+      label: Addon source(s) involved
+      multiple: true
+      options:
+        - CurseForge
+        - Wago Addons
+        - WoWInterface
+        - GitHub Releases
+        - Not source-specific
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Relevant log lines, if any. Remove anything that looks like a key or token.
+      render: text
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched existing issues and this hasn't been reported yet.
+          required: true
+        - label: I removed any API keys, tokens or personal details from this report.
+          required: true
