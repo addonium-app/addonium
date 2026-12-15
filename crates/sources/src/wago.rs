@@ -98,8 +98,10 @@ impl Wago {
     /// Only if the HTTP stack can't be set up.
     pub fn with_base_url(base_url: &str, key: &Secret) -> Result<Self, SourceError> {
         let policy = Policy {
-            // Documented limit: 60 requests per minute per account.
-            min_interval: Duration::from_secs(1),
+            // Documented limit: 60 requests per minute per account. A scan's lookups go out
+            // together; a little headroom is kept below the limit.
+            burst: 50,
+            window: Duration::from_secs(60),
             ..Policy::default()
         };
         let http = Http::new(base_url, policy, Some((AUTHORIZATION, key.clone())))?

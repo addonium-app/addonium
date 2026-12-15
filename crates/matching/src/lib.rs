@@ -7,7 +7,8 @@ pub mod import;
 mod pipeline;
 
 pub use fingerprint::{
-    combine, file_hash, fingerprint_files, folder_fingerprint, murmur2, wago_hash,
+    FolderHashes, combine, file_hash, fingerprint_files, folder_fingerprint, folder_hashes,
+    murmur2, wago_hash,
 };
 pub use pipeline::{
     AddonInput, AddonMatch, Candidate, Clients, Evidence, FolderInput, LocalState, MatchReport,
@@ -135,11 +136,8 @@ mod live_pipeline {
             let Ok(scan) = scan_addons(&dir, Some(version)) else {
                 continue;
             };
-            let inputs: Vec<AddonInput> = scan
-                .addons
-                .iter()
-                .map(|a| AddonInput::from_installed(&dir, a))
-                .collect();
+            let hashing = std::time::Instant::now();
+            let inputs = AddonInput::from_installed_all(&dir, &scan.addons);
             let home = std::env::var("HOME")
                 .map(std::path::PathBuf::from)
                 .unwrap_or_default();
@@ -149,8 +147,14 @@ mod live_pipeline {
                 "   imported records: {} (failures {import_failures:?})",
                 imported.len()
             );
+            let hashed_in = hashing.elapsed();
+            let matching = std::time::Instant::now();
             let report =
                 match_addons(&clients, family, &inputs, &imported, &DEFAULT_SOURCE_ORDER).await;
+            println!(
+                "   timing: scan + fingerprints {hashed_in:.1?}, sources {:.1?}",
+                matching.elapsed()
+            );
             println!(
                 "== {folder}: {} addons, failures {:?}",
                 inputs.len(),

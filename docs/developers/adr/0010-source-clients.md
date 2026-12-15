@@ -41,6 +41,14 @@ with the user's own credentials (ADR-0001). Several constraints apply together:
 6. **Testing:** unit tests run against a local mock server (`wiremock`) with **synthetic**
    responses. Opt-in live tests read keys from 1Password at run time and are never part of CI.
 
+## Amendment (2026-12-15, #109)
+Decision 2's "minimum gap between requests" made a scan wait on every per-addon lookup (Wago:
+one per second). It is replaced by a **rolling window**: each source allows `burst` requests per
+`window`. Requests within it go out at once and may run concurrently (Wago: 50 per 60 s, below its
+documented 60 per minute; CurseForge and WoWInterface: 10 per second). Retries, backoff and
+`Retry-After` are unchanged, and a 429 still backs off. Matching gathers from the sources
+concurrently and runs per-addon lookups with bounded concurrency.
+
 ## Consequences
 - Adding a source means implementing `SourceClient` on top of `Http`; pacing, retries and redaction
   come for free.

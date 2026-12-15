@@ -22,8 +22,8 @@ use addonium_sources::wowinterface::{ProjectFolders, Wowinterface};
 use addonium_sources::{Distribution, Project, Release, SourceClient, SourceError};
 use addonium_toc::ClientFamily;
 
+use crate::folder_hashes;
 use crate::import::ImportedRecord;
-use crate::{folder_fingerprint, wago_hash};
 
 /// Name-search results kept per source and addon.
 const SEARCH_RESULTS: usize = 5;
@@ -61,14 +61,44 @@ impl AddonInput {
             folders: addon
                 .folders
                 .iter()
-                .map(|f| FolderInput {
-                    name: f.name.clone(),
-                    fingerprint: folder_fingerprint(&addons_dir.join(&f.name)).ok().flatten(),
-                    wago_hash: wago_hash(&addons_dir.join(&f.name)).ok().flatten(),
+                .map(|f| {
+                    let hashes = folder_hashes(&addons_dir.join(&f.name)).unwrap_or_default();
+                    FolderInput {
+                        name: f.name.clone(),
+                        fingerprint: hashes.curseforge,
+                        wago_hash: hashes.wago,
+                    }
                 })
                 .collect(),
             ids: addon.source_ids.clone(),
         }
+    }
+
+    /// Inputs for many addons, hashing them in parallel across the CPU's cores. Reads files:
+    /// call it off the async runtime.
+    #[must_use]
+    pub fn from_installed_all(addons_dir: &Path, addons: &[InstalledAddon]) -> Vec<Self> {
+        let threads = std::thread::available_parallelism()
+            .map_or(4, std::num::NonZeroUsize::get)
+            .clamp(1, 8);
+        let chunk = addons.len().div_ceil(threads).max(1);
+        std::thread::scope(|scope| {
+            let handles: Vec<_> = addons
+                .chunks(chunk)
+                .map(|part| {
+                    scope.spawn(move || {
+                        part.iter()
+                            .map(|a| Self::from_installed(addons_dir, a))
+                            .collect::<Vec<_>>()
+                    })
+                })
+                .collect();
+            handles
+                .into_iter()
+                // A panicking hasher thread loses only its own addons' hashes.
+                .flat_map(|h| h.join().unwrap_or_default())
+                .collect()
+        })
     }
 
     fn root(&self) -> Option<&FolderInput> {
@@ -635,43 +665,103 @@ pub fn decide(addons: &[AddonInput], ev: &Evidence, order: &[Source]) -> Vec<Add
     addons.iter().map(|a| decide_one(a, ev, order)).collect()
 }
 
-/// Asks the enabled sources for evidence about `addons` (everything but name search).
+/// One source's answer to a name search.
+type SearchOutcome = (Source, Result<Vec<Project>, SourceError>);
+
+/// Requests in flight at once within one phase. Each source's own rate limit still applies.
+const CONCURRENCY: usize = 8;
+
+/// Asks the enabled sources for evidence about `addons` (everything but name search). The
+/// sources are asked at the same time, and each one's per-addon lookups run concurrently. A
+/// source that fails part-way keeps the evidence it gathered and reports the error.
 pub async fn gather(
     clients: &Clients,
     family: ClientFamily,
     addons: &[AddonInput],
     imported: &[ImportedRecord],
 ) -> (Evidence, Vec<(Source, SourceError)>) {
+    let (cf, wowi, wago) = futures_util::join!(
+        async {
+            match &clients.curseforge {
+                Some(cf) => Some(gather_curseforge(cf, family, addons, imported).await),
+                None => None,
+            }
+        },
+        async {
+            match &clients.wowinterface {
+                Some(wowi) => Some(gather_wowinterface(wowi, family, addons).await),
+                None => None,
+            }
+        },
+        async {
+            match &clients.wago {
+                Some(wago) => Some(gather_wago(wago, family, addons).await),
+                None => None,
+            }
+        },
+    );
+
     let mut ev = Evidence {
         imported: imported.to_vec(),
         ..Evidence::default()
     };
     let mut failures = Vec::new();
-
-    if let Some(cf) = &clients.curseforge
-        && let Err(e) = gather_curseforge(cf, family, addons, &mut ev).await
-    {
-        failures.push((Source::Curseforge, e));
+    if let Some((part, error)) = cf {
+        ev.cf_hits = part.cf_hits;
+        ev.cf_projects = part.cf_projects;
+        ev.cf_releases = part.cf_releases;
+        failures.extend(error.map(|e| (Source::Curseforge, e)));
     }
-    if let Some(wowi) = &clients.wowinterface
-        && let Err(e) = gather_wowinterface(wowi, family, addons, &mut ev).await
-    {
-        failures.push((Source::Wowinterface, e));
+    if let Some((part, error)) = wowi {
+        ev.wowi_projects = part.wowi_projects;
+        ev.wowi_folders = part.wowi_folders;
+        failures.extend(error.map(|e| (Source::Wowinterface, e)));
     }
-    if let Some(wago) = &clients.wago
-        && let Err(e) = gather_wago(wago, family, addons, &mut ev).await
-    {
-        failures.push((Source::Wago, e));
+    if let Some((part, error)) = wago {
+        ev.wago_hits = part.wago_hits;
+        ev.wago_projects = part.wago_projects;
+        failures.extend(error.map(|e| (Source::Wago, e)));
     }
     (ev, failures)
+}
+
+/// Runs `lookup` for each ID with bounded concurrency; returns the successes and the first error.
+async fn each<'a, T, F, Fut>(
+    ids: Vec<&'a str>,
+    lookup: F,
+) -> (Vec<(String, T)>, Option<SourceError>)
+where
+    F: Fn(&'a str) -> Fut,
+    Fut: std::future::Future<Output = Result<T, SourceError>>,
+{
+    use futures_util::stream::{self, StreamExt};
+    let results: Vec<(&str, Result<T, SourceError>)> = stream::iter(ids)
+        .map(|id| {
+            let call = lookup(id);
+            async move { (id, call.await) }
+        })
+        .buffer_unordered(CONCURRENCY)
+        .collect()
+        .await;
+    let mut found = Vec::new();
+    let mut error = None;
+    for (id, result) in results {
+        match result {
+            Ok(value) => found.push((id.to_owned(), value)),
+            Err(e) => {
+                error.get_or_insert(e);
+            }
+        }
+    }
+    (found, error)
 }
 
 async fn gather_wago(
     wago: &Wago,
     family: ClientFamily,
     addons: &[AddonInput],
-    ev: &mut Evidence,
-) -> Result<(), SourceError> {
+) -> (Evidence, Option<SourceError>) {
+    let mut ev = Evidence::default();
     let folders: Vec<WagoFolder> = addons
         .iter()
         .flat_map(|a| &a.folders)
@@ -682,8 +772,11 @@ async fn gather_wago(
             })
         })
         .collect();
-    ev.wago_hits = wago.match_folders(&folders, family).await?;
-    // TOC-named projects that no hit covers (one request each; Wago allows 60 per minute).
+    match wago.match_folders(&folders, family).await {
+        Ok(hits) => ev.wago_hits = hits,
+        Err(e) => return (ev, Some(e)),
+    }
+    // TOC-named projects that no hit covers, looked up together (within Wago's rate limit).
     let mut wanted: Vec<&str> = addons
         .iter()
         .filter_map(|a| a.ids.wago.as_deref())
@@ -691,24 +784,29 @@ async fn gather_wago(
         .collect();
     wanted.sort_unstable();
     wanted.dedup();
-    for id in wanted {
+    let (found, error) = each(wanted, |id| async move {
         match wago.project(id).await {
-            Ok(project) => {
-                ev.wago_projects.insert(id.to_owned(), project);
-            }
-            Err(SourceError::NotFound) => {}
-            Err(e) => return Err(e),
+            Ok(project) => Ok(Some(project)),
+            Err(SourceError::NotFound) => Ok(None),
+            Err(e) => Err(e),
+        }
+    })
+    .await;
+    for (id, project) in found {
+        if let Some(project) = project {
+            ev.wago_projects.insert(id, project);
         }
     }
-    Ok(())
+    (ev, error)
 }
 
 async fn gather_curseforge(
     cf: &Curseforge,
     family: ClientFamily,
     addons: &[AddonInput],
-    ev: &mut Evidence,
-) -> Result<(), SourceError> {
+    imported: &[ImportedRecord],
+) -> (Evidence, Option<SourceError>) {
+    let mut ev = Evidence::default();
     let folders: Vec<FolderFingerprint> = addons
         .iter()
         .flat_map(|a| &a.folders)
@@ -719,14 +817,17 @@ async fn gather_curseforge(
             })
         })
         .collect();
-    ev.cf_hits = cf.match_fingerprints(&folders).await?;
+    match cf.match_fingerprints(&folders).await {
+        Ok(hits) => ev.cf_hits = hits,
+        Err(e) => return (ev, Some(e)),
+    }
 
     let mut ids: Vec<u64> = addons
         .iter()
         .filter_map(|a| a.ids.curseforge.as_deref()?.parse().ok())
         .chain(ev.cf_hits.iter().filter_map(|h| h.project_id.parse().ok()))
         .chain(
-            ev.imported
+            imported
                 .iter()
                 .flat_map(|r| &r.ids)
                 .filter(|(s, _)| *s == Source::Curseforge)
@@ -735,56 +836,70 @@ async fn gather_curseforge(
         .collect();
     ids.sort_unstable();
     ids.dedup();
-    for project in cf.projects(&ids).await? {
-        ev.cf_projects.insert(project.id.clone(), project);
+    match cf.projects(&ids).await {
+        Ok(projects) => {
+            for project in projects {
+                ev.cf_projects.insert(project.id.clone(), project);
+            }
+        }
+        Err(e) => return (ev, Some(e)),
     }
 
-    // Collision fallback: TOC-named projects whose root folder had no hit in that project.
-    for addon in addons {
-        let (Some(toc_id), Some(root)) = (addon.ids.curseforge.as_deref(), addon.root()) else {
-            continue;
-        };
-        let hit = ev.cf_hits.iter().any(|h| {
-            h.project_id == toc_id
-                && h.folder.eq_ignore_ascii_case(&root.name)
-                && Some(h.fingerprint) == root.fingerprint
-        });
-        if hit
-            || root.fingerprint.is_none()
-            || !ev.cf_projects.contains_key(toc_id)
-            || ev.cf_releases.contains_key(toc_id)
-        {
-            continue;
-        }
-        let releases = cf.releases(toc_id, family).await?;
-        ev.cf_releases.insert(toc_id.to_owned(), releases);
-    }
-    Ok(())
+    // Collision fallback: TOC-named projects whose root folder had no hit in that project,
+    // looked up together.
+    let mut wanted: Vec<&str> = addons
+        .iter()
+        .filter_map(|addon| {
+            let toc_id = addon.ids.curseforge.as_deref()?;
+            let root = addon.root()?;
+            root.fingerprint?;
+            let hit = ev.cf_hits.iter().any(|h| {
+                h.project_id == toc_id
+                    && h.folder.eq_ignore_ascii_case(&root.name)
+                    && Some(h.fingerprint) == root.fingerprint
+            });
+            (!hit && ev.cf_projects.contains_key(toc_id)).then_some(toc_id)
+        })
+        .collect();
+    wanted.sort_unstable();
+    wanted.dedup();
+    let (found, error) = each(wanted, |id| cf.releases(id, family)).await;
+    ev.cf_releases.extend(found);
+    (ev, error)
 }
 
 async fn gather_wowinterface(
     wowi: &Wowinterface,
     family: ClientFamily,
     addons: &[AddonInput],
-    ev: &mut Evidence,
-) -> Result<(), SourceError> {
+) -> (Evidence, Option<SourceError>) {
+    let mut ev = Evidence::default();
     let ids: Vec<u64> = addons
         .iter()
         .filter_map(|a| a.ids.wowinterface.as_deref()?.parse().ok())
         .collect();
-    for project in wowi.projects_by_id(&ids).await? {
-        ev.wowi_projects.insert(project.id.clone(), project);
+    // Both lookups use the one file list, fetched once.
+    match wowi.projects_by_id(&ids).await {
+        Ok(projects) => {
+            for project in projects {
+                ev.wowi_projects.insert(project.id.clone(), project);
+            }
+        }
+        Err(e) => return (ev, Some(e)),
     }
     let roots: Vec<String> = addons
         .iter()
         .filter_map(|a| a.root().map(|r| r.name.clone()))
         .collect();
-    ev.wowi_folders = wowi.projects_with_folders(&roots, family).await?;
-    Ok(())
+    match wowi.projects_with_folders(&roots, family).await {
+        Ok(found) => ev.wowi_folders = found,
+        Err(e) => return (ev, Some(e)),
+    }
+    (ev, None)
 }
 
 /// Matches addons for one game version: gathers evidence, decides, then searches by name for
-/// addons that need it and decides again.
+/// addons that need it (concurrently, every enabled source at once) and decides again.
 pub async fn match_addons(
     clients: &Clients,
     family: ClientFamily,
@@ -792,42 +907,69 @@ pub async fn match_addons(
     imported: &[ImportedRecord],
     order: &[Source],
 ) -> MatchReport {
+    use futures_util::stream::{self, StreamExt};
+
     let (mut ev, mut failures) = gather(clients, family, addons, imported).await;
     let first = decide(addons, &ev, order);
 
-    let failed =
-        |s: Source, failures: &[(Source, SourceError)]| failures.iter().any(|(f, _)| *f == s);
-    for (addon, result) in addons.iter().zip(&first) {
-        if !result.needs_search() {
-            continue;
-        }
-        let text = search_text(addon);
+    // Sources that failed during gathering aren't searched.
+    let failed: HashSet<Source> = failures.iter().map(|(s, _)| *s).collect();
+    let usable = |s: Source| !failed.contains(&s);
+    let needing: Vec<(&AddonInput, String)> = addons
+        .iter()
+        .zip(&first)
+        .filter(|(_, result)| result.needs_search())
+        .map(|(addon, _)| (addon, search_text(addon)))
+        .collect();
+    let searched: Vec<(String, Vec<SearchOutcome>)> = stream::iter(needing)
+        .map(|(addon, text)| async move {
+            let (cf, wago, wowi) = futures_util::join!(
+                async {
+                    match &clients.curseforge {
+                        Some(c) if usable(Source::Curseforge) => {
+                            Some((Source::Curseforge, c.search(&text, family).await))
+                        }
+                        _ => None,
+                    }
+                },
+                async {
+                    match &clients.wago {
+                        Some(w) if usable(Source::Wago) => {
+                            Some((Source::Wago, w.search(&text, family).await))
+                        }
+                        _ => None,
+                    }
+                },
+                async {
+                    match &clients.wowinterface {
+                        Some(w) if usable(Source::Wowinterface) => {
+                            Some((Source::Wowinterface, w.search(&text, family).await))
+                        }
+                        _ => None,
+                    }
+                },
+            );
+            (
+                addon.addon.clone(),
+                [cf, wago, wowi].into_iter().flatten().collect(),
+            )
+        })
+        .buffer_unordered(CONCURRENCY)
+        .collect()
+        .await;
+    for (addon, outcomes) in searched {
         let mut found = Vec::new();
-        if let Some(cf) = &clients.curseforge
-            && !failed(Source::Curseforge, &failures)
-        {
-            match cf.search(&text, family).await {
+        for (source, outcome) in outcomes {
+            match outcome {
                 Ok(projects) => found.extend(projects.into_iter().take(SEARCH_RESULTS)),
-                Err(e) => failures.push((Source::Curseforge, e)),
+                Err(e) => {
+                    if !failures.iter().any(|(f, _)| *f == source) {
+                        failures.push((source, e));
+                    }
+                }
             }
         }
-        if let Some(wago) = &clients.wago
-            && !failed(Source::Wago, &failures)
-        {
-            match wago.search(&text, family).await {
-                Ok(projects) => found.extend(projects.into_iter().take(SEARCH_RESULTS)),
-                Err(e) => failures.push((Source::Wago, e)),
-            }
-        }
-        if let Some(wowi) = &clients.wowinterface
-            && !failed(Source::Wowinterface, &failures)
-        {
-            match wowi.search(&text, family).await {
-                Ok(projects) => found.extend(projects.into_iter().take(SEARCH_RESULTS)),
-                Err(e) => failures.push((Source::Wowinterface, e)),
-            }
-        }
-        ev.searched.insert(addon.addon.clone(), found);
+        ev.searched.insert(addon, found);
     }
 
     MatchReport {

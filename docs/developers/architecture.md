@@ -95,7 +95,7 @@ The local state lives in one SQLite file (ADR-0009):
 
 `addonium-sources` has one client per source behind the `SourceClient` trait: `verify`, `project`,
 `search` and `releases` (per client family, newest first, every channel). They share one HTTP layer
-with pacing, retries and redaction (ADR-0010). What they return (`Project`, `Release`, `Module`)
+with rolling-window rate limits, retries and redaction (ADR-0010). What they return (`Project`, `Release`, `Module`)
 lives in memory only; it's never stored.
 
 **CurseForge** (`curseforge::Curseforge`, key sent as `x-api-key`):
@@ -127,7 +127,8 @@ lives in memory only; it's never stored.
 - **Matching:** `match_folders` sends folder names and `addonium_matching::wago_hash` values in
   batches. A hit counts only for a folder whose name and hash are a module of the matched release.
   Results also carry Wago's record of the addon's CurseForge and WoWInterface IDs.
-- **Pacing:** one request per second, as the documented limit is 60 per minute per account.
+- **Rate limit:** at most 50 requests in any 60 seconds (the documented limit is 60 per minute
+  per account). Requests within that go out at once.
 - **Keys:** the key is redacted on its own, so a server echoing the bare key can't leak it. The
   HTTP layer writes the `Bearer ` prefix itself.
 - Wago's release labels can bundle addons. Questie's Wago package includes QuestieDB
@@ -164,6 +165,12 @@ version, in two phases:
    it matches a release, it's *modified locally*, or it's unknown. A release match from **any**
    source wins: a Wago build isn't modified just because CurseForge's build differs. The rules are on the
    [integrator page](../integrators/index.md#how-your-addon-gets-matched).
+
+The sources are asked at the same time. Per-addon lookups (TOC-named projects, collision
+fallbacks, name searches) run concurrently, up to 8 at once, within each source's rolling-window
+rate limit (ADR-0010 amendment). `AddonInput::from_installed_all` hashes addons in parallel, and
+each folder's files are read once for both the CurseForge fingerprint and the Wago hash. On a
+real install (release build) a game version takes about 0.5–0.7 s to hash and 1–2 s to match.
 
 `match_addons` runs both. It then searches by title for addons that need it (nothing confident, or
 only withheld projects), and decides again. A source that fails is reported in

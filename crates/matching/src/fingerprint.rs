@@ -257,6 +257,43 @@ pub fn fingerprint_files(folder: &Path) -> io::Result<Vec<(String, PathBuf)>> {
         .collect())
 }
 
+/// Both sources' identifiers for one folder.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct FolderHashes {
+    /// CurseForge fingerprint.
+    pub curseforge: Option<u32>,
+    /// Wago hash.
+    pub wago: Option<String>,
+}
+
+/// The CurseForge fingerprint and the Wago hash of a folder, reading each counted file once.
+///
+/// # Errors
+///
+/// When the folder or one of its counted files can't be read.
+pub fn folder_hashes(folder: &Path) -> io::Result<FolderHashes> {
+    use md5::{Digest, Md5};
+    let files = fingerprint_files(folder)?;
+    if files.is_empty() {
+        return Ok(FolderHashes::default());
+    }
+    let mut fingerprints = Vec::with_capacity(files.len());
+    let mut digests = Vec::with_capacity(files.len());
+    for (_, path) in files {
+        if fs::metadata(&path)?.len() > MAX_FILE_BYTES {
+            continue;
+        }
+        let bytes = fs::read(&path)?;
+        fingerprints.push(file_hash(&bytes));
+        digests.push(hex(&Md5::digest(&bytes)));
+    }
+    digests.sort_unstable();
+    Ok(FolderHashes {
+        curseforge: Some(combine(fingerprints)),
+        wago: Some(hex(&Md5::digest(digests.concat().as_bytes()))),
+    })
+}
+
 /// The CurseForge fingerprint of an addon folder, or `None` if nothing in it counts (no TOC).
 ///
 /// # Errors
@@ -495,6 +532,23 @@ mod tests {
             "d41d8cd98f00b204e9800998ecf8427e",
             "RFC 1321"
         );
+    }
+
+    #[test]
+    fn one_pass_hashes_equal_the_separate_ones() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let addon = dir.path().join("Both");
+        write(&addon, "Both.toc", "## Interface: 11507\nA.lua\nB.xml\n");
+        write(&addon, "A.lua", "print( 1 )\r\n");
+        write(&addon, "B.xml", "<Ui><Script file=\"C.lua\"/></Ui>");
+        write(&addon, "C.lua", "print(3)");
+        let both = folder_hashes(&addon).expect("hashes");
+        assert_eq!(both.curseforge, folder_fingerprint(&addon).expect("fp"));
+        assert_eq!(both.wago, wago_hash(&addon).expect("wago"));
+        assert!(both.curseforge.is_some() && both.wago.is_some());
+        let empty = dir.path().join("Empty");
+        fs::create_dir_all(&empty).expect("mkdir");
+        assert_eq!(folder_hashes(&empty).expect("ok"), FolderHashes::default());
     }
 
     #[test]
