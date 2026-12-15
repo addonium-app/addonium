@@ -9,11 +9,15 @@
 
 mod decode;
 mod escapes;
+mod group;
+mod scan;
 mod select;
 mod toc;
 
 pub use decode::{TextEncoding, decode};
 pub use escapes::strip_escapes;
+pub use group::{FolderInput, Group, group_folders};
+pub use scan::scan_addons;
 pub use select::{
     ClientFamily, Compatibility, TocChoice, choose_toc, compatibility, interface_from_version,
     load_allowed,
@@ -178,6 +182,48 @@ mod real_install {
                 "{}: version {game_version}, interface {interface:?}, family {family:?}\n  chosen: {suffixes:?}\n  current {current}, out of date {out_of_date}, unknown {unknown}, blocked {blocked}, no TOC {none}",
                 dir.file_name().expect("name").to_string_lossy()
             );
+        }
+    }
+
+    /// Groups each installed game version's addons on a real install and prints the result.
+    #[test]
+    #[ignore = "needs a real WoW install (set ADDONIUM_WOW_ROOT)"]
+    fn groups_addons_on_a_real_install() {
+        let Some(root) = std::env::var_os("ADDONIUM_WOW_ROOT") else {
+            return;
+        };
+        for version_dir in std::fs::read_dir(Path::new(&root)).expect("root") {
+            let dir = version_dir.expect("entry").path();
+            let Some(game_version) = app_version(&dir) else {
+                continue;
+            };
+            let Ok(scan) = scan_addons(&dir.join("Interface/AddOns"), Some(&game_version)) else {
+                continue;
+            };
+            let folders: usize = scan.addons.iter().map(|a| a.folders.len()).sum();
+            println!(
+                "{} ({game_version}): {} folders -> {} addons, {} unloadable",
+                dir.file_name().expect("name").to_string_lossy(),
+                folders + scan.unloadable.len(),
+                scan.addons.len(),
+                scan.unloadable.len()
+            );
+            for a in scan
+                .addons
+                .iter()
+                .filter(|a| a.folders.len() > 1 || !a.ambiguous_with.is_empty())
+            {
+                let rest: Vec<String> = a
+                    .folders
+                    .iter()
+                    .skip(1)
+                    .map(|f| format!("{} ({:?})", f.name, f.reason))
+                    .collect();
+                println!("  {} [{}]: {}", a.title, a.id, rest.join(", "));
+                if !a.ambiguous_with.is_empty() {
+                    println!("    ambiguous with {:?}", a.ambiguous_with);
+                }
+            }
         }
     }
 }

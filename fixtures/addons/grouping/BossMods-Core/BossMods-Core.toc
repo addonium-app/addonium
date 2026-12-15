@@ -1,0 +1,6 @@
+## Interface: 16001
+## Title: |cffffd200Boss Mods|r Core
+## X-Part-Of: BossMods-Core
+## X-Curse-Project-ID: 1001
+## X-Wago-ID: aaaa1111
+## Version: 12.1.0

@@ -1,0 +1,3 @@
+## Interface: 16001
+## Title: BossMods-Timers
+## X-Part-Of: BossMods-Core

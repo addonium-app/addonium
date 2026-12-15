@@ -16,8 +16,23 @@ packager does this for you if configured.
 
 ## Multi-folder addons
 
-Addons that ship several folders (core plus modules) are grouped into one entry. Grouping uses the
-source's release file list, so make sure every folder you ship comes from the same release zip.
+Addons that ship several folders (a core plus modules, locale packs, voice packs) are shown as one
+addon. Until Addonium matches your addon to its source (which tells it exactly which folders one
+release contains), it groups folders from what's installed, conservatively and in this order:
+
+1. **`## X-Part-Of: <Folder>`** (or `## Group: <Folder>`) naming a folder that's present.
+2. **The same project ID** (`X-Curse-Project-ID`, `X-Wago-ID` or `X-WoWI-ID`) in several folders.
+3. **A shared name prefix with an established group**, for example `MyMods-Party-*`.
+4. **A required dependency with the same name stem**, for example `MyAddon_Mage` requiring
+   `MyAddon`.
+5. **A name extension** of a folder that's present, for example `MyAddon_deDE` next to `MyAddon`.
+
+Folders that declare **different** IDs for the same source are never grouped together, even if
+their names match. That's how a suite published as several projects stays several addons.
+Folders that declare an ID are only grouped by rules 1 and 2.
+
+**To make grouping reliable, put your project IDs and `## X-Part-Of: <YourMainFolder>` in every
+folder's TOC.** The BigWigs packager can add the IDs for you.
 
 ## Distribution restrictions
 

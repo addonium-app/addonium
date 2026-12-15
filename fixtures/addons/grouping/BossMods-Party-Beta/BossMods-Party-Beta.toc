@@ -1,0 +1,4 @@
+## Interface: 16001
+## Title: BossMods-Party-Beta
+## X-Curse-Project-ID: 2002
+## Dependencies: BossMods-Core
