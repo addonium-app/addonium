@@ -4,8 +4,10 @@
 //! `crates/*` workspace members, where it is unit-tested. The updater commands are glue
 //! around `tauri-plugin-updater` and live here because they need the Tauri app handle.
 
-use addonium_core::{AppInfo, UpdateInfo, WowInstall};
-use tauri::AppHandle;
+use std::sync::{Arc, Mutex};
+
+use addonium_core::{AppInfo, Store, UpdateInfo, WowInstall};
+use tauri::{AppHandle, Manager};
 use tauri_plugin_updater::{Error as UpdaterError, UpdaterExt};
 
 /// Returns the application name and version.
@@ -77,6 +79,14 @@ async fn install_update(app: AppHandle) -> Result<(), String> {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .setup(|app| {
+            // The state database (ADR-0009), opened once and shared with commands, which use it
+            // off the async runtime threads.
+            let path = app.path().app_data_dir()?.join("state.db");
+            let store = Store::open(&path)?;
+            app.manage(Arc::new(Mutex::new(store)));
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             app_info,
             discover_installs,
