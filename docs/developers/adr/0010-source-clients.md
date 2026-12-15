@@ -1,6 +1,6 @@
 # ADR-0010: Source clients
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-15
 
 ## Context
