@@ -1,0 +1,14 @@
+##Interface:11508
+## Title: Module Addon
+## Dependencies: CoreAddon, LibThing
+## RequiredDeps: OtherCore
+## OptionalDeps: Ace3,  LibSharedMedia-3.0 ,
+## SavedVariablesPerCharacter: ModuleCharDB
+## X-Curse-Project-ID: 123456
+## X-Wago-ID: aB3dEf6G
+## X-WoWI-ID: 98765
+## X-Part-Of: CoreAddon
+## Group: CoreAddon
+## AllowLoadGameType: vanilla, classic
+## LoadOnDemand: 1
+## X-Custom-Field: kept as-is

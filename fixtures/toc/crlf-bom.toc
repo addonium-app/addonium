@@ -1,0 +1,5 @@
+﻿## Interface: 50503
+## Title: Crlf Addon
+## Version: v2.0.0
+
+Main.lua

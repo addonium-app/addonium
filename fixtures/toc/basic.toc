@@ -1,0 +1,11 @@
+## Interface: 11508
+## Title: Example Addon
+## Notes: Does example things.
+## Author: Jane Doe
+## Version: 1.2.3
+## SavedVariables: ExampleAddonDB
+
+# A comment line, ignored
+Libs\LibStub.lua
+Core.lua
+Options.xml

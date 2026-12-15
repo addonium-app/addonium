@@ -1,0 +1,6 @@
+## Interface: 110207
+## Title: |cff33ff99Fancy|r Addon |TInterface\Icons\INV_Misc_Gear_01:16|t
+## Title-deDE: Schickes Addon
+## Notes: Shows ||pipes|| literally
+## Notes-deDE: Zeigt Dinge
+## IconTexture: Interface\Icons\INV_Misc_Gear_01

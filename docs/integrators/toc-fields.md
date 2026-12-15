@@ -11,6 +11,27 @@
 | `## Dependencies`, `## RequiredDeps`, `## OptionalDeps` | Dependency warnings |
 | `## SavedVariables`, `## SavedVariablesPerCharacter` | Files the addon owns (used by the upload action) |
 
+## How Addonium reads your TOC
+
+- **As data, never as code.** Only `## Key: Value` lines and the file list are read.
+- **Encodings:** UTF-8 (with or without BOM), UTF-16 with a BOM, and, for very old files,
+  Windows-1252. LF and CRLF line endings both work.
+- **Escape codes are stripped for display.** Colours (`|cAARRGGBB…|r`), textures (`|T…|t`) and
+  atlas icons (`|A…|a`) are removed from `Title` and `Notes`, and `||` becomes `|`.
+- **Localised fields:** `Title-deDE`, `Notes-frFR` and so on are used for that locale, falling
+  back to the plain field.
+- **If a field appears twice, the first one counts.** Keys are case-insensitive.
+- **`## Interface`** may list several versions separated by commas. Entries that aren't numbers
+  are ignored.
+- **Dependencies:** `## Dependencies` and `## RequiredDeps` are merged; `## OptionalDeps` is read
+  separately.
+- **Project IDs:** a malformed `X-Curse-Project-ID` or `X-WoWI-ID` (not a number) is ignored, so
+  check yours.
+- **Grouping and loading hints:** `## X-Part-Of` (or `## Group`) names the addon a folder belongs
+  to, and `## AllowLoadGameType` is read as a list.
+- **Large TOCs are fine.** Some addons generate TOCs of tens of megabytes as a data store; files up
+  to 256 MB are read.
+
 ## Planned: user-triggered upload action (post-v1, draft)
 
 !!! warning "Draft specification"
