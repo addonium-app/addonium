@@ -1,0 +1,11 @@
+# Local-only notes and prototype data (recorded API responses). Never committed; see CLAUDE.md.
+local/
+
+# OS / editor
+.DS_Store
+
+# Claude Code personal settings
+.claude/settings.local.json
+
+# MkDocs build output
+site/
