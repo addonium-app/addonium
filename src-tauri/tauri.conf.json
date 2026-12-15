@@ -20,7 +20,10 @@
         "resizable": true,
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,
-        "trafficLightPosition": { "x": 18, "y": 24 }
+        "trafficLightPosition": {
+          "x": 18,
+          "y": 24
+        }
       }
     ],
     "security": {
@@ -52,7 +55,10 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["app", "dmg"],
+    "targets": [
+      "app",
+      "dmg"
+    ],
     "category": "Utility",
     "shortDescription": "World of Warcraft addon manager and launcher",
     "copyright": "Copyright © 2026 the Addonium contributors. Apache-2.0.",
@@ -64,6 +70,14 @@
     ],
     "macOS": {
       "minimumSystemVersion": "13.0"
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEUzRDA0NEM3OUMzNEI5MDAKUldRQXVUU2N4MFRRNDMybzlkem5BUUx6SlhVY2ZEYXp4Ym5Hdm1DTUN5VXg5eWdXcEU2dEZrVzEK",
+      "endpoints": [
+        "https://addonium.app/updates/latest.json"
+      ]
     }
   }
 }

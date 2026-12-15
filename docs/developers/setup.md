@@ -18,6 +18,7 @@ Addonium is developed on **Apple Silicon Macs** running macOS 13 or later.
    toolchain (with `rustfmt` and `clippy`), and `rustup` installs it on first use.
 3. **Node.js 26** (see `.nvmrc`), for example `brew install node` or `nvm install`.
 4. **Python 3**, only for building these docs.
+5. **pre-commit** (`brew install pre-commit`) for the local secret-scanning hook.
 
 ## First run
 
@@ -25,6 +26,7 @@ Addonium is developed on **Apple Silicon Macs** running macOS 13 or later.
 git clone git@github.com:addonium-app/addonium.git
 cd addonium
 npm ci          # installs the Tauri CLI and the UI workspace
+pre-commit install   # enables the gitleaks hook (blocks commits containing secrets)
 npm run dev     # starts Vite and opens the app with hot reload
 ```
 
