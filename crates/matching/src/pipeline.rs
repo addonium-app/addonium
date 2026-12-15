@@ -22,6 +22,7 @@ use addonium_sources::{Distribution, Project, Release, SourceClient, SourceError
 use addonium_toc::ClientFamily;
 
 use crate::folder_fingerprint;
+use crate::import::ImportedRecord;
 
 /// Name-search results kept per source and addon.
 const SEARCH_RESULTS: usize = 5;
@@ -167,6 +168,8 @@ pub struct Evidence {
     pub wowi_folders: Vec<ProjectFolders>,
     /// Name-search results per addon.
     pub searched: HashMap<String, Vec<Project>>,
+    /// Other managers' records for this game version (#105).
+    pub imported: Vec<ImportedRecord>,
 }
 
 /// The result of a matching run.
@@ -388,10 +391,77 @@ fn decide_wowinterface(addon: &AddonInput, ev: &Evidence) -> Vec<Candidate> {
     out
 }
 
+/// The page for a project known only from an imported record.
+fn imported_url(source: Source, id: &str, recorded: Option<&str>) -> Option<String> {
+    match source {
+        // Verified format; an unknown ID gives a 404.
+        Source::Wago => Some(format!("https://addons.wago.io/addons/{id}")),
+        Source::Wowinterface => id
+            .parse::<u64>()
+            .ok()
+            .map(addonium_sources::wowinterface::project_url),
+        Source::Curseforge => recorded
+            .filter(|u| u.starts_with("https://www.curseforge.com/"))
+            .map(str::to_owned),
+        Source::Github => recorded
+            .filter(|u| u.starts_with("https://github.com/"))
+            .map(str::to_owned),
+    }
+}
+
+/// Candidates from other managers' records covering the addon's main folder.
+fn decide_imported(addon: &AddonInput, ev: &Evidence) -> Vec<Candidate> {
+    let Some(root) = addon.root() else {
+        return Vec::new();
+    };
+    let folder = normalized(&root.name);
+    let title = normalized(&search_text(addon));
+    let mut out = Vec::new();
+    for record in ev.imported.iter().filter(|r| r.covers(&root.name)) {
+        // A record can list folders that are separate projects today (an old bundle, such as
+        // QuestieDB inside a Questie record). It's only High when it's about this addon: its
+        // name equals the title or contains the main folder's name.
+        let name = normalized(&record.name);
+        let about_this_addon = !name.is_empty() && (name == title || name.contains(&folder));
+        // Merely listed in another addon's package: weaker than an exact project name.
+        let confidence = if about_this_addon {
+            Confidence::High
+        } else {
+            Confidence::Low
+        };
+        for (source, id) in &record.ids {
+            let project = match (source, ev.cf_projects.get(id)) {
+                (Source::Curseforge, Some(known)) => known.clone(),
+                // A CurseForge ID the API doesn't know (deleted or not WoW): not a candidate.
+                (Source::Curseforge, None) => continue,
+                _ => Project {
+                    source: *source,
+                    id: id.clone(),
+                    name: record.name.clone(),
+                    summary: String::new(),
+                    authors: Vec::new(),
+                    url: imported_url(*source, id, record.url.as_deref()),
+                    source_code_url: None,
+                    distribution: Distribution::Allowed,
+                },
+            };
+            out.push(Candidate {
+                source: *source,
+                project,
+                matched_by: MatchedBy::Imported,
+                confidence,
+                release: None,
+            });
+        }
+    }
+    out
+}
+
 /// Ranks and de-duplicates evidence into a match for one addon.
 fn decide_one(addon: &AddonInput, ev: &Evidence, order: &[Source]) -> AddonMatch {
     let (mut candidates, local) = decide_curseforge(addon, ev);
     candidates.extend(decide_wowinterface(addon, ev));
+    candidates.extend(decide_imported(addon, ev));
     let names = [normalized(&search_text(addon)), normalized(&addon.addon)];
     for project in ev.searched.get(&addon.addon).into_iter().flatten() {
         let name = normalized(&project.name);
@@ -443,8 +513,12 @@ pub async fn gather(
     clients: &Clients,
     family: ClientFamily,
     addons: &[AddonInput],
+    imported: &[ImportedRecord],
 ) -> (Evidence, Vec<(Source, SourceError)>) {
-    let mut ev = Evidence::default();
+    let mut ev = Evidence {
+        imported: imported.to_vec(),
+        ..Evidence::default()
+    };
     let mut failures = Vec::new();
 
     if let Some(cf) = &clients.curseforge
@@ -482,6 +556,13 @@ async fn gather_curseforge(
         .iter()
         .filter_map(|a| a.ids.curseforge.as_deref()?.parse().ok())
         .chain(ev.cf_hits.iter().filter_map(|h| h.project_id.parse().ok()))
+        .chain(
+            ev.imported
+                .iter()
+                .flat_map(|r| &r.ids)
+                .filter(|(s, _)| *s == Source::Curseforge)
+                .filter_map(|(_, id)| id.parse::<u64>().ok()),
+        )
         .collect();
     ids.sort_unstable();
     ids.dedup();
@@ -539,9 +620,10 @@ pub async fn match_addons(
     clients: &Clients,
     family: ClientFamily,
     addons: &[AddonInput],
+    imported: &[ImportedRecord],
     order: &[Source],
 ) -> MatchReport {
-    let (mut ev, mut failures) = gather(clients, family, addons).await;
+    let (mut ev, mut failures) = gather(clients, family, addons, imported).await;
     let first = decide(addons, &ev, order);
 
     let failed =
@@ -934,6 +1016,97 @@ mod tests {
     }
 
     #[test]
+    fn imported_records_are_high_confidence_per_source() {
+        use crate::import::{ImportedRecord, Manager};
+        let a = addon(
+            &[("Cooldowns", None), ("Cooldowns_Config", None)],
+            "Cooldowns",
+        );
+        let record = |ids: Vec<(Source, &str)>| ImportedRecord {
+            manager: Manager::Wowup,
+            game_dir: None,
+            name: "Cooldowns".into(),
+            folders: vec!["Cooldowns".into(), "Cooldowns_Config".into()],
+            installed_version: Some("1.0".into()),
+            ids: ids.into_iter().map(|(s, i)| (s, i.to_owned())).collect(),
+            url: Some("https://wowup.io/addons/1".into()),
+            channel: Channel::Stable,
+        };
+        let mut ev = Evidence {
+            imported: vec![
+                record(vec![(Source::Wago, "abcDEF12"), (Source::Curseforge, "10")]),
+                record(vec![(Source::Curseforge, "404")]),
+            ],
+            ..Evidence::default()
+        };
+        with_cf(&mut ev, "10", "Cooldowns");
+        let m = &decide(&[a], &ev, &ORDER)[0];
+        assert_eq!(
+            summary(m),
+            vec![
+                (
+                    Source::Curseforge,
+                    "10".into(),
+                    MatchedBy::Imported,
+                    Confidence::High
+                ),
+                (
+                    Source::Wago,
+                    "abcDEF12".into(),
+                    MatchedBy::Imported,
+                    Confidence::High
+                ),
+            ],
+            "the CurseForge ID unknown to the API is dropped"
+        );
+        assert_eq!(
+            m.candidates[1].project.url.as_deref(),
+            Some("https://addons.wago.io/addons/abcDEF12"),
+            "not the recorded WowUp Hub link"
+        );
+        assert!(!m.needs_search());
+    }
+
+    #[test]
+    fn a_record_merely_listing_the_folder_is_only_low() {
+        use crate::import::{ImportedRecord, Manager};
+        let db = addon(&[("QuestieDB", None)], "QuestieDB v1.1.10");
+        let details = addon(&[("Details", None)], "Details");
+        let record = |name: &str, folders: &[&str], id: &str| ImportedRecord {
+            manager: Manager::WowupCf,
+            game_dir: None,
+            name: name.into(),
+            folders: folders.iter().map(|f| (*f).to_owned()).collect(),
+            installed_version: None,
+            ids: vec![(Source::Wago, id.to_owned())],
+            url: None,
+            channel: Channel::Stable,
+        };
+        let ev = Evidence {
+            imported: vec![
+                record("Questie", &["Questie", "QuestieDB", "QuestieTrace"], "q"),
+                record(
+                    "Details! Damage Meter",
+                    &["Details", "Details_Streamer"],
+                    "d",
+                ),
+            ],
+            ..Evidence::default()
+        };
+        let m = decide(&[db, details], &ev, &ORDER);
+        assert_eq!(
+            m[0].candidates[0].confidence,
+            Confidence::Low,
+            "Questie's record"
+        );
+        assert_eq!(
+            m[1].candidates[0].confidence,
+            Confidence::High,
+            "name contains the folder"
+        );
+    }
+
+    #[test]
     fn equal_confidence_follows_the_users_source_order() {
         let mut a = addon(&[("Addon", Some(1))], "Addon");
         a.ids.curseforge = Some("10".into());
@@ -1062,6 +1235,7 @@ mod flow {
             &clients,
             ClientFamily::Forever,
             &addons,
+            &[],
             &addonium_core::DEFAULT_SOURCE_ORDER,
         )
         .await;
@@ -1112,6 +1286,7 @@ mod flow {
             &clients,
             ClientFamily::Vanilla,
             &addons,
+            &[],
             &addonium_core::DEFAULT_SOURCE_ORDER,
         )
         .await;

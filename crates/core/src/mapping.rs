@@ -41,6 +41,8 @@ pub enum MatchedBy {
     Fingerprint,
     /// The source lists a release with the same folder names (WoWInterface).
     Folders,
+    /// A record imported from another addon manager (WowUp).
+    Imported,
     /// A name search the user confirmed.
     Name,
     /// The user picked the project themselves.
@@ -108,6 +110,7 @@ impl StoredName for MatchedBy {
         Self::TocId,
         Self::Fingerprint,
         Self::Folders,
+        Self::Imported,
         Self::Name,
         Self::User,
     ];
@@ -116,6 +119,7 @@ impl StoredName for MatchedBy {
             Self::TocId => "tocId",
             Self::Fingerprint => "fingerprint",
             Self::Folders => "folders",
+            Self::Imported => "imported",
             Self::Name => "name",
             Self::User => "user",
         }

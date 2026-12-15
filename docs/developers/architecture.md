@@ -149,6 +149,22 @@ only withheld projects), and decides again. A source that fails is reported in
 candidate per source at Medium or above: what the UI offers for confirmation. Only confirmed
 mappings are stored.
 
+**Importing from other managers** (`addonium_matching::import`, #105): users switching from
+WowUp or WowUp-CF already have an exact record of where each addon came from. `detect` finds
+their data folders under the home folder, and `read_wowup` reads `addons.json` plus **only** the
+`wow_installations` setting of `preferences.json`. No other setting is read, since some may hold
+keys. Each installation's app bundle path gives its game version folder. Records become
+`MatchedBy::Imported` evidence:
+
+- **High** when the record is about the addon: its name equals the title or contains the main
+  folder's name.
+- **Low** when it merely lists the folder inside another addon's package.
+
+CurseForge IDs are looked up like any other. Wago and other IDs keep the recorded name and a
+source link, so enabling the source later needs no re-matching. Records WowUp couldn't attribute
+(`Unknown`) and unsupported providers (WowUp Hub, TukUI) are skipped. A manager whose files can't
+be read is reported, and the others still count. Other managers follow (#106).
+
 Run it against a real install with the opt-in `live_matching` test (see [Testing](testing.md)).
 
 ## Source keys

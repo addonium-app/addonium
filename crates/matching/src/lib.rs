@@ -3,6 +3,7 @@
 //! Part of [Addonium](https://github.com/addonium-app/addonium).
 
 mod fingerprint;
+pub mod import;
 mod pipeline;
 
 pub use fingerprint::{combine, file_hash, fingerprint_files, folder_fingerprint, murmur2};
@@ -132,7 +133,17 @@ mod live_pipeline {
                 .iter()
                 .map(|a| AddonInput::from_installed(&dir, a))
                 .collect();
-            let report = match_addons(&clients, family, &inputs, &DEFAULT_SOURCE_ORDER).await;
+            let home = std::env::var("HOME")
+                .map(std::path::PathBuf::from)
+                .unwrap_or_default();
+            let (imported, import_failures) =
+                crate::import::records_for(&home, &Path::new(&root).join(folder));
+            println!(
+                "   imported records: {} (failures {import_failures:?})",
+                imported.len()
+            );
+            let report =
+                match_addons(&clients, family, &inputs, &imported, &DEFAULT_SOURCE_ORDER).await;
             println!(
                 "== {folder}: {} addons, failures {:?}",
                 inputs.len(),

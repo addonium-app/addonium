@@ -18,9 +18,11 @@ Each candidate project gets a confidence:
 | CurseForge fingerprints: the main folder is exactly in a release | High |
 | A project ID in your TOC (`X-Curse-Project-ID`, `X-WoWI-ID`) | High |
 | WoWInterface lists a file with exactly your folders, and only one project does | High |
+| Another addon manager (WowUp) recorded this project for the addon | High |
 | Several projects contain your main folder | Medium |
 | A name search finds a project with exactly your addon's title | Medium |
 | Other name search results | Low |
+| Another manager's record lists your folder inside a differently named addon | Low |
 
 The search uses your addon's title without version numbers (`QuestieDB v1.1.10` searches for
 `QuestieDB`). A result counts as an exact name when it equals that title or the folder name.

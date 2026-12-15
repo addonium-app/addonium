@@ -1,0 +1,139 @@
+{
+  "a-1": {
+    "id": "x",
+    "name": "Example Cooldowns",
+    "author": "ExampleAuthor",
+    "providerName": "Wago",
+    "externalId": "exAmPl3a",
+    "externalIds": [
+      {
+        "id": "exAmPl3a",
+        "providerName": "Wago"
+      }
+    ],
+    "externalUrl": "https://addons.wago.io/addons/example-cooldowns",
+    "externalChannel": "Beta",
+    "channelType": 0,
+    "clientType": 0,
+    "installedVersion": "11.2.8",
+    "latestVersion": "11.2.8",
+    "installedFolders": "ExampleCooldowns,ExampleCooldowns_Config",
+    "installedFolderList": [
+      "ExampleCooldowns",
+      "ExampleCooldowns_Config"
+    ],
+    "installationId": "inst-retail",
+    "isIgnored": false,
+    "autoUpdateEnabled": false,
+    "gameVersion": [
+      "12.1.5"
+    ],
+    "summary": "Synthetic.",
+    "thumbnailUrl": null,
+    "downloadUrl": null,
+    "fundingLinks": [],
+    "dependencies": []
+  },
+  "b-2": {
+    "id": "x",
+    "name": "Example Quest Helper",
+    "author": "ExampleAuthor",
+    "providerName": "WowUpHub",
+    "externalId": "47000",
+    "externalIds": [
+      {
+        "id": "exAmPl3b",
+        "providerName": "Wago"
+      },
+      {
+        "id": "47000",
+        "providerName": "WowUpHub"
+      }
+    ],
+    "externalUrl": "https://wowup.io/addons/47000",
+    "externalChannel": "Stable",
+    "channelType": 0,
+    "clientType": 0,
+    "installedVersion": "1.0",
+    "latestVersion": "1.0",
+    "installedFolders": "ExampleQuestHelper",
+    "installedFolderList": [
+      "ExampleQuestHelper"
+    ],
+    "installationId": "inst-forever",
+    "isIgnored": false,
+    "autoUpdateEnabled": false,
+    "gameVersion": [
+      "12.1.5"
+    ],
+    "summary": "Synthetic.",
+    "thumbnailUrl": null,
+    "downloadUrl": null,
+    "fundingLinks": [],
+    "dependencies": []
+  },
+  "c-3": {
+    "id": "x",
+    "name": "Local Thing",
+    "author": "ExampleAuthor",
+    "providerName": "Unknown",
+    "externalId": "",
+    "externalIds": [],
+    "externalUrl": null,
+    "externalChannel": "Stable",
+    "channelType": 0,
+    "clientType": 0,
+    "installedVersion": "1.0",
+    "latestVersion": "1.0",
+    "installedFolders": "LocalThing",
+    "installedFolderList": [
+      "LocalThing"
+    ],
+    "installationId": "inst-retail",
+    "isIgnored": true,
+    "autoUpdateEnabled": false,
+    "gameVersion": [
+      "12.1.5"
+    ],
+    "summary": "Synthetic.",
+    "thumbnailUrl": null,
+    "downloadUrl": null,
+    "fundingLinks": [],
+    "dependencies": []
+  },
+  "d-4": {
+    "id": "x",
+    "name": "Example UI",
+    "author": "ExampleAuthor",
+    "providerName": "TukUI",
+    "externalId": "-2",
+    "externalIds": [
+      {
+        "id": "-2",
+        "providerName": "TukUI"
+      }
+    ],
+    "externalUrl": null,
+    "externalChannel": "Stable",
+    "channelType": 0,
+    "clientType": 0,
+    "installedVersion": "1.0",
+    "latestVersion": "1.0",
+    "installedFolders": "ExampleUI,ExampleUI_Options",
+    "installedFolderList": [
+      "ExampleUI",
+      "ExampleUI_Options"
+    ],
+    "installationId": "inst-retail",
+    "isIgnored": false,
+    "autoUpdateEnabled": false,
+    "gameVersion": [
+      "12.1.5"
+    ],
+    "summary": "Synthetic.",
+    "thumbnailUrl": null,
+    "downloadUrl": null,
+    "fundingLinks": [],
+    "dependencies": []
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "current_theme": "default-theme",
+  "addon_providers": [
+    {
+      "name": "Wago",
+      "enabled": true,
+      "apiKey": "DECOY-MUST-NEVER-BE-READ"
+    }
+  ],
+  "wow_installations": [
+    {
+      "id": "inst-retail",
+      "clientType": 0,
+      "displayName": "World of Warcraft",
+      "label": "{defaultName}",
+      "location": "{WOW}/_retail_/World of Warcraft.app",
+      "selected": false,
+      "defaultAddonChannelType": 0,
+      "defaultAutoUpdate": false
+    },
+    {
+      "id": "inst-forever",
+      "clientType": 10,
+      "displayName": "World of Warcraft: Forever",
+      "gameVersion": "1.60.1",
+      "label": "{defaultName}",
+      "location": "{WOW}/_forever_/World of Warcraft.app",
+      "selected": true,
+      "defaultAddonChannelType": 0,
+      "defaultAutoUpdate": false
+    }
+  ],
+  "telemetry_enabled": false
+}
