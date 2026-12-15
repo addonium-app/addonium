@@ -68,6 +68,17 @@ The site you're reading is built with MkDocs (Material theme) from `/docs` and p
 
 Preview locally with `pip install -r docs/requirements.txt && mkdocs serve`.
 
+## Secret scanning
+
+Secrets are caught in two places:
+
+- **Locally, before commit:** a [gitleaks](https://github.com/gitleaks/gitleaks) pre-commit hook
+  (`.pre-commit-config.yaml`, pinned release) scans staged changes. Enable it once per clone with
+  `pre-commit install`. If it flags something that really isn't a secret, prefer rewording the test
+  data; a `.gitleaks.toml` allowlist entry needs a comment explaining why.
+- **On GitHub, at push:** secret scanning with push protection is enabled for the repository and
+  rejects pushes containing known token formats.
+
 ## Pinned actions
 
 Third-party actions are pinned to full commit SHAs with the release tag in a comment, for example
