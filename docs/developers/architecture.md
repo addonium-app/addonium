@@ -128,6 +128,29 @@ lives in memory only; it's never stored.
   IDs.
 - The file list sends `null` for some lists and strings; those are read as empty.
 
+## Matching
+
+`addonium-matching` matches each installed addon (a folder group) to source projects, per game
+version, in two phases:
+
+1. **`gather`** asks the enabled sources for evidence:
+    - CurseForge: fingerprint hits, the projects behind TOC IDs and hits, and the recent releases of
+      TOC-named projects whose main folder had no hit (the collision fallback, #89).
+    - WoWInterface: projects by TOC ID, and projects containing an installed main folder, both from
+      one in-memory file list.
+2. **`decide`** is a pure function that turns evidence into ranked candidates per addon. Each
+   candidate has a `Confidence` (Low, Medium, High, Certain). Each addon also gets a `LocalState`:
+   it matches a release, it's *modified locally*, or it's unknown. The rules are on the
+   [integrator page](../integrators/index.md#how-your-addon-gets-matched).
+
+`match_addons` runs both. It then searches by title for addons that need it (nothing confident, or
+only withheld projects), and decides again. A source that fails is reported in
+`MatchReport::failures`, and the other sources still count. `AddonMatch::proposals` gives the best
+candidate per source at Medium or above: what the UI offers for confirmation. Only confirmed
+mappings are stored.
+
+Run it against a real install with the opt-in `live_matching` test (see [Testing](testing.md)).
+
 ## Source keys
 
 API keys for sources (CurseForge, Wago, GitHub) live **only in the operating system's credential

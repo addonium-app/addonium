@@ -27,6 +27,13 @@ const SEARCH_LIMIT: usize = 20;
 /// Longest summary taken from a project description.
 const SUMMARY_CHARS: usize = 200;
 
+/// A WoWInterface project and the folders its current file contains.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProjectFolders {
+    pub project: Project,
+    pub folders: Vec<String>,
+}
+
 /// The WoWInterface client.
 #[derive(Debug, Clone)]
 pub struct Wowinterface {
@@ -66,6 +73,49 @@ impl Wowinterface {
             })
             .await
             .cloned()
+    }
+
+    /// Projects by ID, from the file list (no per-project requests). Unknown IDs are left out.
+    ///
+    /// # Errors
+    ///
+    /// When the file list can't be fetched.
+    pub async fn projects_by_id(&self, ids: &[u64]) -> Result<Vec<Project>, SourceError> {
+        let list = self.list().await?;
+        Ok(list
+            .iter()
+            .filter(|e| ids.contains(&e.id))
+            .map(WireListEntry::to_project)
+            .collect())
+    }
+
+    /// Projects whose current file contains a folder named like one of `names` (ignoring case)
+    /// and that may support the family, with all of their folders.
+    ///
+    /// # Errors
+    ///
+    /// When the file list can't be fetched.
+    pub async fn projects_with_folders(
+        &self,
+        names: &[String],
+        family: ClientFamily,
+    ) -> Result<Vec<ProjectFolders>, SourceError> {
+        let wanted: std::collections::HashSet<String> =
+            names.iter().map(|n| n.to_lowercase()).collect();
+        let list = self.list().await?;
+        Ok(list
+            .iter()
+            .filter(|e| e.supports(family) != Some(false))
+            .filter(|e| {
+                e.addons
+                    .iter()
+                    .any(|a| wanted.contains(&a.path.to_lowercase()))
+            })
+            .map(|e| ProjectFolders {
+                project: e.to_project(),
+                folders: e.addons.iter().map(|a| a.path.clone()).collect(),
+            })
+            .collect())
     }
 
     async fn details(&self, id: u64) -> Result<WireDetails, SourceError> {
@@ -442,6 +492,44 @@ mod tests {
             wowi.releases("12345678", ClientFamily::Retail).await,
             Err(SourceError::NotFound)
         );
+    }
+
+    #[tokio::test]
+    async fn finds_projects_by_id_and_by_folder_from_one_list() {
+        let (server, wowi) = mock().await;
+        let by_id = wowi
+            .projects_by_id(&[90_002, 90_001, 12_345])
+            .await
+            .expect("ids");
+        assert_eq!(
+            by_id.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(),
+            vec!["90001", "90002"]
+        );
+        let found = wowi
+            .projects_with_folders(&["examplemappins_data".to_owned()], ClientFamily::Forever)
+            .await
+            .expect("folders");
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].project.id, "90001");
+        assert_eq!(
+            found[0].folders,
+            vec!["ExampleMapPins", "ExampleMapPins_Data"]
+        );
+        assert!(
+            wowi.projects_with_folders(&["ExampleClassicOnly".to_owned()], ClientFamily::Retail)
+                .await
+                .expect("folders")
+                .is_empty(),
+            "a Vanilla-only project isn't offered for Retail"
+        );
+        let lists = server
+            .received_requests()
+            .await
+            .expect("recorded")
+            .iter()
+            .filter(|r| r.url.path().ends_with("filelist.json"))
+            .count();
+        assert_eq!(lists, 1);
     }
 
     #[tokio::test]

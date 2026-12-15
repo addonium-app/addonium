@@ -48,10 +48,13 @@ dependencies = [
 name = "addonium-matching"
 version = "0.1.0"
 dependencies = [
+ "addonium-core",
  "addonium-sources",
  "addonium-toc",
+ "serde_json",
  "tempfile",
  "tokio",
+ "wiremock",
 ]
 
 [[package]]

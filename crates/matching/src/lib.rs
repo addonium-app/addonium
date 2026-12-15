@@ -3,8 +3,13 @@
 //! Part of [Addonium](https://github.com/addonium-app/addonium).
 
 mod fingerprint;
+mod pipeline;
 
 pub use fingerprint::{combine, file_hash, fingerprint_files, folder_fingerprint, murmur2};
+pub use pipeline::{
+    AddonInput, AddonMatch, Candidate, Clients, Evidence, FolderInput, LocalState, MatchReport,
+    decide, gather, match_addons,
+};
 
 #[cfg(test)]
 mod live {
@@ -79,6 +84,100 @@ mod live {
         }
         let total: usize = by_fp.values().map(Vec::len).sum();
         println!("{matched}/{total} folders recognised by CurseForge");
+    }
+}
+
+#[cfg(test)]
+mod live_pipeline {
+    use std::path::Path;
+
+    use addonium_core::{Confidence, DEFAULT_SOURCE_ORDER};
+    use addonium_sources::Secret;
+    use addonium_sources::curseforge::Curseforge;
+    use addonium_sources::wowinterface::Wowinterface;
+    use addonium_toc::{ClientFamily, scan_addons};
+
+    use crate::{AddonInput, Clients, LocalState, match_addons};
+
+    /// The whole pipeline against a real install, CurseForge and WoWInterface. Opt-in:
+    /// `ADDONIUM_WOW_ROOT="/Applications/World of Warcraft" \
+    ///  ADDONIUM_CF_KEY="$(op read 'op://Addonium/Addonium CF API key/password')" \
+    ///  cargo test -p addonium-matching live_matching -- --ignored --nocapture`
+    #[tokio::test]
+    #[ignore = "needs a real install and a CurseForge key"]
+    async fn live_matching() {
+        let (Ok(root), Ok(key)) = (
+            std::env::var("ADDONIUM_WOW_ROOT"),
+            std::env::var("ADDONIUM_CF_KEY"),
+        ) else {
+            return;
+        };
+        let clients = Clients {
+            curseforge: Some(Curseforge::new(Secret::new(key)).expect("cf")),
+            wowinterface: Some(Wowinterface::new().expect("wowi")),
+        };
+        for (folder, family) in [
+            ("_classic_era_", ClientFamily::Vanilla),
+            ("_forever_", ClientFamily::Forever),
+            ("_retail_", ClientFamily::Retail),
+        ] {
+            let dir = Path::new(&root).join(folder).join("Interface/AddOns");
+            let Ok(scan) = scan_addons(&dir, None) else {
+                continue;
+            };
+            let inputs: Vec<AddonInput> = scan
+                .addons
+                .iter()
+                .map(|a| AddonInput::from_installed(&dir, a))
+                .collect();
+            let report = match_addons(&clients, family, &inputs, &DEFAULT_SOURCE_ORDER).await;
+            println!(
+                "== {folder}: {} addons, failures {:?}",
+                inputs.len(),
+                report.failures
+            );
+            let mut confident = 0;
+            for m in &report.matches {
+                confident += usize::from(m.confident().is_some());
+                let best = m.candidates.first().map_or("-".to_owned(), |c| {
+                    format!(
+                        "{:?} {} \"{}\" {:?}/{:?}{}",
+                        c.source,
+                        c.project.id,
+                        c.project.name,
+                        c.matched_by,
+                        c.confidence,
+                        if c.withheld() { " withheld" } else { "" }
+                    )
+                });
+                let local = match &m.local {
+                    LocalState::Unknown => String::new(),
+                    LocalState::Release { version, .. } => format!(" = release {version}"),
+                    LocalState::ModifiedLocally { .. } => " MODIFIED LOCALLY".to_owned(),
+                };
+                let others = m.proposals().len().saturating_sub(1);
+                println!(
+                    "  {:<28} {best}{local}{}",
+                    m.addon,
+                    if others > 0 {
+                        format!(" (+{others} other source)")
+                    } else {
+                        String::new()
+                    }
+                );
+            }
+            println!(
+                "  {confident}/{} confident ({} at Certain)",
+                report.matches.len(),
+                report
+                    .matches
+                    .iter()
+                    .filter(|m| m
+                        .confident()
+                        .is_some_and(|c| c.confidence == Confidence::Certain))
+                    .count()
+            );
+        }
     }
 }
 
