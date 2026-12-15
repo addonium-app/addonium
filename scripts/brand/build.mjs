@@ -60,6 +60,13 @@ const capHeight = (font) => font.tables.os2.sCapHeight / font.unitsPerEm
 function tileContent(variant) {
   const c = BRAND.colors
   const parts = []
+  if (variant === 'icon') {
+    // App icon: symbol only, larger and optically centred. The number and name are
+    // illegible at Dock sizes (maintainer feedback), so they're left out.
+    const size = 44
+    const s = outline(bold, BRAND.symbol, { size, x: 50, y: 50 + (capHeight(bold) * size) / 2, anchor: 'middle' })
+    return `<path fill="${c.white}" d="${s.d}"/>`
+  }
   if (variant !== 'symbol') {
     const n = outline(medium, BRAND.number, { size: 11, x: 17, y: 25 })
     parts.push(`<path fill="${c.number}" d="${n.d}"/>`)
@@ -116,7 +123,7 @@ function appIconSvg() {
     `<feDropShadow dx="0" dy="12" stdDeviation="14" flood-color="${BRAND.colors.ink}" flood-opacity="0.3"/>` +
     `</filter></defs>` +
     `<rect x="${inset}" y="${inset}" width="${body}" height="${body}" rx="185" fill="${BRAND.colors.tile}" filter="url(#shadow)"/>` +
-    `<g transform="translate(${t.toFixed(3)} ${t.toFixed(3)}) scale(${s.toFixed(5)})">${tileContent('full')}</g>` +
+    `<g transform="translate(${t.toFixed(3)} ${t.toFixed(3)}) scale(${s.toFixed(5)})">${tileContent('icon')}</g>` +
     `</svg>\n`
   )
 }

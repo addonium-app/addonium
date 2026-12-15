@@ -23,7 +23,7 @@ to outlines, so no fonts need to be installed to render the files.
 | `mark-compact.svg` | Number and symbol, no name. Medium sizes (~48–96 px) |
 | `mark-symbol.svg` | Symbol only. Small sizes (≤ 32 px): favicons, sidebar, toolbar |
 | `lockup-light.svg` / `lockup-dark.svg` | Mark + "Addonium" wordmark for light / dark backgrounds (transparent) |
-| `app-icon.svg` / `app-icon-1024.png` | macOS app icon on Apple's 1024 grid (824 px body), source for `tauri icon` |
+| `app-icon.svg` / `app-icon-1024.png` | macOS app icon on Apple's 1024 grid (824 px body), source for `tauri icon`. Symbol only: the number and name are unreadable at Dock sizes |
 | `fonts/` | Space Grotesk Bold and Medium (SIL Open Font License 1.1, `fonts/OFL.txt`) |
 
 ## Colours
