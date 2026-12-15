@@ -39,13 +39,14 @@ incremental.
 | Rust tests | `cargo test --workspace` |
 | Rust lints (as CI runs them) | `cargo clippy --workspace --all-targets -- -D warnings` |
 | Rust formatting | `cargo fmt --all` (check: `cargo fmt --all --check`) |
+| Dependency audit (advisories, licences, bans) | `cargo deny check` (install: `brew install cargo-deny`) |
 | UI type and template checks | `npm run check` |
 | UI lint and formatting check | `npm run lint` (fix formatting: `npm run format`) |
 | Unsigned local app bundle | `npx tauri build --debug --bundles app` |
 | Docs preview | `pip install -r docs/requirements.txt && mkdocs serve` |
 | Docs build (as CI runs it) | `mkdocs build --strict` |
 
-All of these must pass before a PR is ready. CI runs them on every PR once #3 lands.
+All of these must pass before a PR is ready; CI runs the same commands on every PR (see [CI and publishing](ci.md)).
 
 ## Where things go
 
