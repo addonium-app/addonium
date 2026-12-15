@@ -8,6 +8,7 @@ use addonium_core::{GameVersion, InstallState, WowInstall};
 use thiserror::Error;
 
 use crate::build_info::{BuildInfoError, BuildInfoRow, parse_build_info};
+use crate::bundle::app_short_version;
 use crate::flavor_info::parse_flavor_info;
 use crate::products::{label_from_folder, product_for_folder, product_label, product_rank};
 
@@ -157,7 +158,14 @@ fn game_version(
         product,
         product_inferred,
         label,
-        version: row.map(|r| r.version.clone()).filter(|v| !v.is_empty()),
+        version: row
+            .map(|r| r.version.clone())
+            .filter(|v| !v.is_empty())
+            .or_else(|| {
+                app_bundle
+                    .as_deref()
+                    .and_then(|a| app_short_version(Path::new(a)))
+            }),
         state,
         addons_dir,
         addon_folders,

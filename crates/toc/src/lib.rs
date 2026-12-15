@@ -9,10 +9,15 @@
 
 mod decode;
 mod escapes;
+mod select;
 mod toc;
 
 pub use decode::{TextEncoding, decode};
 pub use escapes::strip_escapes;
+pub use select::{
+    ClientFamily, Compatibility, TocChoice, choose_toc, compatibility, interface_from_version,
+    load_allowed,
+};
 pub use toc::{MAX_TOC_BYTES, SourceIds, Toc, TocError, parse_toc};
 
 #[cfg(test)]
@@ -88,5 +93,91 @@ mod real_install {
              with invalid interface entries: {bad_interface}, not UTF-8: {non_utf8}, with a source ID: {with_ids}"
         );
         assert!(total > 0);
+    }
+
+    /// The app bundle's `CFBundleShortVersionString`, read from the XML `Info.plist` (test-only;
+    /// the app itself uses the launcher crate).
+    fn app_version(game_dir: &Path) -> Option<String> {
+        let app = std::fs::read_dir(game_dir)
+            .ok()?
+            .filter_map(Result::ok)
+            .find(|e| e.file_name().to_string_lossy().ends_with(".app"))?
+            .path();
+        let plist = std::fs::read_to_string(app.join("Contents/Info.plist")).ok()?;
+        let after = plist
+            .split("<key>CFBundleShortVersionString</key>")
+            .nth(1)?;
+        let value = after.split("<string>").nth(1)?.split("</string>").next()?;
+        Some(value.trim().to_owned())
+    }
+
+    /// Chooses the TOC per folder for each installed game version on a real install.
+    #[test]
+    #[ignore = "needs a real WoW install (set ADDONIUM_WOW_ROOT)"]
+    fn chooses_tocs_on_a_real_install() {
+        let Some(root) = std::env::var_os("ADDONIUM_WOW_ROOT") else {
+            return;
+        };
+        for version_dir in std::fs::read_dir(Path::new(&root)).expect("root") {
+            let dir = version_dir.expect("entry").path();
+            let Some(game_version) = app_version(&dir) else {
+                continue;
+            };
+            let interface = interface_from_version(&game_version);
+            let family = interface.and_then(ClientFamily::for_interface);
+            let Ok(folders) = std::fs::read_dir(dir.join("Interface/AddOns")) else {
+                continue;
+            };
+            let mut suffixes = std::collections::BTreeMap::<String, usize>::new();
+            let (mut current, mut out_of_date, mut unknown, mut blocked, mut none) =
+                (0, 0, 0, 0, 0);
+            for folder in folders {
+                let folder = folder.expect("entry").path();
+                if !folder.is_dir() {
+                    continue;
+                }
+                let name = folder
+                    .file_name()
+                    .expect("name")
+                    .to_string_lossy()
+                    .into_owned();
+                let files: Vec<String> = std::fs::read_dir(&folder)
+                    .expect("folder")
+                    .filter_map(Result::ok)
+                    .map(|e| e.file_name().to_string_lossy().into_owned())
+                    .collect();
+                let Some(choice) = choose_toc(&name, &files, family) else {
+                    none += 1;
+                    println!("  no loadable TOC: {name}");
+                    continue;
+                };
+                *suffixes
+                    .entry(
+                        choice
+                            .suffix
+                            .clone()
+                            .unwrap_or_else(|| "(plain)".to_owned()),
+                    )
+                    .or_default() += 1;
+                let toc = parse_toc(&std::fs::read(folder.join(&choice.file)).expect("read"))
+                    .expect("parses");
+                match compatibility(&toc, interface) {
+                    Compatibility::Current => current += 1,
+                    Compatibility::OutOfDate => out_of_date += 1,
+                    Compatibility::Unknown => unknown += 1,
+                }
+                if load_allowed(&toc, family) == Some(false) {
+                    blocked += 1;
+                    println!(
+                        "  AllowLoadGameType excludes this game: {name} ({:?})",
+                        toc.allow_load_game_types()
+                    );
+                }
+            }
+            println!(
+                "{}: version {game_version}, interface {interface:?}, family {family:?}\n  chosen: {suffixes:?}\n  current {current}, out of date {out_of_date}, unknown {unknown}, blocked {blocked}, no TOC {none}",
+                dir.file_name().expect("name").to_string_lossy()
+            );
+        }
     }
 }
