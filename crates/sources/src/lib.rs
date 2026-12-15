@@ -18,7 +18,7 @@ mod secret;
 mod time;
 pub mod wowinterface;
 
-pub use addonium_core::Source;
+pub use addonium_core::{Channel, Source};
 pub use error::SourceError;
 pub use http::{Http, Policy};
 #[cfg(target_os = "macos")]
@@ -26,7 +26,7 @@ pub use keychain::KeychainStore;
 pub use keychain::{
     KEYCHAIN_SERVICE, MemoryStore, SecretStore, SecretStoreError, account, validate_key,
 };
-pub use model::{Channel, Distribution, Module, Project, Release};
+pub use model::{Distribution, Module, Project, Release};
 pub use secret::{Secret, redact};
 pub use time::rfc3339_ms;
 

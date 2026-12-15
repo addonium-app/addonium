@@ -3,7 +3,7 @@
 
 use serde::Serialize;
 
-use crate::Source;
+use crate::{Channel, Source};
 
 /// Whether the author lets third-party clients download the addon from this source.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -13,15 +13,6 @@ pub enum Distribution {
     /// The author withholds downloads from third-party clients on this source (for CurseForge:
     /// `allowModDistribution: false`). Never worked around on this source (hard rule 6).
     Withheld,
-}
-
-/// A release channel, from most to least stable.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Channel {
-    Stable,
-    Beta,
-    Alpha,
 }
 
 /// An addon project on a source.

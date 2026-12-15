@@ -15,8 +15,8 @@ use addonium_toc::ClientFamily;
 use serde::Deserialize;
 use tokio::sync::OnceCell;
 
-use crate::model::{Channel, Distribution, Module, Project, Release};
-use crate::{Http, Policy, Source, SourceClient, SourceError};
+use crate::model::{Distribution, Module, Project, Release};
+use crate::{Channel, Http, Policy, Source, SourceClient, SourceError};
 
 /// The public API.
 pub const BASE_URL: &str = "https://api.mmoui.com";
