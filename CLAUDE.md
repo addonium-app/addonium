@@ -98,7 +98,7 @@ The repository is `addonium-app/addonium` on GitHub; `gh` is already authenticat
 - Network clients are tested against **synthetic** fixtures shaped like real responses; no live API calls in CI.
 - During early prototyping, real API responses may be recorded under `local/` (ignored by git) to save bandwidth. They must be **deleted before the work is committed** and never enter the repository. CurseForge's terms prohibit caching its API data.
 - Filesystem operations are tested in temp dirs, including interrupted-write scenarios.
-- `cargo clippy -- -D warnings`, `cargo fmt --check`, `svelte-check`, `eslint`, and `mkdocs build --strict` must pass before a PR is ready.
+- `cargo clippy -- -D warnings`, `cargo fmt --check`, `cargo deny check`, `svelte-check`, `eslint`, and `mkdocs build --strict` must pass before a PR is ready (CI: `.github/workflows/ci.yml`).
 
 ## Working style
 

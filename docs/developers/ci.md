@@ -1,7 +1,34 @@
 # CI and publishing
 
-This page grows with M0. Lint/test CI (#3), the `main` ruleset's required checks (#4), and the
-Codemagic macOS builds (#7) are added here as they land.
+This page grows with M0. The `main` ruleset's required checks (#4) and the Codemagic macOS builds
+(#7) are added here as they land.
+
+## Pull request checks (GitHub Actions)
+
+`.github/workflows/ci.yml` runs on every pull request and on pushes to `main`, on Linux runners.
+Every job must pass before a PR is ready, and the same commands work locally:
+
+| Job | What it runs | Locally |
+|---|---|---|
+| `rust: fmt` | `cargo fmt --all --check` | same |
+| `rust: clippy + test` | `cargo clippy --workspace --all-targets --locked -- -D warnings`, then `cargo test --workspace --locked` | same |
+| `rust: deny` | `cargo deny --locked check`: security advisories, licences (permissive, Apache-2.0-compatible allow-list), bans, sources | `brew install cargo-deny`, then same |
+| `ui: lint + check + build` | `npm run lint` (ESLint + Prettier), `npm run check` (svelte-check, zero warnings), `vite build` | same |
+| `docs: mkdocs strict` | `mkdocs build --strict` with `docs/requirements.txt` | same |
+
+Notes:
+
+- **Bans enforce hard rule 1.** `deny.toml` bans Lua interpreter crates (`mlua`, `rlua`, `lua-src`,
+  `luajit-src`, …), so a dependency that would embed Lua fails CI, even transitively.
+- **Licences:** the allow-list in `deny.toml` contains only licences actually in the tree. Adding
+  a dependency with a new licence fails `rust: deny` until the licence is reviewed and added.
+- **Linux, not macOS:** CI checks the code on Ubuntu, which also keeps the code portable
+  (ADR-0006). The Rust job installs Tauri's GTK/WebKitGTK build dependencies. Because
+  `tauri::generate_context!` embeds the frontend at compile time, it compiles against a one-line stub
+  `ui/dist/index.html` instead of a real UI build.
+- **Toolchain:** `rust-toolchain.toml` pins the exact Rust version; `rustup` installs it in CI and
+  locally on first use. Node comes from `.nvmrc`, docs tooling from `docs/requirements.txt`.
+- Superseded runs on the same branch are cancelled; workflows get read-only repository access.
 
 ## Documentation site
 

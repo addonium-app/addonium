@@ -28,8 +28,8 @@ page under `docs/` **in the same PR**. There is no "docs later". The site has th
 
 ## Before marking a PR ready
 
-`cargo fmt --check`, `cargo clippy -- -D warnings`, the tests, `svelte-check`, `eslint` and
-`mkdocs build --strict` must all pass.
+`cargo fmt --check`, `cargo clippy -- -D warnings`, the tests, `cargo deny check`, `svelte-check`,
+`eslint` and `mkdocs build --strict` must all pass. CI runs the same checks on every pull request.
 
 ## Ground rules
 
