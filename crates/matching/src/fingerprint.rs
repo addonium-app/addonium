@@ -277,6 +277,42 @@ pub fn folder_fingerprint(folder: &Path) -> io::Result<Option<u32>> {
     Ok(Some(combine(hashes)))
 }
 
+/// The Wago Addons hash of an addon folder (lower-case hex), or `None` if nothing in it counts.
+///
+/// Verified against Wago's match endpoint (#91): the **same files** as [`folder_fingerprint`],
+/// each hashed with MD5 over its raw bytes (no whitespace removed), the hex digests sorted and
+/// joined, then MD5 of that text.
+///
+/// # Errors
+///
+/// When the folder or one of its counted files can't be read.
+pub fn wago_hash(folder: &Path) -> io::Result<Option<String>> {
+    use md5::{Digest, Md5};
+    let files = fingerprint_files(folder)?;
+    if files.is_empty() {
+        return Ok(None);
+    }
+    let mut digests = Vec::with_capacity(files.len());
+    for (_, path) in files {
+        if fs::metadata(&path)?.len() > MAX_FILE_BYTES {
+            continue;
+        }
+        digests.push(hex(&Md5::digest(fs::read(&path)?)));
+    }
+    digests.sort_unstable();
+    Ok(Some(hex(&Md5::digest(digests.concat().as_bytes()))))
+}
+
+fn hex(bytes: &[u8]) -> String {
+    use std::fmt::Write;
+    bytes
+        .iter()
+        .fold(String::with_capacity(bytes.len() * 2), |mut out, b| {
+            let _ = write!(out, "{b:02x}");
+            out
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -431,6 +467,33 @@ mod tests {
             folder_fingerprint(&addon).expect("fp"),
             Some(before),
             "referenced code counts"
+        );
+    }
+
+    #[test]
+    fn wago_hash_is_md5_of_sorted_file_md5s() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let addon = dir.path().join("Hashed");
+        write(&addon, "Hashed.toc", "## Interface: 11507\nCore.lua\n");
+        write(&addon, "Core.lua", "print(1)");
+        write(&addon, "README.md", "not counted");
+        // Checks the combination rule; the MD5 primitive itself is checked against RFC 1321's
+        // empty-string vector at the end.
+        use md5::{Digest, Md5};
+        let toc = hex(&Md5::digest(b"## Interface: 11507\nCore.lua\n"));
+        let core = hex(&Md5::digest(b"print(1)"));
+        let mut parts = [toc, core];
+        parts.sort();
+        let expected = hex(&Md5::digest(parts.concat().as_bytes()));
+        assert_eq!(wago_hash(&addon).expect("hash"), Some(expected.clone()));
+        assert_eq!(expected.len(), 32);
+        // Unlike CurseForge's fingerprint, whitespace counts.
+        write(&addon, "Core.lua", "print( 1 )");
+        assert_ne!(wago_hash(&addon).expect("hash"), Some(expected));
+        assert_eq!(
+            hex(&Md5::digest(b"")),
+            "d41d8cd98f00b204e9800998ecf8427e",
+            "RFC 1321"
         );
     }
 

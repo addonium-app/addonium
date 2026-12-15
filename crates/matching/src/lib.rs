@@ -6,7 +6,9 @@ mod fingerprint;
 pub mod import;
 mod pipeline;
 
-pub use fingerprint::{combine, file_hash, fingerprint_files, folder_fingerprint, murmur2};
+pub use fingerprint::{
+    combine, file_hash, fingerprint_files, folder_fingerprint, murmur2, wago_hash,
+};
 pub use pipeline::{
     AddonInput, AddonMatch, Candidate, Clients, Evidence, FolderInput, LocalState, MatchReport,
     decide, gather, match_addons,
@@ -95,6 +97,7 @@ mod live_pipeline {
     use addonium_core::{Confidence, DEFAULT_SOURCE_ORDER};
     use addonium_sources::Secret;
     use addonium_sources::curseforge::Curseforge;
+    use addonium_sources::wago::Wago;
     use addonium_sources::wowinterface::Wowinterface;
     use addonium_toc::{ClientFamily, scan_addons};
 
@@ -116,6 +119,10 @@ mod live_pipeline {
         let clients = Clients {
             curseforge: Some(Curseforge::new(Secret::new(key)).expect("cf")),
             wowinterface: Some(Wowinterface::new().expect("wowi")),
+            // Optional: ADDONIUM_WAGO_KEY="$(op read 'op://Addonium/Addonium Wago API key/password')"
+            wago: std::env::var("ADDONIUM_WAGO_KEY")
+                .ok()
+                .map(|k| Wago::new(&Secret::new(k)).expect("wago")),
         };
         // Scan with each client's version, as the app does: it decides which flavour TOC
         // (`_Vanilla`, `-Vanilla`, …) the game loads.
@@ -165,7 +172,11 @@ mod live_pipeline {
                 });
                 let local = match &m.local {
                     LocalState::Unknown => String::new(),
-                    LocalState::Release { version, .. } => format!(" = release {version}"),
+                    LocalState::Release {
+                        source, version, ..
+                    } => {
+                        format!(" = {source:?} release {version}")
+                    }
                     LocalState::ModifiedLocally { .. } => " MODIFIED LOCALLY".to_owned(),
                 };
                 let others = m.proposals().len().saturating_sub(1);

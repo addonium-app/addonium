@@ -53,6 +53,10 @@ ADDONIUM_CF_KEY="$(op read 'op://Addonium/Addonium CF API key/password')" \
   cargo test -p addonium-sources -- --ignored --nocapture
 ```
 
+The Wago client test reads `ADDONIUM_WAGO_KEY` the same way
+(`op://Addonium/Addonium Wago API key/password`). `live_matching` uses Wago too when that variable
+is set.
+
 They never run in CI, and they never print keys. The WoWInterface test needs no key and runs with
 `--ignored` alone (`cargo test -p addonium-sources wowinterface_client -- --ignored --nocapture`).
 

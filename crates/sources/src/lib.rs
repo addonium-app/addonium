@@ -16,6 +16,7 @@ mod keychain;
 mod model;
 mod secret;
 mod time;
+pub mod wago;
 pub mod wowinterface;
 
 pub use addonium_core::{Channel, Source};
@@ -192,5 +193,42 @@ mod live {
         );
         assert!(found.iter().any(|p| p.id == "15716"));
         assert_eq!(wowi.project("999999999").await, Err(SourceError::NotFound));
+    }
+
+    /// The Wago client against the real API. Opt-in:
+    /// `ADDONIUM_WAGO_KEY="$(op read 'op://Addonium/Addonium Wago API key/password')" \
+    ///   cargo test -p addonium-sources wago_client -- --ignored --nocapture`
+    #[tokio::test]
+    #[ignore = "needs a Wago API key (set ADDONIUM_WAGO_KEY)"]
+    async fn wago_client() {
+        let Ok(key) = std::env::var("ADDONIUM_WAGO_KEY") else {
+            return;
+        };
+        let wago = super::wago::Wago::new(&Secret::new(key)).expect("client");
+        wago.verify().await.expect("key accepted");
+        let omnicc = wago.project("baNDDpNo").await.expect("OmniCC");
+        println!("{} by {:?} ({:?})", omnicc.name, omnicc.authors, omnicc.url);
+        assert_eq!(omnicc.name, "OmniCC");
+        let questie = wago
+            .releases("qv634BKb", ClientFamily::Forever)
+            .await
+            .expect("Questie");
+        for r in &questie {
+            println!(
+                "Questie for Forever: {:?} {} {:?}",
+                r.channel, r.version, r.game_versions
+            );
+        }
+        assert!(
+            questie
+                .iter()
+                .any(|r| r.channel == Channel::Stable && !r.withheld())
+        );
+        let found = wago
+            .search("OmniCC", ClientFamily::Retail)
+            .await
+            .expect("search");
+        assert!(found.iter().any(|p| p.id == "baNDDpNo"));
+        assert_eq!(wago.project("zzzzzzzz").await, Err(SourceError::NotFound));
     }
 }

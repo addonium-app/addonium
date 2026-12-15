@@ -14,8 +14,8 @@ Each candidate project gets a confidence:
 
 | Evidence | Confidence |
 |---|---|
-| CurseForge fingerprints: every installed folder is exactly in one release | **Certain** |
-| CurseForge fingerprints: the main folder is exactly in a release | High |
+| CurseForge fingerprints or Wago hashes: every installed folder is exactly in one release | **Certain** |
+| CurseForge fingerprints or Wago hashes: the main folder is exactly in a release | High |
 | A project ID in your TOC (`X-Curse-Project-ID`, `X-WoWI-ID`) | High |
 | WoWInterface lists a file with exactly your folders, and only one project does | High |
 | Another addon manager (WowUp) recorded this project for the addon | High |
@@ -57,6 +57,13 @@ don't need to change anything; it only explains why some loaded files don't coun
 
 - `file = "x.lua"` (spaces around `=`) isn't counted, only `file="x.lua"`;
 - references containing `..` (such as `file="..\Shared\x.xml"`) aren't counted.
+
+### Wago Addons hashes
+
+Wago identifies folders by a hash of the **same files**, computed differently: MD5 of each file's
+raw bytes (whitespace counts), the hex digests sorted and joined, then MD5 of that text. Wago and
+CurseForge build their release zips separately, so the same version can differ between them.
+Addonium checks each source with its own hash, so either source can recognise your files.
 
 ## Multi-folder addons
 
