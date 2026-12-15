@@ -56,4 +56,5 @@ nav:
           - "0006 macOS first, cross-platform stack": developers/adr/0006-macos-first.md
           - "0007 GitHub as primary forge": developers/adr/0007-github-primary-forge.md
           - "0008 Updater endpoint on our own domain": developers/adr/0008-updater-endpoint-own-domain.md
+          - "0009 SQLite through rusqlite": developers/adr/0009-sqlite-library.md
           - Template: developers/adr/template.md

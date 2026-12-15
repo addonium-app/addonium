@@ -120,7 +120,7 @@ non-functional" and has to be killed by hand.
 ## 12. Open questions
 
 - [x] App name: **Addonium**, bundle identifier `app.addonium.addonium`. Three components because Flathub (a likely Linux channel) requires at least three; macOS and Tauri would accept two.
-- [ ] sqlx vs rusqlite.
+- [x] sqlx vs rusqlite: rusqlite with bundled SQLite and our own migration runner ([ADR-0009](adr/0009-sqlite-library.md)).
 - [ ] Wago Addons fingerprint/match API capabilities. Verify what's available.
 - [ ] Exact Agent API surface on current macOS builds (capture before M4).
 - [ ] Battle.net `--exec` behaviour on macOS (open -a args vs binary path).

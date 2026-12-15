@@ -10,6 +10,7 @@
 | [0006](0006-macos-first.md) | macOS first, cross-platform stack | Accepted |
 | [0007](0007-github-primary-forge.md) | GitHub as primary forge | Accepted (manifest location superseded by 0008) |
 | [0008](0008-updater-endpoint-own-domain.md) | Updater endpoint on our own domain | Accepted |
+| [0009](0009-sqlite-library.md) | SQLite through rusqlite, with our own migration runner | Accepted |
 
 New ADRs use the [template](template.md) and are numbered sequentially. To change an accepted
 decision, write a new ADR that supersedes it; don't edit the old one.
