@@ -82,6 +82,22 @@ The local state lives in one SQLite file (ADR-0009):
   the Keychain.
 - Inspect a local database with `sqlite3 "$HOME/Library/Application Support/app.addonium.addonium/state.db"`.
 
+## Source keys
+
+API keys for sources (CurseForge, Wago, GitHub) live **only in the operating system's credential
+store** (hard rule 5). On macOS that's the login Keychain: service `app.addonium.addonium`, one
+entry per source (`curseforge`, `wago`, `github`).
+
+- `addonium-sources` has a `SecretStore` trait with a `KeychainStore` (macOS, via `keyring-core` and
+  `apple-native-keyring-store`) and a `MemoryStore` for tests. Windows and Linux add their own stores
+  later (ADR-0006).
+- Keys are `Secret`s (ADR-0010): never printed, logged, serialised or returned to the UI. The UI
+  can only ask whether a key is set.
+- Pasted keys are trimmed and validated (not empty, no inner whitespace or control characters,
+  bounded length) before they touch the Keychain.
+- Inspect or remove entries with Keychain Access, or with
+  `security find-generic-password -s app.addonium.addonium -a curseforge`.
+
 ## Security posture of the shell
 
 - **Capabilities:** the main window gets only what the UI needs

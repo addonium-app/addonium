@@ -55,6 +55,14 @@ ADDONIUM_CF_KEY="$(op read 'op://Addonium/Addonium CF API key/password')" \
 
 They never run in CI, and they never print keys.
 
+The Keychain store has an opt-in test that writes, reads, replaces and deletes a real login
+Keychain entry under a throwaway service name (`app.addonium.addonium.test-<pid>`), cleaning up
+after itself:
+
+```sh
+cargo test -p addonium-sources real_keychain -- --ignored
+```
+
 ## Generated TypeScript bindings
 
 `cargo test` regenerates `ui/src/lib/bindings/`. CI fails if the committed bindings differ, so
