@@ -10,7 +10,8 @@
     - [ ] Getting a CurseForge API key
     - [ ] Getting a Wago Addons API key
     - [ ] Optional: a GitHub token for higher rate limits
-- [ ] Finding your WoW installation and existing addons
+- [x] [Finding your WoW installation](finding-your-game.md)
+- [ ] Your existing addons
 - [ ] Adopting addons you already have
 - [ ] Updating, pinning, release channels and rollback
 - [ ] Launching the game

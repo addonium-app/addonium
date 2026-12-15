@@ -35,6 +35,7 @@ nav:
   - Home: index.md
   - Users:
       - users/index.md
+      - Finding your game: users/finding-your-game.md
   - Integrators:
       - integrators/index.md
       - TOC fields: integrators/toc-fields.md
@@ -43,6 +44,7 @@ nav:
       - Product spec: developers/spec.md
       - Architecture: developers/architecture.md
       - Local setup: developers/setup.md
+      - WoW install layout: developers/game-installs.md
       - CI and publishing: developers/ci.md
       - Signing and updates: developers/signing.md
       - Roadmap: developers/roadmap.md

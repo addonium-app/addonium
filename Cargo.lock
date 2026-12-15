@@ -7,6 +7,7 @@ name = "addonium"
 version = "0.1.0"
 dependencies = [
  "addonium-core",
+ "addonium-launcher",
  "serde_json",
  "tauri",
  "tauri-build",
@@ -28,6 +29,11 @@ version = "0.1.0"
 [[package]]
 name = "addonium-launcher"
 version = "0.1.0"
+dependencies = [
+ "addonium-core",
+ "tempfile",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "addonium-matching"

@@ -11,6 +11,10 @@
 
 use serde::Serialize;
 
+mod game;
+
+pub use game::{GameVersion, InstallState, WowInstall};
+
 /// Basic facts about the running application, shown in the UI.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]

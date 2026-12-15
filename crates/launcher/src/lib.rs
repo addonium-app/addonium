@@ -1,19 +1,22 @@
-//! Battle.net `--exec` launching, the Blizzard Agent client and its watchdog.
+//! Battle.net `--exec` launching, the Blizzard Agent client and its watchdog. Also owns
+//! knowledge of Blizzard's install layout: install discovery and product codes, which the
+//! launcher needs to start each game version.
 //!
-//! Part of [Addonium](https://github.com/addonium-app/addonium). Stub crate: logic lands with
-//! the milestone that owns it (see `docs/developers/roadmap.md`).
+//! Part of [Addonium](https://github.com/addonium-app/addonium).
 //!
 //! Rules that apply here:
 //! - Never handles Battle.net credentials (hard rule 3).
+//! - Never writes inside the game install (hard rule 2); discovery only reads.
 //! - Undocumented Blizzard behaviour is marked as such and isolated behind traits.
 
-/// Crate name, so the stub has something to test until real code lands.
-pub const CRATE: &str = env!("CARGO_PKG_NAME");
+mod build_info;
+mod discovery;
+mod flavor_info;
+mod locator;
+mod products;
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn crate_name_is_set() {
-        assert_eq!(super::CRATE, "addonium-launcher");
-    }
-}
+pub use build_info::{BuildInfoError, BuildInfoRow, parse_build_info};
+pub use discovery::{DiscoveryError, discover};
+pub use flavor_info::parse_flavor_info;
+pub use locator::{InstallLocator, MacOsLocator, NoDefaultLocator, default_locator};
+pub use products::{label_from_folder, product_for_folder, product_label};
