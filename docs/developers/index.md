@@ -9,8 +9,7 @@
 ## Planned pages
 
 - [ ] Testing strategy and fixtures
-- [ ] CI: GitHub Actions and Codemagic macOS builds
-- [ ] Docs publishing (GitHub Pages at docs.addonium.app)
+- [ ] CI: GitHub Actions jobs and Codemagic macOS builds (the [CI page](ci.md) covers docs publishing so far)
 - [ ] Signing, notarization and the updater key
 - [ ] Release process (GitHub Releases, website deploy for the updater manifest)
 - [ ] Source client notes (CurseForge, Wago, WoWInterface, GitHub)

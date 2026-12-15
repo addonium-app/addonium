@@ -1,5 +1,9 @@
 site_name: Addonium Documentation
 site_description: A macOS-first World of Warcraft addon manager and launcher
+site_url: https://docs.addonium.app/
+repo_url: https://github.com/addonium-app/addonium
+repo_name: addonium-app/addonium
+edit_uri: edit/main/docs/
 docs_dir: docs
 strict: true
 
@@ -37,6 +41,7 @@ nav:
       - Product spec: developers/spec.md
       - Architecture: developers/architecture.md
       - Local setup: developers/setup.md
+      - CI and publishing: developers/ci.md
       - Roadmap: developers/roadmap.md
       - Decisions (ADRs):
           - developers/adr/index.md
