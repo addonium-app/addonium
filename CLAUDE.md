@@ -52,7 +52,7 @@ Tauri commands must stay thin: validate input, call a crate, map errors. All log
 5. **Keys only in the keychain.** Never print, log, serialise, or export them. Redact in error messages.
 6. **Respect `allowModDistribution`.** If CurseForge withholds a download URL, show an explanatory state; never scrape or work around it.
 7. **Atomic writes everywhere:** write to temp, verify, rename. Applies to addon installs, DB snapshots and sync files.
-8. **No telemetry.** The app sends nothing anywhere except the calls the user's actions require.
+8. **No telemetry.** The app sends nothing anywhere except the calls the user's actions or explicitly chosen settings require. In v1 the only such setting is the automatic update check chosen during onboarding; installing an update always needs the user's confirmation.
 
 ## Git and commit rules
 

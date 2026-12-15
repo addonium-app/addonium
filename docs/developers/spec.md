@@ -51,7 +51,8 @@ non-functional" and has to be killed by hand.
 7. **Mapping confirmation:** if an addon is available on several sources, show a dropdown with the highest-ordered source preselected. Mappings are **per game version**.
 8. **Manual mapping:** unmatched addons get a search flow. The app downloads the chosen release and verifies the fingerprint against the installed files. If they differ, offer "replace with source version" or "keep local".
 9. **Locally modified:** if the fingerprint matches no release, mark the addon "modified locally" and never overwrite it without confirmation.
-10. Build the local state DB and enter the main UI.
+10. **Updates:** ask whether Addonium may check for app updates automatically (pre-selected on; changeable later in Settings, see §9). Installing an update always needs the user's confirmation.
+11. Build the local state DB and enter the main UI.
 
 ## 6. Main UI: three panes
 
@@ -92,6 +93,8 @@ non-functional" and has to be killed by hand.
 ## 9. Self-update
 
 - Tauri updater, with bundles signed by our own updater key (see ADR-0004 for distribution).
+- **Automatic checks are a user setting**, chosen in onboarding (§5, step 10; pre-selected on) and changeable in Settings. When on, the app checks at most once a day and fetches only `latest.json` from GitHub Releases; nothing else is sent. **Check for updates…** is always available manually.
+- **Installing is never automatic or in the background.** When an update is found, the user sees the new version and its release notes and chooses to install now or later. Download and install start only on that click.
 - macOS builds are produced, signed and notarized on Codemagic. Release artifacts and the updater manifest (`latest.json`) are published on GitHub Releases (ADR-0007).
 
 ## 10. Sync folder: per-machine snapshots
@@ -114,7 +117,7 @@ non-functional" and has to be killed by hand.
 
 ## 12. Open questions
 
-- [ ] App name.
+- [x] App name: **Addonium**, bundle identifier `app.addonium.addonium`. Three components because Flathub (a likely Linux channel) requires at least three; macOS and Tauri would accept two.
 - [ ] sqlx vs rusqlite.
 - [ ] Wago Addons fingerprint/match API capabilities. Verify what's available.
 - [ ] Exact Agent API surface on current macOS builds (capture before M4).

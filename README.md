@@ -32,7 +32,8 @@ These are the v1 goals from the [product spec](docs/developers/spec.md), not fin
 
 - **Your keys, your calls.** You use your own API keys. They're stored only in the macOS Keychain,
   and every request goes straight from the app to the source. There is no Addonium server.
-- **No telemetry.** The app sends nothing anywhere except the requests your actions need.
+- **No telemetry.** The app sends nothing anywhere except the requests your actions need, plus
+  an optional daily update check that you choose during setup. Updates install only when you say so.
 - **Hands off the game.** Addonium never modifies game files and never sees your Battle.net
   login. It only writes inside `Interface/AddOns` and its own backups.
 - **Addon data is data.** TOC and SavedVariables files are parsed, never executed.
