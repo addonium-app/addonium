@@ -1,0 +1,37 @@
+{
+  "z-1": {
+    "id": "x",
+    "name": "Example Boss Timers",
+    "author": "ExampleAuthor",
+    "providerName": "Curse",
+    "externalId": "900101",
+    "externalIds": [
+      {
+        "id": "900101",
+        "providerName": "Curse"
+      }
+    ],
+    "externalUrl": "https://www.curseforge.com/wow/addons/example-boss-timers",
+    "externalChannel": "Stable",
+    "channelType": 0,
+    "clientType": 0,
+    "installedVersion": "2.0.0",
+    "latestVersion": "2.0.0",
+    "installedFolders": "ExampleBossTimers,ExampleBossTimers_Options",
+    "installedFolderList": [
+      "ExampleBossTimers",
+      "ExampleBossTimers_Options"
+    ],
+    "installationId": "cf-forever",
+    "isIgnored": false,
+    "autoUpdateEnabled": false,
+    "gameVersion": [
+      "12.1.5"
+    ],
+    "summary": "Synthetic.",
+    "thumbnailUrl": null,
+    "downloadUrl": null,
+    "fundingLinks": [],
+    "dependencies": []
+  }
+}

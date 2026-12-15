@@ -53,6 +53,23 @@ const MIGRATIONS: &[&str] = &[
     INSERT INTO mapping_new SELECT * FROM mapping;
     DROP TABLE mapping;
     ALTER TABLE mapping_new RENAME TO mapping;",
+    // 4: `matched_by` gains 'imported' (records from other addon managers). Rebuilt as in 3.
+    "CREATE TABLE mapping_new (
+        game_folder TEXT NOT NULL,
+        addon       TEXT NOT NULL,
+        source      TEXT NOT NULL
+                    CHECK (source IN ('curseforge', 'wago', 'wowinterface', 'github')),
+        project_id  TEXT NOT NULL CHECK (length(project_id) > 0),
+        channel     TEXT NOT NULL DEFAULT 'stable'
+                    CHECK (channel IN ('stable', 'beta', 'alpha')),
+        matched_by  TEXT NOT NULL CHECK (matched_by IN
+                    ('tocId', 'fingerprint', 'folders', 'imported', 'name', 'user')),
+        confirmed   INTEGER NOT NULL DEFAULT 0 CHECK (confirmed IN (0, 1)),
+        PRIMARY KEY (game_folder, addon, source)
+    ) STRICT;
+    INSERT INTO mapping_new SELECT * FROM mapping;
+    DROP TABLE mapping;
+    ALTER TABLE mapping_new RENAME TO mapping;",
 ];
 
 /// Setting key: the user's source order (a JSON list of sources).
@@ -590,6 +607,23 @@ mod tests {
                 ..mapping("DBM-Core", Source::Wowinterface, "8814")
             })
             .expect("folders accepted");
+    }
+
+    #[test]
+    fn every_matched_by_value_can_be_stored() {
+        let store = Store::open_in_memory().expect("opens");
+        for (i, matched_by) in MatchedBy::ALL.iter().copied().enumerate() {
+            store
+                .put_mapping(&Mapping {
+                    matched_by,
+                    ..mapping(&format!("Addon{i}"), Source::Wago, "abc")
+                })
+                .unwrap_or_else(|e| panic!("{matched_by:?}: {e}"));
+        }
+        assert_eq!(
+            store.mappings("_forever_").expect("list").len(),
+            MatchedBy::ALL.len()
+        );
     }
 
     #[test]

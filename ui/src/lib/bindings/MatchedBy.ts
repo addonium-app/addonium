@@ -3,4 +3,4 @@
 /**
  * How a mapping was found.
  */
-export type MatchedBy = "tocId" | "fingerprint" | "folders" | "name" | "user";
+export type MatchedBy = "tocId" | "fingerprint" | "folders" | "imported" | "name" | "user";
