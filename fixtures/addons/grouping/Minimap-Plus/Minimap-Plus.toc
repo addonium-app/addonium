@@ -1,0 +1,4 @@
+## Interface: 16001
+## Title: Minimap-Plus
+## X-Curse-Project-ID: 5005
+## Dependencies: Minimap

@@ -11,9 +11,13 @@
 
 use serde::Serialize;
 
+mod addon;
 mod game;
 mod store;
 
+pub use addon::{
+    AddonFolder, AddonScan, GroupReason, InstalledAddon, InterfaceStatus, SourceIdList,
+};
 pub use game::{GameVersion, InstallState, WowInstall, launcher_games};
 pub use store::{Store, StoreError};
 

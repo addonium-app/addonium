@@ -1,0 +1,4 @@
+## Interface: 16001
+## Title: BossMods-Challenges
+## X-Curse-Project-ID: 3003
+## Dependencies: BossMods-Core

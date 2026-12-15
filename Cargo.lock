@@ -62,6 +62,7 @@ version = "0.1.0"
 name = "addonium-toc"
 version = "0.1.0"
 dependencies = [
+ "addonium-core",
  "encoding_rs",
  "thiserror 2.0.21",
 ]

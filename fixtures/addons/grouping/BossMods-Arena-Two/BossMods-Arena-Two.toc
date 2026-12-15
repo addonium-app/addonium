@@ -1,0 +1,4 @@
+## Interface: 16001
+## Title: BossMods-Arena-Two
+## X-Part-Of: BossMods-Arena-One
+## Dependencies: BossMods-Core

@@ -1,0 +1,4 @@
+## Interface: 16001
+## Title: BossMods-Raids-New
+## X-Curse-Project-ID: 1001
+## Dependencies: BossMods-Core
