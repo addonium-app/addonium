@@ -4,7 +4,7 @@
 //! `crates/*` workspace members, where it is unit-tested. The updater commands are glue
 //! around `tauri-plugin-updater` and live here because they need the Tauri app handle.
 
-use addonium_core::{AppInfo, UpdateInfo};
+use addonium_core::{AppInfo, UpdateInfo, WowInstall};
 use tauri::AppHandle;
 use tauri_plugin_updater::{Error as UpdaterError, UpdaterExt};
 
@@ -12,6 +12,25 @@ use tauri_plugin_updater::{Error as UpdaterError, UpdaterExt};
 #[tauri::command]
 fn app_info() -> AppInfo {
     addonium_core::app_info()
+}
+
+/// Finds World of Warcraft installs in this platform's default locations.
+///
+/// Read-only (hard rule 2). Locations that don't exist are skipped; one that exists but can't
+/// be read or parsed is reported as an error.
+#[tauri::command]
+async fn discover_installs() -> Result<Vec<WowInstall>, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let mut found = Vec::new();
+        for root in addonium_launcher::default_locator().candidate_roots() {
+            if root.exists() {
+                found.push(addonium_launcher::discover(&root).map_err(|e| e.to_string())?);
+            }
+        }
+        Ok(found)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Checks `https://addonium.app/updates/latest.json` (ADR-0008) for a newer version.
@@ -60,6 +79,7 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             app_info,
+            discover_installs,
             check_for_update,
             install_update
         ])

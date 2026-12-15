@@ -5,6 +5,7 @@
   import Package from '@lucide/svelte/icons/package'
   import Settings from '@lucide/svelte/icons/settings'
   import EmptyState from './lib/EmptyState.svelte'
+  import LauncherPane from './lib/LauncherPane.svelte'
   import SettingsPane from './lib/SettingsPane.svelte'
   import markUrl from './lib/brand/mark-symbol.svg'
   import { getAppInfo, type AppInfo } from './lib/api'
@@ -112,7 +113,9 @@
       <h1>{current.label}</h1>
       <p class="muted">{current.blurb}</p>
     </header>
-    {#if current.id === 'settings'}
+    {#if current.id === 'launcher'}
+      <LauncherPane />
+    {:else if current.id === 'settings'}
       <SettingsPane {info} upcoming={current.upcoming ?? []} />
     {:else}
       <div class="pane-body">

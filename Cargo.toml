@@ -12,7 +12,11 @@ publish = false
 
 [workspace.dependencies]
 addonium-core = { path = "crates/core" }
+addonium-launcher = { path = "crates/launcher" }
 serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+tempfile = "3"
+ts-rs = "12.0.1"
 
 [workspace.lints.rust]
 # Exceptions need an ADR.
