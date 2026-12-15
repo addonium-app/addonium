@@ -1,0 +1,41 @@
+{
+  "data": {
+    "id": 900101,
+    "gameId": 1,
+    "name": "Example Boss Timers",
+    "slug": "example-boss-timers",
+    "links": {
+      "websiteUrl": "https://www.curseforge.com/wow/addons/example-boss-timers",
+      "wikiUrl": "",
+      "issuesUrl": null,
+      "sourceUrl": "https://github.com/example/example-boss-timers"
+    },
+    "summary": "Example Boss Timers: a synthetic addon for tests.",
+    "status": 4,
+    "downloadCount": 1234,
+    "isFeatured": false,
+    "primaryCategoryId": 1,
+    "categories": [],
+    "classId": 1,
+    "authors": [
+      {
+        "id": 1,
+        "name": "ExampleAuthor",
+        "url": "https://www.curseforge.com/members/exampleauthor"
+      }
+    ],
+    "logo": null,
+    "screenshots": [],
+    "mainFileId": 800003,
+    "latestFiles": [],
+    "latestFilesIndexes": [],
+    "latestEarlyAccessFilesIndexes": [],
+    "dateCreated": "2020-01-01T00:00:00Z",
+    "dateModified": "2026-12-12T18:21:03Z",
+    "dateReleased": "2026-12-12T18:21:03Z",
+    "allowModDistribution": true,
+    "gamePopularityRank": 1,
+    "isAvailable": true,
+    "thumbsUpCount": 0
+  }
+}

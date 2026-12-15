@@ -13,6 +13,8 @@ workspace = true
 
 [dependencies]
 addonium-core = { workspace = true }
+addonium-toc.workspace = true
+form_urlencoded = "1.2.3"
 keyring-core = "1"
 reqwest = { workspace = true }
 rustls = { workspace = true }

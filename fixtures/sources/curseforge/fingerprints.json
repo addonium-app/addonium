@@ -1,0 +1,182 @@
+{
+  "data": {
+    "isCacheBuilt": true,
+    "exactMatches": [
+      {
+        "id": 900101,
+        "file": {
+          "id": 800003,
+          "gameId": 1,
+          "modId": 900101,
+          "isAvailable": true,
+          "displayName": "2.0.0",
+          "fileName": "2.0.0.zip",
+          "releaseType": 1,
+          "fileStatus": 4,
+          "hashes": [
+            {
+              "value": "0000000000000000000000000000000000000000",
+              "algo": 1
+            }
+          ],
+          "fileDate": "2026-12-12T18:21:03Z",
+          "fileLength": 1000,
+          "downloadCount": 10,
+          "downloadUrl": "https://edge.forgecdn.net/files/800/3/2.0.0.zip",
+          "gameVersions": [
+            "1.60.1"
+          ],
+          "sortableGameVersions": [
+            {
+              "gameVersionName": "1.60.1",
+              "gameVersionPadded": "0000000001.0000000060.0000000001",
+              "gameVersion": "1.60.1",
+              "gameVersionReleaseDate": "2026-01-01T00:00:00Z",
+              "gameVersionTypeId": 88568
+            }
+          ],
+          "dependencies": [],
+          "alternateFileId": 0,
+          "isServerPack": false,
+          "fileFingerprint": 0,
+          "modules": [
+            {
+              "name": "ExampleBossTimers",
+              "fingerprint": 111
+            },
+            {
+              "name": "ExampleBossTimers_Options",
+              "fingerprint": 222
+            }
+          ]
+        },
+        "latestFiles": []
+      },
+      {
+        "id": 900909,
+        "file": {
+          "id": 700001,
+          "gameId": 432,
+          "modId": 900909,
+          "isAvailable": true,
+          "displayName": "OtherGameMod-1.0.jar",
+          "fileName": "OtherGameMod-1.0.jar.zip",
+          "releaseType": 1,
+          "fileStatus": 4,
+          "hashes": [
+            {
+              "value": "0000000000000000000000000000000000000000",
+              "algo": 1
+            }
+          ],
+          "fileDate": "2025-01-01T00:00:00Z",
+          "fileLength": 1000,
+          "downloadCount": 10,
+          "downloadUrl": "https://edge.forgecdn.net/files/700/1/OtherGameMod-1.0.jar.zip",
+          "gameVersions": [
+            "1.60.1"
+          ],
+          "sortableGameVersions": [
+            {
+              "gameVersionName": "1.60.1",
+              "gameVersionPadded": "0000000001.0000000060.0000000001",
+              "gameVersion": "1.60.1",
+              "gameVersionReleaseDate": "2026-01-01T00:00:00Z",
+              "gameVersionTypeId": 88568
+            }
+          ],
+          "dependencies": [],
+          "alternateFileId": 0,
+          "isServerPack": false,
+          "fileFingerprint": 333,
+          "modules": [
+            {
+              "name": "META-INF",
+              "fingerprint": 987
+            },
+            {
+              "name": "Collides",
+              "fingerprint": 333
+            }
+          ]
+        },
+        "latestFiles": []
+      }
+    ],
+    "exactFingerprints": [
+      111,
+      222,
+      333
+    ],
+    "partialMatches": [
+      {
+        "id": 900404,
+        "file": {
+          "id": 800404,
+          "gameId": 1,
+          "modId": 900404,
+          "isAvailable": true,
+          "displayName": "Voice 3.0",
+          "fileName": "Voice3.0.zip",
+          "releaseType": 1,
+          "fileStatus": 4,
+          "hashes": [
+            {
+              "value": "0000000000000000000000000000000000000000",
+              "algo": 1
+            }
+          ],
+          "fileDate": "2026-10-01T00:00:00Z",
+          "fileLength": 1000,
+          "downloadCount": 10,
+          "downloadUrl": "https://edge.forgecdn.net/files/800/404/Voice3.0.zip",
+          "gameVersions": [
+            "1.60.1"
+          ],
+          "sortableGameVersions": [
+            {
+              "gameVersionName": "1.60.1",
+              "gameVersionPadded": "0000000001.0000000060.0000000001",
+              "gameVersion": "1.60.1",
+              "gameVersionReleaseDate": "2026-01-01T00:00:00Z",
+              "gameVersionTypeId": 88568
+            }
+          ],
+          "dependencies": [],
+          "alternateFileId": 0,
+          "isServerPack": false,
+          "fileFingerprint": 0,
+          "modules": [
+            {
+              "name": "ExampleBossTimers_Voice",
+              "fingerprint": 444
+            },
+            {
+              "name": "ExampleBossTimers_VoiceExtra",
+              "fingerprint": 445
+            },
+            {
+              "name": "SomethingElse",
+              "fingerprint": 555
+            }
+          ]
+        },
+        "latestFiles": []
+      }
+    ],
+    "partialMatchFingerprints": {
+      "800404": [
+        444,
+        555
+      ]
+    },
+    "installedFingerprints": [
+      111,
+      222,
+      333,
+      444,
+      555
+    ],
+    "unmatchedFingerprints": []
+  }
+}

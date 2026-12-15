@@ -11,7 +11,8 @@ mod live {
     use std::collections::BTreeMap;
     use std::path::PathBuf;
 
-    use addonium_sources::{Http, Policy, Secret};
+    use addonium_sources::Secret;
+    use addonium_sources::curseforge::{Curseforge, FolderFingerprint};
 
     /// Fingerprints every folder of every game version in a real install and asks CurseForge for
     /// exact matches. Opt-in (#89):
@@ -44,63 +45,40 @@ mod live {
                 }
             }
         }
-        let http = Http::new(
-            "https://api.curseforge.com",
-            Policy::default(),
-            Some((
-                reqwest::header::HeaderName::from_static("x-api-key"),
-                Secret::new(key),
-            )),
-        )
-        .expect("client");
-        let fingerprints: Vec<u32> = by_fp.keys().copied().collect();
-        let response: serde_json::Value = http
-            .post_json(
-                "/v1/fingerprints/1",
-                &serde_json::json!({ "fingerprints": fingerprints }),
-            )
+        let cf = Curseforge::new(Secret::new(key)).expect("client");
+        let folders: Vec<FolderFingerprint> = by_fp
+            .iter()
+            .flat_map(|(fp, labels)| {
+                labels.iter().map(|label| FolderFingerprint {
+                    folder: label.rsplit('/').next().unwrap_or_default().to_owned(),
+                    fingerprint: *fp,
+                })
+            })
+            .collect();
+        // The client only accepts a WoW file with a module of the folder's name and fingerprint.
+        let hits = cf
+            .match_fingerprints(&folders)
             .await
             .expect("fingerprint lookup");
-        // A folder is recognised when a returned **WoW** file (exact or partial match) has a
-        // module with the folder's name and fingerprint. `exactFingerprints` alone isn't trusted:
-        // the lookup also matches whole-file fingerprints from other games (#89).
-        let mut modules: BTreeMap<(u64, String), (u64, String)> = BTreeMap::new();
-        for m in ["exactMatches", "partialMatches"]
-            .iter()
-            .flat_map(|k| response["data"][k].as_array().into_iter().flatten())
-            .filter(|m| m["file"]["gameId"].as_u64() == Some(1))
-        {
-            for module in m["file"]["modules"].as_array().into_iter().flatten() {
-                if let (Some(fp), Some(name)) =
-                    (module["fingerprint"].as_u64(), module["name"].as_str())
-                {
-                    modules.insert(
-                        (fp, name.to_lowercase()),
-                        (
-                            m["id"].as_u64().unwrap_or(0),
-                            m["file"]["displayName"].as_str().unwrap_or("").to_owned(),
-                        ),
-                    );
-                }
-            }
-        }
-        let mut hits = 0;
-        for (fp, folders) in &by_fp {
-            for folder in folders {
-                let name = folder.rsplit('/').next().unwrap_or("").to_lowercase();
-                let found = modules.get(&(u64::from(*fp), name));
-                hits += usize::from(found.is_some());
-                let note = found
-                    .map(|(id, file)| format!("project {id}, file {file}"))
+        let mut matched = 0;
+        for (fp, labels) in &by_fp {
+            for label in labels {
+                let name = label.rsplit('/').next().unwrap_or_default();
+                let hit = hits
+                    .iter()
+                    .find(|h| h.fingerprint == *fp && h.folder == name);
+                matched += usize::from(hit.is_some());
+                let note = hit
+                    .map(|h| format!("project {}, file {}", h.project_id, h.release.version))
                     .unwrap_or_default();
                 println!(
-                    "{} {folder:<48} {fp:>10} {note}",
-                    if found.is_some() { "MATCH" } else { "  -  " }
+                    "{} {label:<48} {fp:>10} {note}",
+                    if hit.is_some() { "MATCH" } else { "  -  " }
                 );
             }
         }
         let total: usize = by_fp.values().map(Vec::len).sum();
-        println!("{hits}/{total} folders recognised by CurseForge");
+        println!("{matched}/{total} folders recognised by CurseForge");
     }
 }
 

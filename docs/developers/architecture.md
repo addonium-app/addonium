@@ -82,6 +82,28 @@ The local state lives in one SQLite file (ADR-0009):
   the Keychain.
 - Inspect a local database with `sqlite3 "$HOME/Library/Application Support/app.addonium.addonium/state.db"`.
 
+## Source clients
+
+`addonium-sources` has one client per source behind the `SourceClient` trait: `verify`, `project`,
+`search` and `releases` (per client family, newest first, every channel). They share one HTTP layer
+with pacing, retries and redaction (ADR-0010). What they return (`Project`, `Release`, `Module`)
+lives in memory only; it's never stored.
+
+**CurseForge** (`curseforge::Curseforge`, key sent as `x-api-key`):
+
+- **Client families → version types.** Each family maps to CurseForge's game version types. Wrath
+  covers both Wrath Classic (73713) and Titan Reforged (81212), and their releases are merged.
+- **Withheld distribution.** A project with `allowModDistribution: false` is
+  `Distribution::Withheld`, and its files have no `downloadUrl`. Such releases have no download URL
+  and Addonium never asks CurseForge for one another way (hard rule 6). Every recorded file of a
+  withheld project had `downloadUrl: null`, and every file of an allowed one had a URL.
+- **Fingerprints.** `match_fingerprints` looks folders up in batches of 200. A hit counts only when
+  the returned file is a World of Warcraft file **and** has a module with the folder's name and
+  fingerprint, from exact or partial matches. The lookup also returns other games' files whose
+  whole-file fingerprint collides, and such a collision can hide the real file. Matching then falls
+  back to the TOC's project ID (#19).
+- **Channels.** `releaseType` 1/2/3 maps to stable/beta/alpha. Unavailable files are left out.
+
 ## Source keys
 
 API keys for sources (CurseForge, Wago, GitHub) live **only in the operating system's credential

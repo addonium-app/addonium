@@ -1,0 +1,240 @@
+{
+  "data": [
+    {
+      "id": 800004,
+      "gameId": 1,
+      "modId": 900101,
+      "isAvailable": true,
+      "displayName": "2.1.0-alpha",
+      "fileName": "2.1.0-alpha.zip",
+      "releaseType": 3,
+      "fileStatus": 4,
+      "hashes": [
+        {
+          "value": "0000000000000000000000000000000000000000",
+          "algo": 1
+        }
+      ],
+      "fileDate": "2026-12-14T09:00:00Z",
+      "fileLength": 1000,
+      "downloadCount": 10,
+      "downloadUrl": "https://edge.forgecdn.net/files/800/4/2.1.0-alpha.zip",
+      "gameVersions": [
+        "1.60.1"
+      ],
+      "sortableGameVersions": [
+        {
+          "gameVersionName": "1.60.1",
+          "gameVersionPadded": "0000000001.0000000060.0000000001",
+          "gameVersion": "1.60.1",
+          "gameVersionReleaseDate": "2026-01-01T00:00:00Z",
+          "gameVersionTypeId": 88568
+        }
+      ],
+      "dependencies": [],
+      "alternateFileId": 0,
+      "isServerPack": false,
+      "fileFingerprint": 0,
+      "modules": [
+        {
+          "name": "ExampleBossTimers",
+          "fingerprint": 111
+        },
+        {
+          "name": "ExampleBossTimers_Options",
+          "fingerprint": 222
+        }
+      ]
+    },
+    {
+      "id": 800005,
+      "gameId": 1,
+      "modId": 900101,
+      "isAvailable": true,
+      "displayName": "2.1.0-beta",
+      "fileName": "2.1.0-beta.zip",
+      "releaseType": 2,
+      "fileStatus": 4,
+      "hashes": [
+        {
+          "value": "0000000000000000000000000000000000000000",
+          "algo": 1
+        }
+      ],
+      "fileDate": "2026-12-13T09:00:00.250Z",
+      "fileLength": 1000,
+      "downloadCount": 10,
+      "downloadUrl": "https://edge.forgecdn.net/files/800/5/2.1.0-beta.zip",
+      "gameVersions": [
+        "1.60.1"
+      ],
+      "sortableGameVersions": [
+        {
+          "gameVersionName": "1.60.1",
+          "gameVersionPadded": "0000000001.0000000060.0000000001",
+          "gameVersion": "1.60.1",
+          "gameVersionReleaseDate": "2026-01-01T00:00:00Z",
+          "gameVersionTypeId": 88568
+        }
+      ],
+      "dependencies": [],
+      "alternateFileId": 0,
+      "isServerPack": false,
+      "fileFingerprint": 0,
+      "modules": [
+        {
+          "name": "ExampleBossTimers",
+          "fingerprint": 111
+        },
+        {
+          "name": "ExampleBossTimers_Options",
+          "fingerprint": 222
+        }
+      ]
+    },
+    {
+      "id": 800003,
+      "gameId": 1,
+      "modId": 900101,
+      "isAvailable": true,
+      "displayName": "2.0.0",
+      "fileName": "2.0.0.zip",
+      "releaseType": 1,
+      "fileStatus": 4,
+      "hashes": [
+        {
+          "value": "0000000000000000000000000000000000000000",
+          "algo": 1
+        }
+      ],
+      "fileDate": "2026-12-12T18:21:03Z",
+      "fileLength": 1000,
+      "downloadCount": 10,
+      "downloadUrl": "https://edge.forgecdn.net/files/800/3/2.0.0.zip",
+      "gameVersions": [
+        "1.60.1"
+      ],
+      "sortableGameVersions": [
+        {
+          "gameVersionName": "1.60.1",
+          "gameVersionPadded": "0000000001.0000000060.0000000001",
+          "gameVersion": "1.60.1",
+          "gameVersionReleaseDate": "2026-01-01T00:00:00Z",
+          "gameVersionTypeId": 88568
+        }
+      ],
+      "dependencies": [],
+      "alternateFileId": 0,
+      "isServerPack": false,
+      "fileFingerprint": 0,
+      "modules": [
+        {
+          "name": "ExampleBossTimers",
+          "fingerprint": 111
+        },
+        {
+          "name": "ExampleBossTimers_Options",
+          "fingerprint": 222
+        }
+      ]
+    },
+    {
+      "id": 800002,
+      "gameId": 1,
+      "modId": 900101,
+      "isAvailable": false,
+      "displayName": "1.9.5-broken",
+      "fileName": "1.9.5-broken.zip",
+      "releaseType": 1,
+      "fileStatus": 4,
+      "hashes": [
+        {
+          "value": "0000000000000000000000000000000000000000",
+          "algo": 1
+        }
+      ],
+      "fileDate": "2026-12-01T00:00:00Z",
+      "fileLength": 1000,
+      "downloadCount": 10,
+      "downloadUrl": "https://edge.forgecdn.net/files/800/2/1.9.5-broken.zip",
+      "gameVersions": [
+        "1.60.1"
+      ],
+      "sortableGameVersions": [
+        {
+          "gameVersionName": "1.60.1",
+          "gameVersionPadded": "0000000001.0000000060.0000000001",
+          "gameVersion": "1.60.1",
+          "gameVersionReleaseDate": "2026-01-01T00:00:00Z",
+          "gameVersionTypeId": 88568
+        }
+      ],
+      "dependencies": [],
+      "alternateFileId": 0,
+      "isServerPack": false,
+      "fileFingerprint": 0,
+      "modules": [
+        {
+          "name": "ExampleBossTimers",
+          "fingerprint": 111
+        },
+        {
+          "name": "ExampleBossTimers_Options",
+          "fingerprint": 222
+        }
+      ]
+    },
+    {
+      "id": 800001,
+      "gameId": 1,
+      "modId": 900101,
+      "isAvailable": true,
+      "displayName": "1.9.0",
+      "fileName": "1.9.0.zip",
+      "releaseType": 1,
+      "fileStatus": 4,
+      "hashes": [
+        {
+          "value": "0000000000000000000000000000000000000000",
+          "algo": 1
+        }
+      ],
+      "fileDate": "2026-11-01T00:00:00Z",
+      "fileLength": 1000,
+      "downloadCount": 10,
+      "downloadUrl": null,
+      "gameVersions": [
+        "1.60.1"
+      ],
+      "sortableGameVersions": [
+        {
+          "gameVersionName": "1.60.1",
+          "gameVersionPadded": "0000000001.0000000060.0000000001",
+          "gameVersion": "1.60.1",
+          "gameVersionReleaseDate": "2026-01-01T00:00:00Z",
+          "gameVersionTypeId": 88568
+        }
+      ],
+      "dependencies": [],
+      "alternateFileId": 0,
+      "isServerPack": false,
+      "fileFingerprint": 0,
+      "modules": [
+        {
+          "name": "ExampleBossTimers",
+          "fingerprint": 111
+        },
+        {
+          "name": "ExampleBossTimers_Options",
+          "fingerprint": 222
+        }
+      ]
+    }
+  ],
+  "pagination": {
+    "index": 0,
+    "pageSize": 50,
+    "resultCount": 5,
+    "totalCount": 5
+  }
+}
