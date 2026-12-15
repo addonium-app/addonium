@@ -13,6 +13,8 @@ authors. Security problems go through [SECURITY.md](SECURITY.md), never a public
 - Branch from `main` as `<issue-number>-short-slug`, e.g. `42-toc-bom-handling`.
 - Open a pull request that links its issue (`Closes #42`). PRs are squash-merged.
 - Keep PRs small and focused on one logical change.
+- Run `pre-commit install` once after cloning. Its gitleaks hook blocks commits that contain secrets
+  such as API keys or tokens.
 
 ## Commit messages
 
