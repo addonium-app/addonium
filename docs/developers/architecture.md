@@ -1,0 +1,77 @@
+# Architecture overview
+
+Addonium is a [Tauri 2](https://tauri.app) desktop app. A Svelte UI runs in the system web view
+(WKWebView on macOS) and talks to a Rust core through Tauri commands. All logic lives in a Cargo
+workspace of small crates. The Tauri crate only wires commands to them.
+
+## Repository layout
+
+```
+/src-tauri          Tauri app crate: thin command layer only
+/crates/core        domain types, state DB, sync snapshots
+/crates/toc         TOC parsing, addon folder grouping
+/crates/sources     source clients: CurseForge, Wago, WoWInterface, GitHub
+/crates/matching    fingerprinting + matching pipeline
+/crates/install     download, verify, atomic install, rollback, WTF backup
+/crates/launcher    Battle.net --exec, Blizzard Agent client + watchdog
+/crates/news        feed fetching and normalisation
+/crates/svparse     SavedVariables Lua-table parser (data only)
+/ui                 Svelte 5 + TypeScript app (npm workspace)
+/docs               this documentation site (MkDocs)
+/fixtures           real-world samples for parser tests
+```
+
+## Crate map
+
+| Crate (package) | Responsibility | Milestone |
+|---|---|---|
+| `addonium-core` | Domain types, local SQLite state, sync snapshots | M0 (stub), M3, M6 |
+| `addonium-toc` | TOC parsing (encodings, flavour-specific TOCs) and multi-folder grouping | M1 |
+| `addonium-sources` | One client per source behind a common trait; rate limiting, redaction | M2 |
+| `addonium-matching` | TOC IDs → fingerprints → name search, with confidence | M2 |
+| `addonium-install` | Download, verify, atomic swap, rollback, WTF backup rotation | M3 |
+| `addonium-launcher` | Battle.net `--exec`, Agent client behind a trait, watchdog | M4 |
+| `addonium-news` | Feed fetching and normalisation (excerpts only) | M5 |
+| `addonium-svparse` | SavedVariables parsing as data, never executed | post-v1 |
+| `addonium` (`src-tauri`) | Tauri commands: validate input, call a crate, map errors | all |
+
+Packages are prefixed `addonium-` because a crate named plain `core` would clash with Rust's
+built-in `core` library. Folder names stay short.
+
+## Dependency direction
+
+- `src-tauri` depends on the crates. **Crates never depend on `src-tauri`**, Tauri, or the UI.
+- `addonium-core` depends on **no other workspace crate**. It sits at the bottom of the graph.
+- Feature crates may depend on `addonium-core` and, where the domain needs it, on each other
+  (for example `matching` on `toc` and `sources`). Keep the graph acyclic and shallow.
+- Platform-specific code (paths, keychain, process control, Battle.net invocation) lives behind
+  traits in the crate that owns it, so Windows and Linux are new trait implementations rather than
+  rewrites (ADR-0006).
+
+## Frontend
+
+- `ui/` is plain Svelte 5 with Vite and strict TypeScript. There's no SvelteKit: a desktop app has
+  no server rendering or URL routing to benefit from.
+- `ui/src/lib/api.ts` holds typed wrappers, one per Tauri command, kept in sync with the Rust side
+  by hand for now. Generated bindings are tracked in [#51](https://github.com/addonium-app/addonium/issues/51).
+- In production the UI loads from Tauri's custom protocol under a strict Content Security Policy:
+  no remote scripts, styles or connections, only Tauri's IPC channel. The dev server gets a
+  slightly looser policy for hot reload (`devCsp` in `tauri.conf.json`).
+
+## Security posture of the shell
+
+- **Capabilities:** the main window is granted **no** Tauri core permissions
+  (`src-tauri/capabilities/default.json`). The app's own commands don't need any. Add permissions
+  only when a feature needs them, and say why in the PR.
+- **Unsafe code:** `unsafe_code = "forbid"` across the workspace (`[workspace.lints]`).
+  Exceptions need an ADR.
+- **Network:** the app makes no network calls at startup. Each request must trace back to a user
+  action or an explicitly chosen setting (hard rule 8).
+
+## App identity
+
+- Product name **Addonium**, bundle identifier **`app.addonium.addonium`**. Don't change it after
+  the first release: the data directory and Keychain entries depend on it.
+- Apple Silicon only (`aarch64-apple-darwin`), minimum macOS 13.
+- The version comes from the workspace `Cargo.toml` (`[workspace.package] version`). Tauri reads it
+  from the `addonium` crate, so there's one place to bump.

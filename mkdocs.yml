@@ -35,6 +35,8 @@ nav:
   - Developers:
       - developers/index.md
       - Product spec: developers/spec.md
+      - Architecture: developers/architecture.md
+      - Local setup: developers/setup.md
       - Roadmap: developers/roadmap.md
       - Decisions (ADRs):
           - developers/adr/index.md

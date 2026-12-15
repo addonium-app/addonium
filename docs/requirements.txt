@@ -1,0 +1,5 @@
+# Pinned versions for building the docs site (mkdocs build --strict).
+# MkDocs is kept on 1.x: Material for MkDocs does not support MkDocs 2.
+mkdocs==1.6.1
+mkdocs-material==9.8.2
+pymdown-extensions==14.0

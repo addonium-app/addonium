@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Main window. Grants no Tauri core permissions: the app's own commands need none. Add permissions only when a feature needs them, with a reason.",
+  "windows": ["main"],
+  "permissions": []
+}
