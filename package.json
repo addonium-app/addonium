@@ -14,9 +14,12 @@
     "build": "tauri build",
     "check": "npm run check -w ui",
     "lint": "npm run lint -w ui",
-    "format": "npm run format -w ui"
+    "format": "npm run format -w ui",
+    "brand": "node scripts/brand/build.mjs"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "2.13.1"
+    "@resvg/resvg-js": "2.6.2",
+    "@tauri-apps/cli": "2.13.1",
+    "opentype.js": "2.0.2"
   }
 }
