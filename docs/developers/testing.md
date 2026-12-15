@@ -53,7 +53,8 @@ ADDONIUM_CF_KEY="$(op read 'op://Addonium/Addonium CF API key/password')" \
   cargo test -p addonium-sources -- --ignored --nocapture
 ```
 
-They never run in CI, and they never print keys.
+They never run in CI, and they never print keys. The WoWInterface test needs no key and runs with
+`--ignored` alone (`cargo test -p addonium-sources wowinterface_client -- --ignored --nocapture`).
 
 CurseForge fingerprints have two opt-in helpers in `addonium-matching`:
 

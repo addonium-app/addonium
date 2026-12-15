@@ -1,0 +1,20 @@
+[
+  {
+    "id": 90001,
+    "categoryId": 24,
+    "version": "2.4.0",
+    "lastUpdate": 1797099663000,
+    "checksum": "0123456789abcdef0123456789abcdef",
+    "fileName": "ExampleMapPins-2.4.0.zip",
+    "downloadUri": "https://cdn.wowinterface.com/downloads/getfile.php?id=90001&d=1797099663&minion",
+    "pendingUpdate": 0,
+    "title": "Example Map Pins",
+    "author": "ExampleAuthor",
+    "description": "[size=5]Example Map Pins[/size] adds pins to the map.\r\n\r\n[b]Features[/b]: many.",
+    "changeLog": "[b]2.4.0[/b]: synthetic.",
+    "downloads": 5000,
+    "downloadsMonthly": 10,
+    "favorites": 1,
+    "images": []
+  }
+]

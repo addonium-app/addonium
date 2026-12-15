@@ -104,6 +104,21 @@ lives in memory only; it's never stored.
   back to the TOC's project ID (#19).
 - **Channels.** `releaseType` 1/2/3 maps to stable/beta/alpha. Unavailable files are left out.
 
+**WoWInterface** (`wowinterface::Wowinterface`, public `api.mmoui.com/v4` API, no key):
+
+- **One current file per project.** There's no release history or channels, so `releases` returns
+  at most one stable release.
+- **Compatibility comes from the file list** (`filelist.json`, about 4 MB for every addon). Nearly
+  half the entries have no `gameVersions`, so the per-folder `apiVersion` interface numbers are
+  used too, ignoring placeholders such as `#######`. Interfaces from 6.x to 9.x count as old
+  Retail. An entry declaring nothing is offered rather than hidden.
+- **The file list is fetched at most once per client** and kept in memory only. Create a new
+  client per user action (matching, Check sources) so results are current.
+- **Download links and checksums** come from `filedetails/{id}.json`. An unknown ID is a 404,
+  which becomes not found. Release IDs are the archive checksum, since WoWInterface has no file
+  IDs.
+- The file list sends `null` for some lists and strings; those are read as empty.
+
 ## Source keys
 
 API keys for sources (CurseForge, Wago, GitHub) live **only in the operating system's credential
