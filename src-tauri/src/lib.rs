@@ -169,8 +169,8 @@ fn open_help(app: AppHandle, topic: String) -> Result<(), String> {
         // Where each source's key is created.
         "curseforge-console" => "https://console.curseforge.com/",
         "curseforge-api-keys" => "https://console.curseforge.com/?#/api-keys",
-        "wago" => "https://addons.wago.io/",
-        "wago-api-keys" => "https://addons.wago.io/account/apikeys",
+        // Wago shows a supporter's API key only here, after signing in with Patreon.
+        "wago-patreon" => "https://addons.wago.io/patreon",
         _ => return Err("unknown help page".to_owned()),
     };
     app.opener()

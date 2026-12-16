@@ -57,11 +57,15 @@
     },
     wago: {
       name: 'Wago Addons',
-      intro: 'Wago Addons gives keys to its Patreon supporters. Here’s how to get yours:',
+      intro: 'Wago Addons gives keys to people who support it on Patreon. Here’s how to get yours:',
       steps: [
-        ['Log in or sign up at ', { link: 'wago', text: 'Wago Addons' }, '.'],
-        ['Open your ', { link: 'wago-api-keys', text: 'API keys page' }, ' and create a key.'],
-        ['Copy the key.'],
+        ['Open the ', { link: 'wago-patreon', text: 'Wago Patreon page' }, '.'],
+        [
+          'Sign in with your ',
+          { strong: 'Patreon' },
+          ' account. If Wago asks you to create a Wago account first, do that, then open the page again.',
+        ],
+        ['Copy the API key shown on the page.'],
         pasteAndVerify,
       ],
     },

@@ -1,5 +1,5 @@
-//! Wago Addons (`addons.wago.io`), with the user's own API key (Wago Patreon supporters create
-//! one at `addons.wago.io/account/apikeys`).
+//! Wago Addons (`addons.wago.io`), with the user's own API key. Wago gives keys to its Patreon
+//! supporters, who see theirs only at `addons.wago.io/patreon` after signing in with Patreon.
 //!
 //! The client endpoints under `/api/external` aren't in Wago's public docs (which cover the
 //! author upload API and game data). Everything here was verified live (#91):

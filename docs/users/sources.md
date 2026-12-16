@@ -32,11 +32,12 @@ CurseForge gives you a free personal key.
 
 ## Getting a Wago Addons key
 
-Wago gives API keys to its Patreon supporters.
+Wago gives API keys to people who support it on Patreon. The key is shown on one page only.
 
-1. Log in or sign up at [Wago Addons](https://addons.wago.io/).
-2. Open your [API keys page](https://addons.wago.io/account/apikeys) and create a key.
-3. Copy the key.
+1. Open the [Wago Patreon page](https://addons.wago.io/patreon).
+2. Sign in with your **Patreon** account. If Wago asks you to create a Wago account first, do
+   that, then open the page again.
+3. Copy the API key shown on the page.
 4. Paste it into Addonium and choose **Verify**.
 
 ## What happens to your key
