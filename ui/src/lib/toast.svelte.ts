@@ -8,6 +8,8 @@ export interface Toast {
   id: number
   text: string
   kind: ToastKind
+  /** Clicking the message does this (and closes the toast). */
+  action?: () => void
 }
 
 /** How long a toast stays, in milliseconds. */
@@ -29,10 +31,10 @@ export function dismissToast(id: number) {
 export function toast(
   text: string,
   kind: ToastKind = 'success',
-  { persistent = false }: { persistent?: boolean } = {},
+  { persistent = false, action }: { persistent?: boolean; action?: () => void } = {},
 ) {
   const id = nextId++
-  toasts.push({ id, text, kind })
+  toasts.push({ id, text, kind, ...(action ? { action } : {}) })
   if (!persistent) {
     setTimeout(() => {
       dismissToast(id)

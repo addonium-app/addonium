@@ -1,12 +1,6 @@
-<script module lang="ts">
-  type Tab = 'general' | 'sources' | 'launcher' | 'backups'
-
-  /** The tab Settings reopens on (for this session). */
-  let remembered = 'general' as Tab
-</script>
-
 <script lang="ts">
   import { tick } from 'svelte'
+  import { settingsNav, type SettingsTab } from './settingsNav.svelte'
   import LoaderCircle from '@lucide/svelte/icons/loader-circle'
   import LauncherOrder from './LauncherOrder.svelte'
   import PreferenceSettings from './PreferenceSettings.svelte'
@@ -29,6 +23,7 @@
 
   const upd = $derived(updates.state)
 
+  type Tab = SettingsTab
   const tabs: { id: Tab; label: string }[] = [
     { id: 'general', label: 'General' },
     { id: 'sources', label: 'Sources' },
@@ -36,12 +31,11 @@
     { id: 'backups', label: 'Backups & sync' },
   ]
 
-  let active = $state<Tab>(remembered)
+  const active = $derived(settingsNav.tab)
   let tabButtons = $state<HTMLButtonElement[]>([])
 
   function select(tab: Tab) {
-    active = tab
-    remembered = tab
+    settingsNav.tab = tab
   }
 
   /** Arrow keys move between tabs (and select them), as in native segmented controls. */

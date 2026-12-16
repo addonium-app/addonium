@@ -12,7 +12,20 @@
       <span class="icon" aria-hidden="true">
         {#if t.kind === 'error'}<CircleAlert size={18} />{:else}<CircleCheck size={18} />{/if}
       </span>
-      <span class="text">{t.text}</span>
+      {#if t.action}
+        {@const action = t.action}
+        <button
+          class="text action"
+          onclick={() => {
+            dismissToast(t.id)
+            action()
+          }}
+        >
+          {t.text}
+        </button>
+      {:else}
+        <span class="text">{t.text}</span>
+      {/if}
       <button
         aria-label="Dismiss"
         onclick={() => {
@@ -51,6 +64,23 @@
     box-shadow: 0 6px 24px rgb(0 0 0 / 0.18);
     pointer-events: auto;
     animation: rise 160ms ease-out;
+  }
+
+  /* Messages may have a second line ("\n"). */
+  .text {
+    white-space: pre-line;
+  }
+
+  button.action {
+    width: auto;
+    height: auto;
+    padding: 0;
+    text-align: left;
+    font: inherit;
+    opacity: 1;
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+    text-underline-offset: 3px;
   }
 
   .icon {

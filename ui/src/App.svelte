@@ -19,6 +19,7 @@
     setOnboardingCompleted,
     type AppInfo,
   } from './lib/api'
+  import { settingsNav } from './lib/settingsNav.svelte'
   import { sourceName } from './lib/sources'
   import { toast } from './lib/toast.svelte'
   import { startUpdateChecks } from './lib/updates.svelte'
@@ -74,6 +75,11 @@
     }
   }
 
+  function openSourcesSettings() {
+    settingsNav.tab = 'sources'
+    active = 'settings'
+  }
+
   function setupDone() {
     view = 'app'
     active = 'addons'
@@ -104,15 +110,17 @@
   onMount(async () => {
     try {
       info = await getAppInfo()
+      view = (await onboardingState()).completed ? 'app' : 'setup'
       // Heal sources left on without their key, and say so (settings only; no keychain read).
+      // In the main app, clicking the toast opens Settings → Sources.
+      const inApp = view === 'app'
       for (const source of await reconcileSources()) {
         toast(
-          `${sourceName[source]} was turned off because its key is missing. Add it again in Settings → Sources.`,
+          `Source ${sourceName[source]} was turned off because its key is missing.\nAdd it again in Settings → Sources.`,
           'error',
-          { persistent: true },
+          { persistent: true, ...(inApp ? { action: openSourcesSettings } : {}) },
         )
       }
-      view = (await onboardingState()).completed ? 'app' : 'setup'
     } catch {
       // Running in a plain browser (vite dev without Tauri): no backend to ask.
       info = null
