@@ -22,11 +22,20 @@ export function dismissToast(id: number) {
   if (index >= 0) toasts.splice(index, 1)
 }
 
-/** Shows a message for a few seconds. */
-export function toast(text: string, kind: ToastKind = 'success') {
+/**
+ * Shows a message for a few seconds, or until dismissed when `persistent` (for things the user
+ * shouldn't miss, such as a source that was turned off).
+ */
+export function toast(
+  text: string,
+  kind: ToastKind = 'success',
+  { persistent = false }: { persistent?: boolean } = {},
+) {
   const id = nextId++
   toasts.push({ id, text, kind })
-  setTimeout(() => {
-    dismissToast(id)
-  }, DURATION)
+  if (!persistent) {
+    setTimeout(() => {
+      dismissToast(id)
+    }, DURATION)
+  }
 }

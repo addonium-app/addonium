@@ -109,6 +109,7 @@
         toast(
           `${sourceName[source]} was turned off because its key is missing. Add it again in Settings → Sources.`,
           'error',
+          { persistent: true },
         )
       }
       view = (await onboardingState()).completed ? 'app' : 'setup'
