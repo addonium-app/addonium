@@ -113,6 +113,28 @@ the protected `release` environment (Settings → Environments), never as reposi
 The Developer ID certificate's private key was created on the maintainer's Mac. Its `.p12` export
 is also kept in 1Password: it's the only copy outside that Mac's keychain.
 
+### Exporting the certificate for the workflow
+
+`APPLE_CERTIFICATE` must hold the **identity**, the certificate together with its private key. A
+`.p12` with only the certificate imports fine, but can't sign; the release script stops with
+"APPLE_CERTIFICATE has no private key".
+
+The key lives in the **login** keychain, where the signing request was made. Double-clicking the
+downloaded `.cer` may have put the certificate in the **System** keychain instead. Exporting from
+there gives a `.p12` without the key. So:
+
+1. If the certificate isn't in the login keychain yet, add it there:
+   `security import developerID_application.cer -k ~/Library/Keychains/login.keychain-db`.
+2. In Keychain Access, select the **login** keychain and **My Certificates**. Expand
+   "Developer ID Application: …": a private key must appear under it.
+3. Select the certificate row (not the key alone), then **File → Export Items…** as
+   **Personal Information Exchange (.p12)** with a strong password.
+4. Check it contains a key: `openssl pkcs12 -in Certificates.p12 -info -noout` asks for the
+   password and lists a *Shrouded Keybag* when the key is there (add `-legacy` if OpenSSL 3
+   reports an unsupported algorithm).
+5. Store it: `base64 -i Certificates.p12 | pbcopy`, paste as `APPLE_CERTIFICATE`, set
+   `APPLE_CERTIFICATE_PASSWORD`, keep both in 1Password, and delete the exported file.
+
 The Developer ID G2 intermediate certificate, which the signing certificate chains to, is public
 and committed as `scripts/certs/DeveloperIDG2CA.cer` (SHA-256
 `F1:6C:D3:C5:…:43:D2:DF:3A`, valid until September 2031). The workflow imports it with the
