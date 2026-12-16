@@ -206,7 +206,6 @@
   .prefs {
     display: grid;
     gap: 2px;
-    max-width: 780px;
     border-radius: 10px;
     background: var(--border);
     border: 1px solid var(--border);

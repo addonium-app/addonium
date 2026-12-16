@@ -136,13 +136,13 @@
       {/if}
     </section>
 
-    <section class="group wide">
+    <section class="group">
       <h2>Automatic checks</h2>
       <p class="hint">Off unless you switch them on. Addonium never installs anything by itself.</p>
       <PreferenceSettings sections={['appUpdates', 'addonUpdates']} />
     </section>
 
-    <section class="group wide">
+    <section class="group">
       <h2>Display</h2>
       <PreferenceSettings sections={['advanced']} />
     </section>
@@ -158,7 +158,7 @@
       </div>
     </section>
   {:else if active === 'sources'}
-    <section class="group wide">
+    <section class="group">
       <p class="hint">Where Addonium finds and updates addons, preferred first.</p>
       <SourceSetup />
     </section>
@@ -169,7 +169,7 @@
       <LauncherOrder />
     </section>
   {:else}
-    <section class="group wide">
+    <section class="group">
       <PreferenceSettings sections={['backups', 'sync']} />
     </section>
   {/if}
@@ -217,13 +217,10 @@
     padding-bottom: 24px;
   }
 
+  /* One width for every section, so cards line up across tabs. */
   .group {
-    max-width: 640px;
-    margin-top: 24px;
-  }
-
-  .group.wide {
     max-width: 820px;
+    margin-top: 24px;
   }
 
   h2 {
