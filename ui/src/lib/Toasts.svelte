@@ -47,9 +47,8 @@
     left: 50%;
     bottom: 24px;
     transform: translateX(-50%);
-    display: flex;
-    flex-direction: column;
-    align-items: center;
+    /* A one-column grid as wide as the widest toast: stacked toasts share one width. */
+    display: grid;
     gap: 8px;
     z-index: 100;
     pointer-events: none;
