@@ -237,6 +237,52 @@ async fn reveal_backup_folder(app: AppHandle) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+/// Removes this Mac's file from the sync folder, after the user confirms in a native dialog.
+/// Only that exact file is touched (see `addonium_core::remove_sync_file`). Returns
+/// `"removed"`, `"cancelled"` or `"none"` (no file there).
+#[tauri::command]
+async fn remove_sync_file(app: AppHandle) -> Result<String, String> {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+    let (folder, id) = with_store(&app, |store, _| {
+        let folder = store
+            .preferences()
+            .map_err(|e| e.to_string())?
+            .sync_folder
+            .ok_or_else(|| "No sync folder is chosen.".to_owned())?;
+        Ok((folder, store.machine_id().map_err(|e| e.to_string())?))
+    })
+    .await?;
+    let path = std::path::Path::new(&folder).join(addonium_core::sync_file_name(&id));
+    if std::fs::symlink_metadata(&path).is_err() {
+        return Ok("none".to_owned());
+    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.dialog()
+        .message(
+            "Other computers can no longer set themselves up from it. Your setup on this Mac \
+             isn't changed.",
+        )
+        .title("Remove this Mac's sync file?")
+        .kind(MessageDialogKind::Warning)
+        .buttons(MessageDialogButtons::OkCancelCustom(
+            "Remove".to_owned(),
+            "Cancel".to_owned(),
+        ))
+        .show(move |confirmed| {
+            let _ = tx.send(confirmed);
+        });
+    let confirmed = blocking(move || rx.recv().map_err(|e| e.to_string())).await?;
+    if !confirmed {
+        return Ok("cancelled".to_owned());
+    }
+    blocking(move || {
+        addonium_core::remove_sync_file(std::path::Path::new(&folder), &id)
+            .map(|removed| if removed { "removed" } else { "none" }.to_owned())
+            .map_err(|e| e.to_string())
+    })
+    .await
+}
+
 /// Shows the system folder picker and returns the chosen folder, if any.
 async fn pick_folder(app: &AppHandle, title: &str) -> Result<Option<String>, String> {
     use tauri_plugin_dialog::DialogExt;
@@ -590,6 +636,7 @@ pub fn run() {
             choose_backup_folder,
             backup_location,
             reveal_backup_folder,
+            remove_sync_file,
             open_help
         ])
         .run(tauri::generate_context!())

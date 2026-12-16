@@ -80,7 +80,10 @@ your choices. Another computer can then set itself up the same way.
 
 - It never contains your API keys or anything else secret.
 - Each computer writes its own file, so two computers never overwrite each other.
-- Choose **Don't sync** to stop.
+- Choose **Stop syncing** to stop writing to the folder. The file already there stays, so other
+  computers can still set themselves up from it.
+- Choose **Remove sync file** to delete this computer's file from the folder. Addonium asks you to
+  confirm first, and only ever removes this computer's own file, never other computers' files.
 
 !!! note "In development"
     Update checks, backups and the sync folder are being built. Your choices are saved now, and

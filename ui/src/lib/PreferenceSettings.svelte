@@ -11,10 +11,12 @@
     chooseBackupFolder,
     chooseSyncFolder,
     preferences,
+    removeSyncFile,
     revealBackupFolder,
     setPreferences,
     type Preferences,
   } from './api'
+  import { toast } from './toast.svelte'
 
   /** The groups of choices; Settings shows some per tab, setup shows all. */
   type Section = 'appUpdates' | 'addonUpdates' | 'beforeLaunch' | 'backups' | 'sync' | 'advanced'
@@ -70,6 +72,20 @@
     if (!prefs) return
     await save({ ...prefs, backupFolder: null })
     await refreshBackupLocation()
+  }
+
+  async function removeThisMachinesSyncFile() {
+    error = null
+    busy = true
+    try {
+      const outcome = await removeSyncFile()
+      if (outcome === 'removed') toast('This Mac’s sync file was removed.')
+      else if (outcome === 'none') toast('There’s no sync file from this Mac in that folder.')
+    } catch (e) {
+      error = typeof e === 'string' ? e : 'Couldn’t remove the sync file.'
+    } finally {
+      busy = false
+    }
   }
 
   async function showBackups() {
@@ -271,8 +287,9 @@
             <div class="actions">
               <button onclick={pickFolder} disabled={busy}>Change…</button>
               <button onclick={() => save({ ...p, syncFolder: null })} disabled={busy}>
-                Don’t sync
+                Stop syncing
               </button>
+              <button onclick={removeThisMachinesSyncFile} disabled={busy}>Remove sync file</button>
             </div>
           {:else}
             <div class="actions">

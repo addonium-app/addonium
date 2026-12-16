@@ -104,6 +104,9 @@ const LAST_UPDATE_CHECK: &str = "updates.lastCheckedMs";
 /// to milliseconds since the Unix epoch). Written by the addon update check (#20).
 const ADDON_CHECKS: &str = "addons.lastChecked";
 
+/// Setting key: this machine's random ID (spec §10), created on first use.
+const MACHINE_ID: &str = "machine.id";
+
 /// Setting key: the user's preferences (see [`crate::Preferences`]).
 const PREFERENCES: &str = "preferences";
 
@@ -433,6 +436,21 @@ impl Store {
             params![game_folder, addon, ignored],
         )?;
         Ok(())
+    }
+
+    /// This machine's ID for the sync folder: a random UUID, created the first time it's needed
+    /// and kept from then on. It identifies nothing about the machine or the user.
+    ///
+    /// # Errors
+    ///
+    /// Fails on a database error.
+    pub fn machine_id(&self) -> Result<String, StoreError> {
+        if let Some(id) = self.setting::<String>(MACHINE_ID)? {
+            return Ok(id);
+        }
+        let id = uuid::Uuid::new_v4().to_string();
+        self.set_setting(MACHINE_ID, &id)?;
+        Ok(id)
     }
 
     /// The user's preferences; the defaults setup proposes until they're saved.
@@ -910,6 +928,14 @@ mod tests {
         assert_eq!(forever.get("DBM-Challenges"), Some(&false));
         assert_eq!(forever.get("Questie"), Some(&false));
         assert_eq!(store.ignore_choices("_retail_").expect("read").len(), 1);
+    }
+
+    #[test]
+    fn machine_id_is_created_once() {
+        let store = Store::open_in_memory().expect("opens");
+        let first = store.machine_id().expect("id");
+        assert_eq!(store.machine_id().expect("id"), first);
+        assert!(uuid::Uuid::parse_str(&first).is_ok());
     }
 
     #[test]

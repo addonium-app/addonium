@@ -180,6 +180,14 @@ export function revealBackupFolder(): Promise<void> {
   return invoke('reveal_backup_folder')
 }
 
+/**
+ * Removes this Mac's file from the sync folder after a native confirmation. Resolves to
+ * 'removed', 'cancelled', or 'none' when there was no file.
+ */
+export function removeSyncFile(): Promise<'removed' | 'cancelled' | 'none'> {
+  return invoke<'removed' | 'cancelled' | 'none'>('remove_sync_file')
+}
+
 /** Help pages the app may open (the backend only accepts these). */
 export type HelpTopic = 'curseforge-console' | 'curseforge-api-keys' | 'wago-patreon'
 
