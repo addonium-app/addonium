@@ -12,6 +12,7 @@
     chooseSyncFolder,
     preferences,
     removeSyncFile,
+    syncFileExists,
     revealBackupFolder,
     setPreferences,
     type Preferences,
@@ -45,10 +46,26 @@
     }
   }
 
+  /** Whether this Mac's sync file is in the folder; checked when the section is shown. */
+  let syncFilePresent = $state(false)
+
+  async function refreshSyncFile() {
+    if (!sections.includes('sync') || !prefs?.syncFolder) {
+      syncFilePresent = false
+      return
+    }
+    try {
+      syncFilePresent = await syncFileExists()
+    } catch {
+      syncFilePresent = false
+    }
+  }
+
   onMount(async () => {
     try {
       prefs = await preferences()
       await refreshBackupLocation()
+      await refreshSyncFile()
     } catch {
       error = 'Couldn’t read your preferences.'
     }
@@ -75,6 +92,7 @@
   }
 
   async function removeThisMachinesSyncFile() {
+    if (!syncFilePresent) return
     error = null
     busy = true
     try {
@@ -85,7 +103,14 @@
       error = typeof e === 'string' ? e : 'Couldn’t remove the sync file.'
     } finally {
       busy = false
+      await refreshSyncFile()
     }
+  }
+
+  async function stopSyncing() {
+    if (!prefs) return
+    await save({ ...prefs, syncFolder: null })
+    syncFilePresent = false
   }
 
   async function showBackups() {
@@ -118,7 +143,10 @@
     const current = prefs
     try {
       const folder = await chooseSyncFolder()
-      if (folder) await save({ ...current, syncFolder: folder })
+      if (folder) {
+        await save({ ...current, syncFolder: folder })
+        await refreshSyncFile()
+      }
     } catch {
       error = 'Couldn’t open the folder picker.'
     }
@@ -286,10 +314,19 @@
             </p>
             <div class="actions">
               <button onclick={pickFolder} disabled={busy}>Change…</button>
-              <button onclick={() => save({ ...p, syncFolder: null })} disabled={busy}>
-                Stop syncing
+              <button onclick={stopSyncing} disabled={busy}>Stop syncing</button>
+              <!-- aria-disabled, not disabled: WebKit shows no tooltip on disabled buttons. -->
+              <button
+                onclick={removeThisMachinesSyncFile}
+                disabled={busy}
+                aria-disabled={!syncFilePresent}
+                class:unavailable={!syncFilePresent}
+                title={syncFilePresent
+                  ? 'Delete this Mac’s file from the sync folder'
+                  : 'There’s no sync file from this Mac in that folder yet'}
+              >
+                Remove sync file
               </button>
-              <button onclick={removeThisMachinesSyncFile} disabled={busy}>Remove sync file</button>
             </div>
           {:else}
             <div class="actions">
@@ -411,7 +448,8 @@
     cursor: pointer;
   }
 
-  button:disabled {
+  button:disabled,
+  button.unavailable {
     opacity: 0.6;
     cursor: default;
   }

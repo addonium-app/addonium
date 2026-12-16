@@ -180,6 +180,11 @@ export function revealBackupFolder(): Promise<void> {
   return invoke('reveal_backup_folder')
 }
 
+/** Whether this Mac's file exists in the sync folder (false when none is chosen). */
+export function syncFileExists(): Promise<boolean> {
+  return invoke<boolean>('sync_file_exists')
+}
+
 /**
  * Removes this Mac's file from the sync folder after a native confirmation. Resolves to
  * 'removed', 'cancelled', or 'none' when there was no file.

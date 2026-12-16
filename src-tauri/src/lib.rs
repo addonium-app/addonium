@@ -237,6 +237,20 @@ async fn reveal_backup_folder(app: AppHandle) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+/// Whether this Mac's file exists in the sync folder (false when no folder is chosen). Read-only.
+#[tauri::command]
+async fn sync_file_exists(app: AppHandle) -> Result<bool, String> {
+    with_store(&app, |store, _| {
+        let Some(folder) = store.preferences().map_err(|e| e.to_string())?.sync_folder else {
+            return Ok(false);
+        };
+        let id = store.machine_id().map_err(|e| e.to_string())?;
+        let path = std::path::Path::new(&folder).join(addonium_core::sync_file_name(&id));
+        Ok(std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_file()))
+    })
+    .await
+}
+
 /// Removes this Mac's file from the sync folder, after the user confirms in a native dialog.
 /// Only that exact file is touched (see `addonium_core::remove_sync_file`). Returns
 /// `"removed"`, `"cancelled"` or `"none"` (no file there).
@@ -637,6 +651,7 @@ pub fn run() {
             backup_location,
             reveal_backup_folder,
             remove_sync_file,
+            sync_file_exists,
             open_help
         ])
         .run(tauri::generate_context!())
