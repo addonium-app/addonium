@@ -9,6 +9,8 @@
   import {
     addonScan,
     addonsLastChecked,
+    preferences,
+    setAddonIgnored,
     launcherGames,
     openSourceLink,
     type AddonScan,
@@ -29,6 +31,37 @@
   let scan = $state<AddonScan | null>(null)
   /** When this game version's addons were last checked for updates (ms), if ever. */
   let lastChecked = $state<number | null>(null)
+  /** Folder-level detail is for troubleshooting; most players don't need it (#118). */
+  let showAdvanced = $state(false)
+  let ignoreError = $state<string | null>(null)
+
+  const ignoredCount = $derived((scan?.addons ?? []).filter((a) => a.ignored).length)
+
+  onMount(() => {
+    preferences()
+      .then((p) => {
+        showAdvanced = p.showAdvancedAddonInfo
+      })
+      .catch(() => {
+        // Keep the simple view.
+      })
+  })
+
+  async function setIgnored(id: string, ignored: boolean) {
+    const folder = selected
+    const current = scan
+    if (!folder || !current) return
+    const addon = current.addons.find((a) => a.id === id)
+    if (!addon) return
+    addon.ignored = ignored
+    ignoreError = null
+    try {
+      await setAddonIgnored(folder, id, ignored)
+    } catch {
+      addon.ignored = !ignored
+      ignoreError = 'Couldn’t save that change. Try again.'
+    }
+  }
   let error = $state<string | null>(null)
   let linkError = $state<string | null>(null)
   let query = $state('')
@@ -168,7 +201,8 @@
     </div>
   {:else}
     <p class="muted status-line">
-      {plural(scan.addons.length, 'addon')} · {plural(folderCount, 'folder')}
+      {plural(scan.addons.length, 'addon')}{#if ignoredCount > 0}&nbsp;({ignoredCount} ignored){/if}{#if showAdvanced}
+        · {plural(folderCount, 'folder')}{/if}
       {#if query && filtered.length !== scan.addons.length}· {filtered.length} shown{/if}
       <span class="checked">
         {#if lastChecked === null}
@@ -179,6 +213,7 @@
       </span>
     </p>
     {#if linkError}<p class="error" role="alert">{linkError}</p>{/if}
+    {#if ignoreError}<p class="error" role="alert">{ignoreError}</p>{/if}
     <div class="list">
       <div class="row head" aria-hidden="true">
         <span></span>
@@ -190,11 +225,14 @@
       </div>
       <ul>
         {#each filtered as a (a.id)}
-          <li>
+          <li class:ignored={a.ignored}>
             <details>
               <summary class="row">
                 <StatusIcon status={a.status} />
-                <span class="title">{a.title}</span>
+                <span class="title">
+                  {a.title}
+                  {#if a.ignored}<span class="tag">Ignored</span>{/if}
+                </span>
                 <span class="cell">{a.version ?? '—'}</span>
                 <span class="cell">{date(a.updatedAtSourceMs)}</span>
                 <span class="cell">{date(a.updatedLocallyMs)}</span>
@@ -226,19 +264,36 @@
                     matched to its source.
                   </p>
                 {/if}
-                <table>
-                  <caption class="muted">{plural(a.folders.length, 'folder')}</caption>
-                  <thead><tr><th>Folder</th><th>Why it's here</th><th>TOC</th></tr></thead>
-                  <tbody>
-                    {#each a.folders as f (f.name)}
-                      <tr>
-                        <td class="mono">{f.name}</td>
-                        <td>{reasonText[f.reason]}</td>
-                        <td class="mono">{f.tocFile}</td>
-                      </tr>
-                    {/each}
-                  </tbody>
-                </table>
+                <label class="ignore">
+                  <input
+                    type="checkbox"
+                    checked={a.ignored}
+                    onchange={(e) => setIgnored(a.id, e.currentTarget.checked)}
+                  />
+                  Ignore this addon
+                </label>
+                <p class="muted hint">
+                  {#if a.status === 'notForThisVersion'}
+                    It isn’t made for this game version, so it’s ignored unless you change this.
+                  {:else}
+                    Addonium won’t check or update it. Useful if another program manages it.
+                  {/if}
+                </p>
+                {#if showAdvanced}
+                  <table>
+                    <caption class="muted">{plural(a.folders.length, 'folder')}</caption>
+                    <thead><tr><th>Folder</th><th>Why it's here</th><th>TOC</th></tr></thead>
+                    <tbody>
+                      {#each a.folders as f (f.name)}
+                        <tr>
+                          <td class="mono">{f.name}</td>
+                          <td>{reasonText[f.reason]}</td>
+                          <td class="mono">{f.tocFile}</td>
+                        </tr>
+                      {/each}
+                    </tbody>
+                  </table>
+                {/if}
               </div>
             </details>
           </li>
@@ -361,6 +416,34 @@
 
   summary.row::-webkit-details-marker {
     display: none;
+  }
+
+  /* Ignored addons stay listed, dimmed (#117). */
+  li.ignored summary {
+    opacity: 0.55;
+  }
+
+  .tag {
+    margin-left: 6px;
+    padding: 1px 6px;
+    border-radius: 6px;
+    font-size: 11px;
+    font-weight: 500;
+    background: color-mix(in srgb, var(--fg) 10%, transparent);
+    color: var(--muted);
+  }
+
+  .ignore {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 10px;
+    font-weight: 500;
+  }
+
+  .detail > .hint {
+    margin: 2px 0 8px;
+    font-size: 12px;
   }
 
   .title {

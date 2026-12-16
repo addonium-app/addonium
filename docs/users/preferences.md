@@ -48,6 +48,12 @@ folder. Before Addonium installs, updates or removes addons, it copies that fold
 go back if something goes wrong. Choose how many backups to keep for each game version (3, 5,
 10 or 20). Older ones are removed.
 
+## Addon details
+
+**Show advanced addon information** (off unless you turn it on, in **Settings → General**). Shows
+folder counts and how each addon's folders were grouped, in the Addons pane. Useful for
+troubleshooting; most players don't need it.
+
 ## Sync folder
 
 **Optional.** Choose a folder that Dropbox, OneDrive, iCloud Drive or a similar service keeps in

@@ -142,6 +142,11 @@
       <PreferenceSettings sections={['appUpdates', 'addonUpdates']} />
     </section>
 
+    <section class="group wide">
+      <h2>Display</h2>
+      <PreferenceSettings sections={['advanced']} />
+    </section>
+
     <section class="group">
       <h2>Setup</h2>
       <div class="row">

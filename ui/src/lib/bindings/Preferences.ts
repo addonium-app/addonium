@@ -24,4 +24,8 @@ backupsKeep: number,
 /**
  * Where to keep a syncable export of the setup (spec §10), if anywhere.
  */
-syncFolder: string | null, };
+syncFolder: string | null, 
+/**
+ * Show folder-level detail in the Addons pane (folder counts and how folders were grouped).
+ */
+showAdvancedAddonInfo: boolean, };

@@ -301,6 +301,7 @@ async fn set_launcher_order(app: AppHandle, order: Vec<String>) -> Result<(), St
 #[tauri::command]
 async fn addon_scan(app: AppHandle, folder: String) -> Result<AddonScan, String> {
     let cache = app.state::<Arc<Mutex<ScanCache>>>().inner().clone();
+    let store = store(&app);
     blocking(move || {
         let game = discover_all()?
             .into_iter()
@@ -310,10 +311,55 @@ async fn addon_scan(app: AppHandle, folder: String) -> Result<AddonScan, String>
         let Some(addons_dir) = game.addons_dir else {
             return Ok(AddonScan::default());
         };
-        cache
+        let mut scan = cache
             .lock()
             .map_err(|_| "the addon cache is unavailable".to_owned())?
             .scan(std::path::Path::new(&addons_dir), game.version.as_deref())
+            .map_err(|e| e.to_string())?;
+        let choices = store
+            .lock()
+            .map_err(|_| "the state database is unavailable".to_owned())?
+            .ignore_choices(&folder)
+            .map_err(|e| e.to_string())?;
+        scan.apply_ignore_choices(&choices);
+        Ok(scan)
+    })
+    .await
+}
+
+/// Records whether Addonium should leave an addon alone (no matching, update checks or
+/// updates). Only accepts a game version discovery finds and an addon its scan contains
+/// (validated IPC input).
+#[tauri::command]
+async fn set_addon_ignored(
+    app: AppHandle,
+    folder: String,
+    addon: String,
+    ignored: bool,
+) -> Result<(), String> {
+    let cache = app.state::<Arc<Mutex<ScanCache>>>().inner().clone();
+    let store = store(&app);
+    blocking(move || {
+        let game = discover_all()?
+            .into_iter()
+            .flat_map(|i| i.game_versions)
+            .find(|g| g.folder == folder)
+            .ok_or_else(|| format!("unknown game version: {folder}"))?;
+        let addons_dir = game
+            .addons_dir
+            .ok_or_else(|| "this game version has no addons folder".to_owned())?;
+        let scan = cache
+            .lock()
+            .map_err(|_| "the addon cache is unavailable".to_owned())?
+            .scan(std::path::Path::new(&addons_dir), game.version.as_deref())
+            .map_err(|e| e.to_string())?;
+        if !scan.addons.iter().any(|a| a.id == addon) {
+            return Err(format!("unknown addon: {addon}"));
+        }
+        store
+            .lock()
+            .map_err(|_| "the state database is unavailable".to_owned())?
+            .set_addon_ignored(&folder, &addon, ignored)
             .map_err(|e| e.to_string())
     })
     .await
@@ -476,6 +522,7 @@ pub fn run() {
             check_for_update,
             last_update_check,
             addons_last_checked,
+            set_addon_ignored,
             install_update,
             source_setup,
             save_source_key,

@@ -64,6 +64,11 @@ export function addonScan(folder: string): Promise<AddonScan> {
   return invoke<AddonScan>('addon_scan', { folder })
 }
 
+/** Records whether Addonium should leave an addon alone in this game version. */
+export function setAddonIgnored(folder: string, addon: string, ignored: boolean): Promise<void> {
+  return invoke('set_addon_ignored', { folder, addon, ignored })
+}
+
 /** Opens a source page in the browser (only links the scan generated are accepted). */
 export function openSourceLink(url: string): Promise<void> {
   return invoke('open_source_link', { url })

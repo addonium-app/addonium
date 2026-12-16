@@ -68,7 +68,7 @@ pub const BACKUPS_KEEP: std::ops::RangeInclusive<u8> = 1..=20;
 /// The user's choices from the preferences step of setup (and Settings). Features that make
 /// network calls on their own (update checks) only run when switched on here (hard rule 8).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", default)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct Preferences {
     /// Check `addonium.app` for a new Addonium version, at most once a day (spec §9).
@@ -81,6 +81,8 @@ pub struct Preferences {
     pub backups_keep: u8,
     /// Where to keep a syncable export of the setup (spec §10), if anywhere.
     pub sync_folder: Option<String>,
+    /// Show folder-level detail in the Addons pane (folder counts and how folders were grouped).
+    pub show_advanced_addon_info: bool,
 }
 
 impl Default for Preferences {
@@ -93,6 +95,7 @@ impl Default for Preferences {
             backups: true,
             backups_keep: 5,
             sync_folder: None,
+            show_advanced_addon_info: false,
         }
     }
 }
@@ -126,6 +129,17 @@ impl Preferences {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preferences_saved_before_a_field_existed_still_load() {
+        let older = r#"{"checkAppUpdates":true,"checkAddonsOnStart":false,"backups":true,"backupsKeep":5,"syncFolder":null}"#;
+        let loaded: Preferences = serde_json::from_str(older).expect("loads");
+        assert!(loaded.check_app_updates);
+        assert!(
+            !loaded.show_advanced_addon_info,
+            "new field takes its default"
+        );
+    }
 
     #[test]
     fn validates_preferences() {

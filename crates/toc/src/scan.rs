@@ -65,7 +65,7 @@ fn folder_time_ms(dir: &Path) -> Option<f64> {
 }
 
 fn row_status(load_allowed: Option<bool>, interface: InterfaceStatus) -> AddonStatus {
-    if load_allowed == Some(false) {
+    if load_allowed == Some(false) || interface == InterfaceStatus::OtherVersions {
         AddonStatus::NotForThisVersion
     } else if interface == InterfaceStatus::OutOfDate {
         AddonStatus::OutOfDate
@@ -88,6 +88,7 @@ fn best_status(statuses: impl Iterator<Item = InterfaceStatus>) -> InterfaceStat
         InterfaceStatus::Current => 0,
         InterfaceStatus::OutOfDate => 1,
         InterfaceStatus::Unknown => 2,
+        InterfaceStatus::OtherVersions => 3,
     };
     statuses
         .min_by_key(rank)
@@ -98,6 +99,7 @@ fn status(c: Compatibility) -> InterfaceStatus {
     match c {
         Compatibility::Current => InterfaceStatus::Current,
         Compatibility::OutOfDate => InterfaceStatus::OutOfDate,
+        Compatibility::OtherVersions => InterfaceStatus::OtherVersions,
         Compatibility::Unknown => InterfaceStatus::Unknown,
     }
 }
@@ -199,6 +201,7 @@ pub fn scan_addons(addons_dir: &Path, game_version: Option<&str>) -> std::io::Re
                 links,
                 folders,
                 ambiguous_with: group.ambiguous_with,
+                ignored: false,
             })
         })
         .collect();
@@ -330,13 +333,20 @@ mod tests {
                 .iter()
                 .all(|a| a.interface_status == InterfaceStatus::Current)
         );
-        let other = scan_addons(&dir, Some("1.15.9")).expect("scans");
+        // A newer Forever patch: same game version family, older interface → out of date.
+        let newer = scan_addons(&dir, Some("1.60.2")).expect("scans");
         assert!(
-            other
+            newer
                 .addons
                 .iter()
                 .all(|a| a.interface_status == InterfaceStatus::OutOfDate)
         );
+        // Classic Era: the fixtures list only Forever → not for this game version.
+        let other = scan_addons(&dir, Some("1.15.9")).expect("scans");
+        assert!(other.addons.iter().all(|a| {
+            a.interface_status == InterfaceStatus::OtherVersions
+                && a.status == AddonStatus::NotForThisVersion
+        }));
         let unknown = scan_addons(&dir, None).expect("scans");
         assert!(
             unknown

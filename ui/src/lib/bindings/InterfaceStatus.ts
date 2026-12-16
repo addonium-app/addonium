@@ -3,4 +3,4 @@
 /**
  * How an addon's TOC `## Interface` relates to the game version.
  */
-export type InterfaceStatus = "current" | "outOfDate" | "unknown";
+export type InterfaceStatus = "current" | "outOfDate" | "otherVersions" | "unknown";
