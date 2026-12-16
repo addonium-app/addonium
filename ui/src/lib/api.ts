@@ -8,6 +8,7 @@ import type { AddonReview } from './bindings/AddonReview'
 import type { AddonScan } from './bindings/AddonScan'
 import type { AddonStatus } from './bindings/AddonStatus'
 import type { AppInfo } from './bindings/AppInfo'
+import type { CheckProgress } from './bindings/CheckProgress'
 import type { GameVersion } from './bindings/GameVersion'
 import type { GroupReason } from './bindings/GroupReason'
 import type { InstalledAddon } from './bindings/InstalledAddon'
@@ -29,6 +30,7 @@ export type {
   AddonCheck,
   AddonFolder,
   AddonReview,
+  CheckProgress,
   AddonScan,
   AddonStatus,
   AppInfo,
@@ -83,8 +85,14 @@ export function setAddonIgnored(folder: string, addon: string, ignored: boolean)
  * Matches the game version's addons (ignored ones skipped) to source projects, asking each
  * enabled source directly. Only call it because the user asked (hard rule 8).
  */
-export function checkAddons(folder: string): Promise<AddonCheck> {
-  return invoke<AddonCheck>('check_addons', { folder })
+export function checkAddons(
+  folder: string,
+  onProgress: (progress: CheckProgress) => void = () => {},
+): Promise<AddonCheck> {
+  // Each addon's review as soon as it's known, so the list fills in row by row.
+  const channel = new Channel<CheckProgress>()
+  channel.onmessage = onProgress
+  return invoke<AddonCheck>('check_addons', { folder, onProgress: channel })
 }
 
 /** This session's last check for the game version plus every confirmed mapping. No network. */

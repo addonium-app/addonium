@@ -130,13 +130,25 @@ pub fn assess(
     }
 }
 
+/// Whether [`fetch_releases`] can ask `source` at all.
+#[must_use]
+pub fn can_fetch(clients: &Clients, source: Source) -> bool {
+    match source {
+        Source::Curseforge => clients.curseforge.is_some(),
+        Source::Wago => clients.wago.is_some(),
+        Source::Wowinterface => clients.wowinterface.is_some(),
+        Source::Github => false,
+    }
+}
+
 /// Recent releases for each mapping whose source has a client, by source and project (each
-/// project is asked once). Sources that failed are reported once each; the others' results
-/// still count.
+/// project is asked once). `on_found` hears about each project's releases as they arrive.
+/// Sources that failed are reported once each; the others' results still count.
 pub async fn fetch_releases(
     clients: &Clients,
     family: ClientFamily,
     mappings: &[Mapping],
+    on_found: &mut dyn FnMut(Source, &str, &[Release]),
 ) -> (
     HashMap<(Source, String), Vec<Release>>,
     Vec<(Source, SourceError)>,
@@ -151,7 +163,7 @@ pub async fn fetch_releases(
             wanted.push(key);
         }
     }
-    let results: Vec<(Source, String, Option<ReleasesResult>)> = stream::iter(wanted)
+    let mut results = stream::iter(wanted)
         .map(|(source, project)| async move {
             let outcome = match source {
                 Source::Curseforge => match &clients.curseforge {
@@ -171,15 +183,15 @@ pub async fn fetch_releases(
             };
             (source, project, outcome)
         })
-        .buffer_unordered(CONCURRENCY)
-        .collect()
-        .await;
+        .buffer_unordered(CONCURRENCY);
 
     let mut found = HashMap::new();
     let mut failures: Vec<(Source, SourceError)> = Vec::new();
-    for (source, project, outcome) in results {
+    while let Some((source, project, outcome)) = results.next().await {
+        let outcome: Option<ReleasesResult> = outcome;
         match outcome {
             Some(Ok(releases)) => {
+                on_found(source, &project, &releases);
                 found.insert((source, project), releases);
             }
             Some(Err(e)) if !failures.iter().any(|(s, _)| *s == source) => {

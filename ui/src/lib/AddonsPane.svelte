@@ -58,6 +58,8 @@
   /** Whether this game version was checked this session, so an empty review means "not found". */
   let checkedNow = $state(false)
   let checking = $state(false)
+  /** Rows the running check hasn't finished with yet. */
+  let waiting = $state<Record<string, true>>({})
   /** An addon whose source is being confirmed or forgotten. */
   let saving = $state<string | null>(null)
   /** The proposal picked in each addon's source menu (`source:projectId`), when changed. */
@@ -157,8 +159,17 @@
     const folder = selected
     if (!folder || checking) return
     checking = true
+    waiting = Object.fromEntries(
+      (scan?.addons ?? []).filter((a) => !a.ignored).map((a) => [a.id, true] as const),
+    )
     try {
-      const result = await checkAddons(folder)
+      const result = await checkAddons(folder, ({ review, pending }) => {
+        if (selected !== folder) return
+        reviews[review.addon] = review
+        if (!pending) {
+          waiting = Object.fromEntries(Object.entries(waiting).filter(([k]) => k !== review.addon))
+        }
+      })
       const list = await addonReviews(folder)
       if (selected !== folder) return
       lastChecked = result.checkedMs
@@ -176,6 +187,7 @@
       toast(typeof e === 'string' ? e : 'Couldn’t check the addons. Try again.', 'error')
     } finally {
       checking = false
+      waiting = {}
     }
   }
 
@@ -462,7 +474,12 @@
           </span>
         </div>
         {#if toConfirm > 0}
-          <button class="primary" disabled={saving !== null} onclick={confirmAll}>
+          <button
+            class="primary"
+            disabled={saving !== null || checking}
+            title={checking ? 'Available when the check finishes' : undefined}
+            onclick={confirmAll}
+          >
             Confirm {toConfirm === 1 ? 'it' : `all ${String(toConfirm)}`}
           </button>
         {/if}
@@ -486,7 +503,13 @@
           <li class:ignored={a.ignored}>
             <details ontoggle={revealDetails}>
               <summary class="row">
-                <StatusIcon status={rowStatus(a, r)} />
+                {#if checking && waiting[a.id]}
+                  <span class="spin row-spin" title="Checking…">
+                    <LoaderCircle size={18} aria-label="Checking" />
+                  </span>
+                {:else}
+                  <StatusIcon status={rowStatus(a, r)} />
+                {/if}
                 <span class="title">
                   <span class="disclosure" aria-hidden="true"><ChevronRight size={14} /></span>
                   {displayTitle(a)}
@@ -639,21 +662,24 @@
                         {#if shown && !(r.confirmed && proposalKey(r.confirmed) === proposalKey(shown))}
                           <button
                             class="primary"
-                            disabled={saving !== null}
+                            disabled={saving !== null || checking}
                             onclick={() => confirm(a.id, shown)}
                           >
                             {r.confirmed ? 'Use this source' : 'Confirm'}
                           </button>
                         {/if}
                         {#if r.confirmed}
-                          <button disabled={saving !== null} onclick={() => forget(a.id)}>
+                          <button
+                            disabled={saving !== null || checking}
+                            onclick={() => forget(a.id)}
+                          >
                             Forget
                           </button>
                         {/if}
                       </div>
                     {:else if r?.confirmed}
                       <div class="pick">
-                        <button disabled={saving !== null} onclick={() => forget(a.id)}>
+                        <button disabled={saving !== null || checking} onclick={() => forget(a.id)}>
                           Forget
                         </button>
                       </div>
@@ -799,6 +825,11 @@
 
   .check:disabled {
     cursor: progress;
+  }
+
+  .row-spin {
+    justify-self: center;
+    color: var(--muted);
   }
 
   .spin {

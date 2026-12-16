@@ -235,6 +235,12 @@ prepared shows none until the next check. The Addons pane derives the row
 icon and "updated at source" from it. Like everything else from sources, it's kept in memory
 only (ADR-0010).
 
+**Progress:** a check streams `CheckProgress` messages over a Tauri channel (`on_progress`):
+each addon's review once matching settles it (right after gathering, or when its name search
+returns), with `pending` set if a release lookup follows, then again when that lookup returns.
+The pane fills rows in from them; the final `AddonCheck` is authoritative and is what the
+session cache and confirmation commands use, so confirming waits until the check is done.
+
 The match runs on a blocking thread with `block_on`. rustc can't prove the pipeline's future is
 `Send`, because its closures take borrowed IDs inside `buffer_unordered`
 (rust-lang/rust#102211).

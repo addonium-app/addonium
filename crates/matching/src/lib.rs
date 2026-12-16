@@ -14,9 +14,9 @@ pub use fingerprint::{
 };
 pub use pipeline::{
     AddonInput, AddonMatch, Candidate, Clients, Evidence, FolderInput, LocalState, MatchReport,
-    decide, gather, match_addons,
+    decide, gather, match_addons, match_addons_progressively,
 };
-pub use review::{CheckRun, attach_updates, check, current_reviews, review, reviews};
+pub use review::{CheckRun, CheckScope, attach_updates, check, current_reviews, review, reviews};
 
 #[cfg(test)]
 mod live {

@@ -663,7 +663,11 @@ fn find_game(folder: &str) -> Result<(GameVersion, std::path::PathBuf), String> 
 /// channel with what's installed. Only called because the user asked (hard rule 8). Each enabled source
 /// is asked directly with the user's own key (hard rule 4); one failing doesn't stop the others.
 #[tauri::command]
-async fn check_addons(app: AppHandle, folder: String) -> Result<AddonCheck, String> {
+async fn check_addons(
+    app: AppHandle,
+    folder: String,
+    on_progress: tauri::ipc::Channel<addonium_core::CheckProgress>,
+) -> Result<AddonCheck, String> {
     use addonium_matching::{AddonInput, Clients};
     use addonium_toc::{ClientFamily, interface_from_version};
 
@@ -741,13 +745,19 @@ async fn check_addons(app: AppHandle, folder: String) -> Result<AddonCheck, Stri
     let check_folder = folder.clone();
     let run = blocking(move || {
         Ok(tauri::async_runtime::block_on(addonium_matching::check(
-            &check_folder,
             &clients,
-            family,
-            &addons,
-            &imported,
-            &order,
-            &mappings,
+            addonium_matching::CheckScope {
+                game_folder: &check_folder,
+                family,
+                addons: &addons,
+                imported: &imported,
+                order: &order,
+                mappings: &mappings,
+            },
+            // The UI may have moved on; a lost progress message only delays a row.
+            &|progress| {
+                let _ = on_progress.send(progress);
+            },
         )))
     })
     .await?;

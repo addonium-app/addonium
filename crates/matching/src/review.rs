@@ -8,7 +8,8 @@
 use std::collections::HashMap;
 
 use addonium_core::{
-    AddonReview, Channel, Confidence, ConfirmedSource, LocalStatus, Mapping, Proposal, Source,
+    AddonReview, Channel, CheckProgress, Confidence, ConfirmedSource, LocalStatus, Mapping,
+    Proposal, Source,
 };
 use addonium_sources::Secret;
 use addonium_sources::curseforge::Curseforge;
@@ -201,6 +202,19 @@ pub fn attach_updates(
     releases: &HashMap<(Source, String), Vec<Release>>,
 ) {
     for review in reviews {
+        attach_update(review, matches, prospective, versions, releases);
+    }
+}
+
+/// [`attach_updates`] for one review.
+fn attach_update(
+    review: &mut AddonReview,
+    matches: &[AddonMatch],
+    prospective: &[Mapping],
+    versions: &HashMap<String, Option<String>>,
+    releases: &HashMap<(Source, String), Vec<Release>>,
+) {
+    {
         let local = matches
             .iter()
             .find(|m| m.addon == review.addon)
@@ -231,33 +245,77 @@ pub struct CheckRun {
     pub failures: Vec<(Source, SourceError)>,
 }
 
+/// What [`check`] checks.
+#[derive(Debug, Clone, Copy)]
+pub struct CheckScope<'a> {
+    /// The game version's folder name, such as `_retail_`.
+    pub game_folder: &'a str,
+    pub family: ClientFamily,
+    /// The addons to check (ignored ones left out), with their TOC versions.
+    pub addons: &'a [(AddonInput, Option<String>)],
+    pub imported: &'a [ImportedRecord],
+    /// The user's source order.
+    pub order: &'a [Source],
+    /// The game version's stored mappings.
+    pub mappings: &'a [Mapping],
+}
+
 /// Checks a game version's addons: matches them, then fetches the releases of the confirmed
-/// and preselected sources and compares them with what's installed. `addons` are the addons to
-/// check (ignored ones left out) with their TOC versions; `mappings` are the game version's
-/// stored mappings.
+/// and preselected sources and compares them with what's installed. `on_progress` hears about
+/// each addon as soon as its review is known, and again when its release lookup returns.
 pub async fn check(
-    game_folder: &str,
     clients: &Clients,
-    family: ClientFamily,
-    addons: &[(AddonInput, Option<String>)],
-    imported: &[ImportedRecord],
-    order: &[Source],
-    mappings: &[Mapping],
+    scope: CheckScope<'_>,
+    on_progress: &(dyn Fn(CheckProgress) + Sync),
 ) -> CheckRun {
+    let CheckScope {
+        game_folder,
+        family,
+        addons,
+        imported,
+        order,
+        mappings,
+    } = scope;
     let inputs: Vec<AddonInput> = addons.iter().map(|(a, _)| a.clone()).collect();
     let versions: HashMap<String, Option<String>> = addons
         .iter()
         .map(|(a, v)| (a.addon.clone(), v.clone()))
         .collect();
-    let report = crate::match_addons(clients, family, &inputs, imported, order).await;
+    let on_match = |found: &AddonMatch| {
+        let mapping = mappings.iter().find(|m| m.addon == found.addon);
+        let review = review(found, mapping, order);
+        let pending = prospective_mappings(game_folder, std::slice::from_ref(&review), mappings)
+            .iter()
+            .any(|m| m.addon == review.addon && crate::updates::can_fetch(clients, m.source));
+        on_progress(CheckProgress { review, pending });
+    };
+    let report =
+        crate::match_addons_progressively(clients, family, &inputs, imported, order, &on_match)
+            .await;
     let mut reviews = reviews(&report.matches, mappings, order);
     // Only addons that were checked: ignored ones keep no update information.
     let prospective: Vec<Mapping> = prospective_mappings(game_folder, &reviews, mappings)
         .into_iter()
         .filter(|m| versions.contains_key(&m.addon))
         .collect();
+    let mut arrived: HashMap<(Source, String), Vec<Release>> = HashMap::new();
+    let mut on_found = |source: Source, project: &str, found: &[Release]| {
+        arrived.insert((source, project.to_owned()), found.to_vec());
+        for m in prospective
+            .iter()
+            .filter(|m| m.source == source && m.project_id == project)
+        {
+            if let Some(review) = reviews.iter_mut().find(|r| r.addon == m.addon) {
+                attach_update(review, &report.matches, &prospective, &versions, &arrived);
+                on_progress(CheckProgress {
+                    review: review.clone(),
+                    pending: false,
+                });
+            }
+        }
+    };
     let (releases, release_failures) =
-        crate::updates::fetch_releases(clients, family, &prospective).await;
+        crate::updates::fetch_releases(clients, family, &prospective, &mut on_found).await;
     attach_updates(
         &mut reviews,
         &report.matches,

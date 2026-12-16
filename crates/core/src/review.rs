@@ -150,6 +150,17 @@ pub struct SourceFailure {
     pub message: String,
 }
 
+/// One addon's review, sent while a check runs as soon as it's known, so the list fills in row
+/// by row. The check's final [`AddonCheck`] is authoritative.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct CheckProgress {
+    pub review: AddonReview,
+    /// Its latest release is still being looked up; another message follows when it's found.
+    pub pending: bool,
+}
+
 /// The outcome of checking one game version's addons.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
