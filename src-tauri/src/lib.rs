@@ -14,6 +14,7 @@ use addonium_sources::SecretStore;
 use addonium_sources::setup;
 use addonium_toc::ScanCache;
 use base64::Engine as _;
+use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_updater::{Error as UpdaterError, UpdaterExt};
 
@@ -354,37 +355,79 @@ async fn game_icon(folder: String) -> Result<Option<String>, String> {
     .await
 }
 
-/// Checks `https://addonium.app/updates/latest.json` (ADR-0008) for a newer version.
+/// Checks `https://addonium.app/updates/latest.json` (ADR-0008) for a newer version, and records
+/// when a check succeeded.
 ///
-/// Only ever called because the user asked (hard rule 8). A missing manifest (no release yet,
-/// HTTP 404) means "no update", not an error; network failures are reported as errors.
+/// Only called because the user asked, or because they switched automatic checks on (hard
+/// rule 8, spec §9). A missing manifest (no release yet, HTTP 404) means "no update", not an
+/// error; network failures are reported as errors.
 #[tauri::command]
 async fn check_for_update(app: AppHandle) -> Result<Option<UpdateInfo>, String> {
     let updater = app.updater().map_err(|e| e.to_string())?;
-    match updater.check().await {
-        Ok(Some(update)) => Ok(Some(UpdateInfo {
+    let found = match updater.check().await {
+        Ok(Some(update)) => Some(UpdateInfo {
             version: update.version.clone(),
             notes: update.body.clone(),
             date: update.date.map(|d| d.to_string()),
-        })),
-        Ok(None) | Err(UpdaterError::ReleaseNotFound) => Ok(None),
-        Err(e) => Err(e.to_string()),
-    }
+        }),
+        Ok(None) | Err(UpdaterError::ReleaseNotFound) => None,
+        Err(e) => return Err(e.to_string()),
+    };
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0.0, |d| d.as_secs_f64() * 1000.0);
+    with_store(&app, move |store, _| {
+        store
+            .set_last_update_check(now_ms)
+            .map_err(|e| e.to_string())
+    })
+    .await?;
+    Ok(found)
+}
+
+/// When the last successful app update check happened (milliseconds since the epoch), if ever.
+#[tauri::command]
+async fn last_update_check(app: AppHandle) -> Result<Option<f64>, String> {
+    with_store(&app, |store, _| {
+        store.last_update_check().map_err(|e| e.to_string())
+    })
+    .await
 }
 
 /// Downloads, verifies (against the bundled public key) and installs the update, then restarts.
+/// Download progress is reported as a percentage on `progress`, so the UI can show it without
+/// blocking anything.
 ///
 /// Only runs after the user clicks Install (spec §9: installing is never automatic).
 #[tauri::command]
-async fn install_update(app: AppHandle) -> Result<(), String> {
+async fn install_update(app: AppHandle, progress: Channel<u8>) -> Result<(), String> {
     let updater = app.updater().map_err(|e| e.to_string())?;
     let update = updater
         .check()
         .await
         .map_err(|e| e.to_string())?
         .ok_or_else(|| "No update is available any more.".to_string())?;
+    let finished = progress.clone();
+    let mut downloaded: u64 = 0;
+    let mut last_sent: Option<u8> = None;
     update
-        .download_and_install(|_, _| {}, || {})
+        .download_and_install(
+            move |chunk, total| {
+                downloaded = downloaded.saturating_add(chunk as u64);
+                if let Some(total) = total.filter(|t| *t > 0) {
+                    let percent = u8::try_from((downloaded.saturating_mul(100) / total).min(100))
+                        .unwrap_or(100);
+                    // Only send when the whole percentage changes.
+                    if last_sent != Some(percent) {
+                        last_sent = Some(percent);
+                        let _ = progress.send(percent);
+                    }
+                }
+            },
+            move || {
+                let _ = finished.send(100);
+            },
+        )
         .await
         .map_err(|e| e.to_string())?;
     app.restart()
@@ -420,6 +463,7 @@ pub fn run() {
             addon_scan,
             open_source_link,
             check_for_update,
+            last_update_check,
             install_update,
             source_setup,
             save_source_key,

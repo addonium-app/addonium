@@ -48,6 +48,8 @@ body {
 .shell {
   display: grid;
   grid-template-columns: 200px 1fr;
+  /* Panes above, the status bar across the bottom. */
+  grid-template-rows: minmax(0, 1fr) auto;
   height: 100vh;
 }
 
@@ -62,6 +64,8 @@ body {
 }
 
 .sidebar {
+  /* Full height: the status bar sits under the main pane only. */
+  grid-row: 1 / -1;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -120,12 +124,6 @@ body {
   gap: 2px;
   padding-top: 10px;
   border-top: 1px solid var(--border);
-}
-
-.version {
-  padding: 6px 10px 0;
-  color: var(--muted);
-  font-size: 12px;
 }
 
 .upcoming {

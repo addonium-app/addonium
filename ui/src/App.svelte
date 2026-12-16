@@ -9,9 +9,11 @@
   import LauncherPane from './lib/LauncherPane.svelte'
   import Onboarding from './lib/Onboarding.svelte'
   import SettingsPane from './lib/SettingsPane.svelte'
+  import StatusBar from './lib/StatusBar.svelte'
   import Toasts from './lib/Toasts.svelte'
   import markUrl from './lib/brand/mark-symbol.svg'
   import { getAppInfo, onboardingState, setOnboardingCompleted, type AppInfo } from './lib/api'
+  import { startUpdateChecks } from './lib/updates.svelte'
 
   type Pane = 'launcher' | 'addons' | 'news' | 'settings'
   interface PaneInfo {
@@ -68,6 +70,11 @@
     view = 'app'
     active = 'addons'
   }
+
+  // Automatic update checks (opt-in) start once the main app is shown, never during setup.
+  $effect(() => {
+    if (view === 'app' && info) void startUpdateChecks()
+  })
   let info = $state<AppInfo | null>(null)
   /** Game version shown in the Addons pane (folder name); the Launcher can set it. */
   let addonsGame = $state<string | null>(null)
@@ -128,9 +135,6 @@
       {/each}
       <div class="sidebar-bottom">
         {@render navButton(settingsPane)}
-        <footer class="version">
-          {#if info}Version {info.version}{/if}
-        </footer>
       </div>
     </nav>
 
@@ -155,6 +159,8 @@
         </div>
       {/if}
     </main>
+
+    <StatusBar {info} />
   </div>
 {/if}
 
