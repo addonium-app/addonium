@@ -375,11 +375,15 @@
     margin-left: auto;
   }
 
+  /* The list scrolls inside the pane, its column header staying in view; the game tabs and
+     the line above stay put (#119). */
   .list {
+    flex: 1 1 auto;
+    min-height: 120px;
     border-radius: 10px;
     border: 1px solid var(--border);
     background: var(--surface);
-    overflow: hidden;
+    overflow: auto;
   }
 
   .list ul {
@@ -392,6 +396,11 @@
     border-top: 1px solid var(--border);
   }
 
+  /* The sticky header draws the line above the first row. */
+  .list li:first-child {
+    border-top: 0;
+  }
+
   .row {
     display: grid;
     grid-template-columns: 22px minmax(0, 1fr) 110px 130px 130px 110px;
@@ -401,6 +410,11 @@
   }
 
   .row.head {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
     padding-block: 8px;
     font-size: 11px;
     font-weight: 600;
