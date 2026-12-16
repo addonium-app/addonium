@@ -13,11 +13,10 @@
   import SourceSetup from './SourceSetup.svelte'
   import markUrl from './brand/mark-symbol.svg'
   import {
-    importSummary,
     onboardingState,
     setOnboardingCompleted,
     setOnboardingStep,
-    type ManagerSummary,
+    setUseImports,
     type SourceState,
   } from './api'
 
@@ -58,8 +57,8 @@
     {
       id: 'import',
       title: 'Import',
-      heading: 'Use what your other app knows',
-      lead: 'Another addon manager on this Mac has a record of where your addons came from.',
+      heading: 'Coming from another app?',
+      lead: 'Another addon manager may already know where your addons came from. Addonium can use that, if you let it look.',
     },
     {
       id: 'preferences',
@@ -82,9 +81,9 @@
     github: 'GitHub',
   }
 
-  /** Other addon managers found on this Mac; the import step only shows when there are any. */
-  let managers = $state<ManagerSummary[]>([])
-  const steps = $derived(allSteps.filter((s) => s.id !== 'import' || managers.length > 0))
+  const steps = allSteps
+  /** Whether the import step looked for other managers; until then its button reads "Skip". */
+  let importLooked = $state(false)
 
   let index = $state(0)
   let sources = $state<SourceState[]>([])
@@ -103,11 +102,6 @@
   const canContinue = $derived(step.id !== 'sources' || enabledNames.length > 0)
 
   onMount(async () => {
-    try {
-      managers = await importSummary()
-    } catch {
-      managers = []
-    }
     try {
       const saved = await onboardingState()
       const resume = steps.findIndex((s) => s.id === saved.step)
@@ -128,6 +122,12 @@
     // Move focus to the new step's heading so screen readers announce it.
     await tick()
     heading?.focus()
+  }
+
+  function next() {
+    // Skipping the import step leaves other managers' records unused (#129).
+    if (step.id === 'import' && !importLooked) setUseImports(false).catch(() => {})
+    void go(index + 1)
   }
 
   async function finish() {
@@ -242,7 +242,7 @@
       {:else if step.id === 'games'}
         <GamesStep />
       {:else if step.id === 'import'}
-        <ImportStep {managers} />
+        <ImportStep bind:looked={importLooked} />
       {:else if step.id === 'preferences'}
         <PreferenceSettings />
       {:else}
@@ -270,9 +270,13 @@
           class="primary"
           disabled={!canContinue}
           aria-describedby={!canContinue ? 'continue-hint' : undefined}
-          onclick={() => go(index + 1)}
+          onclick={next}
         >
-          {step.id === 'welcome' ? 'Get started' : 'Continue'}
+          {step.id === 'welcome'
+            ? 'Get started'
+            : step.id === 'import' && !importLooked
+              ? 'Skip'
+              : 'Continue'}
         </button>
       {:else}
         <button class="primary" onclick={finish}>Start using Addonium</button>

@@ -243,15 +243,21 @@ item holding every source's key (account `source-keys`).
 First-run setup (spec §5) is `ui/src/lib/Onboarding.svelte`. `App.svelte` shows it until
 `onboarding.completed` is set, and **Settings → Run setup again** clears that.
 
-- **Steps:** Welcome, Sources, Games (`GamesStep`), Import (`ImportStep`, only when another
-  manager's data is found), Preferences, Finish. Matching and confirmation join with #20.
+- **Steps:** Welcome, Sources, Games (`GamesStep`), Import (`ImportStep`), Preferences, Finish.
+  Matching and confirmation join with #20.
 - **Progress:** the current step's ID is saved (`onboarding.step`), so quitting mid-way resumes
   there.
 - **Added installs:** install roots outside the default location are stored in `installs.extra`.
   `add_install` accepts the root, a game-version folder or an app inside it
   (`addonium_launcher::install_root_for`), and discovery includes them from then on.
-- **Import:** `import_summary` reads only other managers' addon lists and install locations, and
-  `import.useRecords` stores the user's choice for matching.
+- **Import:** nothing is read from other managers' folders until the user allows it (#129).
+    - The step first shows `known_managers`: names and locations from
+      `import::Manager::location`, computed without touching the disk.
+    - **Allow** calls `import_summary`, which runs `detect` and reads only the found managers'
+      addon lists and install locations. It ends either in the summary with the
+      use-these-records toggle, or in an empty state.
+    - **Skip** (the footer button until the user has looked) sets `import.useRecords` to off.
+      That setting stores the user's choice for matching.
 - **Sources step:** `SourceSetup.svelte`, also used in Settings. It calls the source commands, whose
   logic is in `addonium_sources::setup`:
     - **Save key:** validate, verify with one request, then store in the Keychain and enable.
