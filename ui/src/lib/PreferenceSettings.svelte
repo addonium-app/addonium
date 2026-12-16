@@ -3,12 +3,13 @@
   import ArchiveRestore from '@lucide/svelte/icons/archive-restore'
   import CloudUpload from '@lucide/svelte/icons/cloud-upload'
   import ListTree from '@lucide/svelte/icons/list-tree'
+  import Rocket from '@lucide/svelte/icons/rocket'
   import RefreshCw from '@lucide/svelte/icons/refresh-cw'
   import Sparkles from '@lucide/svelte/icons/sparkles'
   import { chooseSyncFolder, preferences, setPreferences, type Preferences } from './api'
 
   /** The groups of choices; Settings shows some per tab, setup shows all. */
-  type Section = 'appUpdates' | 'addonUpdates' | 'backups' | 'sync' | 'advanced'
+  type Section = 'appUpdates' | 'addonUpdates' | 'beforeLaunch' | 'backups' | 'sync' | 'advanced'
 
   interface Props {
     sections?: Section[]
@@ -109,6 +110,27 @@
           <p class="note">
             Asks your sources about your addons each time you open Addonium. Otherwise, it only
             checks when you ask. Updates are installed only when you say so.
+          </p>
+        </div>
+      </section>
+    {/if}
+
+    {#if sections.includes('beforeLaunch')}
+      <section class="pref">
+        {@render row(Rocket, 'amber', 'Before launching')}
+        <div class="body">
+          <label class="toggle">
+            <input
+              type="checkbox"
+              checked={p.checkAddonsBeforeLaunch}
+              disabled={busy}
+              onchange={(e) => save({ ...p, checkAddonsBeforeLaunch: e.currentTarget.checked })}
+            />
+            Check for addon updates before launching
+          </label>
+          <p class="note">
+            When you launch a game version, Addonium asks your sources about its addons. The game
+            starts right away; anything new is shown to you, never installed by itself.
           </p>
         </div>
       </section>

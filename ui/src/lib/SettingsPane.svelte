@@ -168,6 +168,11 @@
       <p class="hint">The order of the game icons in the Launcher.</p>
       <LauncherOrder />
     </section>
+
+    <section class="group">
+      <h2>Launching</h2>
+      <PreferenceSettings sections={['beforeLaunch']} />
+    </section>
   {:else}
     <section class="group">
       <PreferenceSettings sections={['backups', 'sync']} />

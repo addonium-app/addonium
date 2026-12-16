@@ -65,6 +65,7 @@ non-functional" and has to be killed by hand.
 
 - One card per installed game version: version/build, patch status, installed addon count, aggregate addon status (all current / updates available / errors), **Launch** button.
 - Launch goes through Battle.net with `--exec="launch <product>"`, starting Battle.net hidden first if needed (`open -g -j -a Battle.net`).
+- Optional (**opt-in**, Settings → Launcher): **check for addon updates before launching**. The check runs alongside the launch and never delays it; updates found are shown, never installed by themselves.
 - Patch status and triggers come from the Blizzard Agent localhost API (undocumented; learn it by capturing Battle.net ↔ Agent traffic; isolate it behind a trait).
 - **Agent watchdog:** health probe; when Agent doesn't respond, show **"Agent not responding — Restart Agent"**, never an endless spinner. Restart = kill Agent + restart Battle.net.
 

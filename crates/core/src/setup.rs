@@ -83,6 +83,8 @@ pub struct Preferences {
     pub sync_folder: Option<String>,
     /// Show folder-level detail in the Addons pane (folder counts and how folders were grouped).
     pub show_advanced_addon_info: bool,
+    /// Check a game version's addons for updates when launching it (opt-in, spec §6.1).
+    pub check_addons_before_launch: bool,
 }
 
 impl Default for Preferences {
@@ -96,6 +98,7 @@ impl Default for Preferences {
             backups_keep: 5,
             sync_folder: None,
             show_advanced_addon_info: false,
+            check_addons_before_launch: false,
         }
     }
 }

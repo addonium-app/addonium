@@ -40,6 +40,13 @@ keep using Addonium until it restarts.
 Addonium, it asks your sources whether your addons have new versions. Turned off, it only checks
 when you ask. Either way, updates are installed only when you say so.
 
+## Before launching
+
+**Check for addon updates before launching** (off until you turn it on, in **Settings →
+Launcher**). When you launch a game version, Addonium asks your sources about that game
+version's addons. The game starts right away; anything new is shown to you, never installed by
+itself.
+
 ## Backups
 
 **Back up addon settings before changing addons** (on unless you turn it off). Your addon

@@ -28,4 +28,8 @@ syncFolder: string | null,
 /**
  * Show folder-level detail in the Addons pane (folder counts and how folders were grouped).
  */
-showAdvancedAddonInfo: boolean, };
+showAdvancedAddonInfo: boolean, 
+/**
+ * Check a game version's addons for updates when launching it (opt-in, spec §6.1).
+ */
+checkAddonsBeforeLaunch: boolean, };
