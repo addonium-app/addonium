@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte'
+  import ChevronRight from '@lucide/svelte/icons/chevron-right'
   import ExternalLink from '@lucide/svelte/icons/external-link'
   import Package from '@lucide/svelte/icons/package'
   import Search from '@lucide/svelte/icons/search'
@@ -46,6 +47,14 @@
         // Keep the simple view.
       })
   })
+
+  /** When a row opens, scroll just enough to show its details (they may start below the fold). */
+  function revealDetails(event: Event) {
+    const details = event.currentTarget as HTMLDetailsElement
+    if (!details.open) return
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    details.scrollIntoView({ block: 'nearest', behavior: reduce ? 'auto' : 'smooth' })
+  }
 
   async function setIgnored(id: string, ignored: boolean) {
     const folder = selected
@@ -226,10 +235,11 @@
       <ul>
         {#each filtered as a (a.id)}
           <li class:ignored={a.ignored}>
-            <details>
+            <details ontoggle={revealDetails}>
               <summary class="row">
                 <StatusIcon status={a.status} />
                 <span class="title">
+                  <span class="disclosure" aria-hidden="true"><ChevronRight size={14} /></span>
                   {a.title}
                   {#if a.ignored}<span class="tag">Ignored</span>{/if}
                 </span>
@@ -430,6 +440,29 @@
 
   summary.row::-webkit-details-marker {
     display: none;
+  }
+
+  /* A chevron before the name turns down when the row is open; the open row is tinted. */
+  .disclosure {
+    display: inline-flex;
+    vertical-align: -2px;
+    margin-right: 4px;
+    color: var(--muted);
+    transition: transform 120ms ease-out;
+  }
+
+  details[open] .disclosure {
+    transform: rotate(90deg);
+  }
+
+  details[open] > summary {
+    background: color-mix(in srgb, var(--accent) 7%, transparent);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .disclosure {
+      transition: none;
+    }
   }
 
   /* Ignored addons stay listed, dimmed (#117). */
