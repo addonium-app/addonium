@@ -92,6 +92,10 @@ const ONBOARDING_STEP: &str = "onboarding.step";
 /// the Unix epoch).
 const LAST_UPDATE_CHECK: &str = "updates.lastCheckedMs";
 
+/// Setting key: when addons were last checked for updates, per game version folder (a JSON map
+/// to milliseconds since the Unix epoch). Written by the addon update check (#20).
+const ADDON_CHECKS: &str = "addons.lastChecked";
+
 /// Setting key: the user's preferences (see [`crate::Preferences`]).
 const PREFERENCES: &str = "preferences";
 
@@ -360,6 +364,29 @@ impl Store {
     /// Fails on a database error.
     pub fn set_last_update_check(&self, at_ms: f64) -> Result<(), StoreError> {
         self.set_setting(LAST_UPDATE_CHECK, &at_ms)
+    }
+
+    /// When a game version's addons were last checked for updates (ms since the epoch).
+    ///
+    /// # Errors
+    ///
+    /// Fails on a database error or unreadable setting.
+    pub fn addons_last_checked(&self, game_folder: &str) -> Result<Option<f64>, StoreError> {
+        let checks: std::collections::BTreeMap<String, f64> =
+            self.setting(ADDON_CHECKS)?.unwrap_or_default();
+        Ok(checks.get(game_folder).copied())
+    }
+
+    /// Records that a game version's addons were checked for updates.
+    ///
+    /// # Errors
+    ///
+    /// Fails on a database error or unreadable setting.
+    pub fn set_addons_last_checked(&self, game_folder: &str, at_ms: f64) -> Result<(), StoreError> {
+        let mut checks: std::collections::BTreeMap<String, f64> =
+            self.setting(ADDON_CHECKS)?.unwrap_or_default();
+        checks.insert(game_folder.to_owned(), at_ms);
+        self.set_setting(ADDON_CHECKS, &checks)
     }
 
     /// The user's preferences; the defaults setup proposes until they're saved.
@@ -794,6 +821,26 @@ mod tests {
         assert_eq!(
             store.last_update_check().expect("read"),
             Some(1_797_099_663_000.0)
+        );
+    }
+
+    #[test]
+    fn addon_checks_are_per_game_version() {
+        let store = Store::open_in_memory().expect("opens");
+        assert_eq!(store.addons_last_checked("_retail_").expect("read"), None);
+        store
+            .set_addons_last_checked("_retail_", 1.0)
+            .expect("save");
+        store
+            .set_addons_last_checked("_forever_", 2.0)
+            .expect("save");
+        assert_eq!(
+            store.addons_last_checked("_retail_").expect("read"),
+            Some(1.0)
+        );
+        assert_eq!(
+            store.addons_last_checked("_forever_").expect("read"),
+            Some(2.0)
         );
     }
 

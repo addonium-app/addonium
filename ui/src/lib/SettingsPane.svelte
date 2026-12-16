@@ -1,8 +1,16 @@
+<script module lang="ts">
+  type Tab = 'general' | 'sources' | 'launcher' | 'backups'
+
+  /** The tab Settings reopens on (for this session). */
+  let remembered = 'general' as Tab
+</script>
+
 <script lang="ts">
+  import { tick } from 'svelte'
+  import LoaderCircle from '@lucide/svelte/icons/loader-circle'
   import LauncherOrder from './LauncherOrder.svelte'
   import PreferenceSettings from './PreferenceSettings.svelte'
   import SourceSetup from './SourceSetup.svelte'
-  import LoaderCircle from '@lucide/svelte/icons/loader-circle'
   import type { AppInfo } from './api'
   import {
     checkForUpdates,
@@ -13,104 +21,200 @@
 
   interface Props {
     info: AppInfo | null
-    upcoming: string[]
     /** Runs first-time setup again. */
     onRunSetup: () => void
   }
 
-  let { info, upcoming, onRunSetup }: Props = $props()
+  let { info, onRunSetup }: Props = $props()
 
   const upd = $derived(updates.state)
+
+  const tabs: { id: Tab; label: string }[] = [
+    { id: 'general', label: 'General' },
+    { id: 'sources', label: 'Sources' },
+    { id: 'launcher', label: 'Launcher' },
+    { id: 'backups', label: 'Backups & sync' },
+  ]
+
+  let active = $state<Tab>(remembered)
+  let tabButtons = $state<HTMLButtonElement[]>([])
+
+  function select(tab: Tab) {
+    active = tab
+    remembered = tab
+  }
+
+  /** Arrow keys move between tabs (and select them), as in native segmented controls. */
+  async function onTabKeydown(event: KeyboardEvent, index: number) {
+    const last = tabs.length - 1
+    const next =
+      event.key === 'ArrowRight'
+        ? (index + 1) % tabs.length
+        : event.key === 'ArrowLeft'
+          ? (index + last) % tabs.length
+          : event.key === 'Home'
+            ? 0
+            : event.key === 'End'
+              ? last
+              : null
+    if (next === null) return
+    event.preventDefault()
+    const tab = tabs[next]
+    if (!tab) return
+    select(tab.id)
+    await tick()
+    tabButtons[next]?.focus()
+  }
 </script>
 
-<section class="group">
-  <h2>Software update</h2>
-  <div class="row">
-    <div>
-      <div class="label">Addonium {info?.version ?? ''}</div>
-      <div class="status">
-        {#if upd.kind === 'checking'}
-          Checking for updates…
-        {:else if upd.kind === 'current'}
-          You’re up to date. Last checked {describeLastChecked(updates.lastChecked)}.
-        {:else if upd.kind === 'available'}
-          Version {upd.update.version} is available.
-        {:else if upd.kind === 'installing'}
-          Installing version {upd.update.version}{upd.percent === null
-            ? '…'
-            : ` (${String(upd.percent)}%)`}. Addonium will restart.
-        {:else if upd.kind === 'error'}
-          {upd.message}
+<div class="tabs" role="tablist" aria-label="Settings">
+  {#each tabs as tab, i (tab.id)}
+    <button
+      bind:this={tabButtons[i]}
+      role="tab"
+      id="tab-{tab.id}"
+      aria-selected={active === tab.id}
+      aria-controls="panel-{tab.id}"
+      tabindex={active === tab.id ? 0 : -1}
+      class:selected={active === tab.id}
+      onclick={() => {
+        select(tab.id)
+      }}
+      onkeydown={(e) => onTabKeydown(e, i)}
+    >
+      {tab.label}
+    </button>
+  {/each}
+</div>
+
+<div class="panel" role="tabpanel" id="panel-{active}" aria-labelledby="tab-{active}">
+  {#if active === 'general'}
+    <section class="group">
+      <h2>Software update</h2>
+      <div class="row">
+        <div>
+          <div class="label">Addonium {info?.version ?? ''}</div>
+          <div class="status">
+            {#if upd.kind === 'checking'}
+              Checking for updates…
+            {:else if upd.kind === 'current'}
+              You’re up to date. Last checked {describeLastChecked(updates.lastChecked)}.
+            {:else if upd.kind === 'available'}
+              Version {upd.update.version} is available.
+            {:else if upd.kind === 'installing'}
+              Installing version {upd.update.version}{upd.percent === null
+                ? '…'
+                : ` (${String(upd.percent)}%)`}. Addonium will restart.
+            {:else if upd.kind === 'error'}
+              {upd.message}
+            {:else}
+              Last checked: {describeLastChecked(updates.lastChecked)}.
+            {/if}
+          </div>
+        </div>
+        {#if upd.kind === 'available'}
+          <button class="primary" onclick={() => installAvailableUpdate()}>
+            Install and restart
+          </button>
         {:else}
-          Last checked: {describeLastChecked(updates.lastChecked)}.
+          <button
+            onclick={() => checkForUpdates()}
+            disabled={upd.kind === 'checking' || upd.kind === 'installing'}
+            aria-busy={upd.kind === 'checking'}
+          >
+            {#if upd.kind === 'checking'}
+              <span class="spin" aria-hidden="true"><LoaderCircle size={14} /></span>
+              Checking…
+            {:else}
+              Check for updates
+            {/if}
+          </button>
         {/if}
       </div>
-    </div>
-    {#if upd.kind === 'available'}
-      <button class="primary" onclick={() => installAvailableUpdate()}>Install and restart</button>
-    {:else}
-      <button
-        onclick={() => checkForUpdates()}
-        disabled={upd.kind === 'checking' || upd.kind === 'installing'}
-        aria-busy={upd.kind === 'checking'}
-      >
-        {#if upd.kind === 'checking'}
-          <span class="spin" aria-hidden="true"><LoaderCircle size={14} /></span>
-          Checking…
-        {:else}
-          Check for updates
-        {/if}
-      </button>
-    {/if}
-  </div>
-  {#if upd.kind === 'available' && upd.update.notes}
-    <p class="notes">{upd.update.notes}</p>
+      {#if upd.kind === 'available' && upd.update.notes}
+        <p class="notes">{upd.update.notes}</p>
+      {/if}
+    </section>
+
+    <section class="group wide">
+      <h2>Automatic checks</h2>
+      <p class="hint">Off unless you switch them on. Addonium never installs anything by itself.</p>
+      <PreferenceSettings sections={['appUpdates', 'addonUpdates']} />
+    </section>
+
+    <section class="group">
+      <h2>Setup</h2>
+      <div class="row">
+        <div>
+          <div class="label">First-time setup</div>
+          <div class="status">Go through the setup steps again.</div>
+        </div>
+        <button onclick={onRunSetup}>Run setup again</button>
+      </div>
+    </section>
+  {:else if active === 'sources'}
+    <section class="group wide">
+      <p class="hint">Where Addonium finds and updates addons, preferred first.</p>
+      <SourceSetup />
+    </section>
+  {:else if active === 'launcher'}
+    <section class="group">
+      <h2>Launcher order</h2>
+      <p class="hint">The order of the game icons in the Launcher.</p>
+      <LauncherOrder />
+    </section>
+  {:else}
+    <section class="group wide">
+      <PreferenceSettings sections={['backups', 'sync']} />
+    </section>
   {/if}
-</section>
-
-<section class="group wide">
-  <h2>Sources</h2>
-  <p class="hint">Where Addonium finds and updates addons, preferred first.</p>
-  <SourceSetup />
-</section>
-
-<section class="group wide">
-  <h2>Preferences</h2>
-  <PreferenceSettings />
-</section>
-
-<section class="group">
-  <h2>Setup</h2>
-  <div class="row">
-    <div>
-      <div class="label">First-time setup</div>
-      <div class="status">Go through the setup steps again.</div>
-    </div>
-    <button onclick={onRunSetup}>Run setup again</button>
-  </div>
-</section>
-
-<section class="group">
-  <h2>Launcher order</h2>
-  <p class="hint">The order of the game icons in the Launcher.</p>
-  <LauncherOrder />
-</section>
-
-{#if upcoming.length > 0}
-  <section class="group">
-    <h2>Coming later</h2>
-    <ul class="upcoming">
-      {#each upcoming as item (item)}
-        <li>{item}</li>
-      {/each}
-    </ul>
-  </section>
-{/if}
+</div>
 
 <style>
+  .tabs {
+    display: inline-flex;
+    align-self: flex-start;
+    gap: 2px;
+    margin-top: 20px;
+    padding: 3px;
+    border-radius: 9px;
+    background: color-mix(in srgb, var(--fg) 7%, transparent);
+  }
+
+  .tabs button {
+    padding: 5px 16px;
+    border: 0;
+    border-radius: 7px;
+    background: none;
+    color: var(--fg);
+    font: inherit;
+    font-weight: 500;
+    cursor: pointer;
+  }
+
+  .tabs button:hover:not(.selected) {
+    background: color-mix(in srgb, var(--fg) 6%, transparent);
+  }
+
+  .tabs button.selected {
+    background: var(--surface);
+    box-shadow:
+      0 1px 2px rgb(0 0 0 / 0.12),
+      0 0 0 0.5px rgb(0 0 0 / 0.06);
+  }
+
+  .tabs button:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+
+  .panel {
+    padding-bottom: 24px;
+  }
+
   .group {
     max-width: 640px;
-    margin-top: 28px;
+    margin-top: 24px;
   }
 
   .group.wide {
@@ -197,15 +301,5 @@
     color: var(--muted);
     font-size: 13px;
     margin: 10px 2px 0;
-  }
-
-  .upcoming {
-    margin: 0;
-    padding-left: 18px;
-    color: var(--muted);
-  }
-
-  .upcoming li + li {
-    margin-top: 4px;
   }
 </style>

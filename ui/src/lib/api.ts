@@ -74,6 +74,11 @@ export function gameIcon(folder: string): Promise<string | null> {
   return invoke<string | null>('game_icon', { folder })
 }
 
+/** When a game version's addons were last checked for updates (ms since the epoch), or null. */
+export function addonsLastChecked(folder: string): Promise<number | null> {
+  return invoke<number | null>('addons_last_checked', { folder })
+}
+
 /** When the last successful app update check happened (ms since the epoch), or null. */
 export function lastUpdateCheck(): Promise<number | null> {
   return invoke<number | null>('last_update_check')

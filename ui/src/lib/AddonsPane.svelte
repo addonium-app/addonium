@@ -8,6 +8,7 @@
   import StatusIcon from './StatusIcon.svelte'
   import {
     addonScan,
+    addonsLastChecked,
     launcherGames,
     openSourceLink,
     type AddonScan,
@@ -15,6 +16,7 @@
     type GroupReason,
     type Source,
   } from './api'
+  import { describeCheckedOn } from './updates.svelte'
 
   interface Props {
     /** Selected game version folder; the Launcher sets it when linking here. */
@@ -25,6 +27,8 @@
 
   let games = $state<GameVersion[] | null>(null)
   let scan = $state<AddonScan | null>(null)
+  /** When this game version's addons were last checked for updates (ms), if ever. */
+  let lastChecked = $state<number | null>(null)
   let error = $state<string | null>(null)
   let linkError = $state<string | null>(null)
   let query = $state('')
@@ -80,6 +84,14 @@
     let current = true
     scan = null
     error = null
+    lastChecked = null
+    addonsLastChecked(folder)
+      .then((at) => {
+        if (current) lastChecked = at
+      })
+      .catch(() => {
+        // Unknown: shown as not checked.
+      })
     addonScan(folder)
       .then((result) => {
         if (current) scan = result
@@ -158,6 +170,13 @@
     <p class="muted status-line">
       {plural(scan.addons.length, 'addon')} · {plural(folderCount, 'folder')}
       {#if query && filtered.length !== scan.addons.length}· {filtered.length} shown{/if}
+      <span class="checked">
+        {#if lastChecked === null}
+          Not checked for updates yet
+        {:else}
+          Last checked for updates {describeCheckedOn(lastChecked)}
+        {/if}
+      </span>
     </p>
     {#if linkError}<p class="error" role="alert">{linkError}</p>{/if}
     <div class="list">
@@ -167,7 +186,7 @@
         <span>Version</span>
         <span>Updated at source</span>
         <span>Updated locally</span>
-        <span>Managed from</span>
+        <span>Source</span>
       </div>
       <ul>
         {#each filtered as a (a.id)}
@@ -291,8 +310,14 @@
   }
 
   .status-line {
+    display: flex;
+    gap: 4px;
     font-size: 13px;
     margin: 8px 0;
+  }
+
+  .status-line .checked {
+    margin-left: auto;
   }
 
   .list {

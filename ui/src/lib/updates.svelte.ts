@@ -43,6 +43,20 @@ export function describeLastChecked(ms: number | null, now: number = updates.now
   return dateTime.format(ms)
 }
 
+const timeOnly = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' })
+const dateOnly = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })
+const DAY = 24 * 60 * 60 * 1000
+
+/** "today at 14:05", "yesterday at 09:12", or "on 14 Dec 2026 at 10:05". */
+export function describeCheckedOn(ms: number, now: number = updates.now): string {
+  // Compare calendar dates as the user's locale and time zone show them.
+  const day = dateOnly.format(ms)
+  const time = timeOnly.format(ms)
+  if (day === dateOnly.format(now)) return `today at ${time}`
+  if (day === dateOnly.format(now - DAY)) return `yesterday at ${time}`
+  return `on ${day} at ${time}`
+}
+
 /**
  * Asks addonium.app for a newer version. `quiet` (automatic checks) only speaks up when an
  * update is found; a check the user asked for always reports its outcome as a toast.
