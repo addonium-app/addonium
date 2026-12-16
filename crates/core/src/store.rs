@@ -88,6 +88,10 @@ const ONBOARDING_COMPLETED: &str = "onboarding.completed";
 /// Setting key: the onboarding step to resume at.
 const ONBOARDING_STEP: &str = "onboarding.step";
 
+/// Setting key: when Addonium last checked successfully for an app update (milliseconds since
+/// the Unix epoch).
+const LAST_UPDATE_CHECK: &str = "updates.lastCheckedMs";
+
 /// Setting key: the user's preferences (see [`crate::Preferences`]).
 const PREFERENCES: &str = "preferences";
 
@@ -337,6 +341,25 @@ impl Store {
     /// Fails on a database error.
     pub fn set_onboarding_completed(&self, completed: bool) -> Result<(), StoreError> {
         self.set_setting(ONBOARDING_COMPLETED, &completed)
+    }
+
+    /// When Addonium last checked for an app update successfully, in milliseconds since the Unix
+    /// epoch; `None` if never.
+    ///
+    /// # Errors
+    ///
+    /// Fails on a database error or unreadable setting.
+    pub fn last_update_check(&self) -> Result<Option<f64>, StoreError> {
+        self.setting(LAST_UPDATE_CHECK)
+    }
+
+    /// Records a successful app update check.
+    ///
+    /// # Errors
+    ///
+    /// Fails on a database error.
+    pub fn set_last_update_check(&self, at_ms: f64) -> Result<(), StoreError> {
+        self.set_setting(LAST_UPDATE_CHECK, &at_ms)
     }
 
     /// The user's preferences; the defaults setup proposes until they're saved.
@@ -759,6 +782,19 @@ mod tests {
         };
         store.set_preferences(&chosen).expect("save");
         assert_eq!(store.preferences().expect("read"), chosen);
+    }
+
+    #[test]
+    fn last_update_check_round_trips() {
+        let store = Store::open_in_memory().expect("opens");
+        assert_eq!(store.last_update_check().expect("read"), None);
+        store
+            .set_last_update_check(1_797_099_663_000.0)
+            .expect("save");
+        assert_eq!(
+            store.last_update_check().expect("read"),
+            Some(1_797_099_663_000.0)
+        );
     }
 
     #[test]

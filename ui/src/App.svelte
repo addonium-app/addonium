@@ -13,6 +13,7 @@
   import Toasts from './lib/Toasts.svelte'
   import markUrl from './lib/brand/mark-symbol.svg'
   import { getAppInfo, onboardingState, setOnboardingCompleted, type AppInfo } from './lib/api'
+  import { startUpdateChecks } from './lib/updates.svelte'
 
   type Pane = 'launcher' | 'addons' | 'news' | 'settings'
   interface PaneInfo {
@@ -69,6 +70,11 @@
     view = 'app'
     active = 'addons'
   }
+
+  // Automatic update checks (opt-in) start once the main app is shown, never during setup.
+  $effect(() => {
+    if (view === 'app' && info) void startUpdateChecks()
+  })
   let info = $state<AppInfo | null>(null)
   /** Game version shown in the Addons pane (folder name); the Launcher can set it. */
   let addonsGame = $state<string | null>(null)

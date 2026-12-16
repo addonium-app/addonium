@@ -74,7 +74,15 @@ export function gameIcon(folder: string): Promise<string | null> {
   return invoke<string | null>('game_icon', { folder })
 }
 
-/** Asks addonium.app for a newer version. Only call on a user action (hard rule 8). */
+/** When the last successful app update check happened (ms since the epoch), or null. */
+export function lastUpdateCheck(): Promise<number | null> {
+  return invoke<number | null>('last_update_check')
+}
+
+/**
+ * Asks addonium.app for a newer version. Only call on a user action, or when the user switched
+ * automatic checks on (hard rule 8).
+ */
 export function checkForUpdate(): Promise<UpdateInfo | null> {
   return invoke<UpdateInfo | null>('check_for_update')
 }

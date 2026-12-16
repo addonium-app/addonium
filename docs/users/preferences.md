@@ -14,6 +14,19 @@ Addonium reads one small file from addonium.app to see if there's a new version.
 sent. When there is one, you see what's new and choose **Install now** or **Later**. Addonium
 never installs anything by itself.
 
+The icon next to **Addonium** and its version, at the bottom right of the window, shows what
+Addonium knows:
+
+| Icon | Meaning |
+|---|---|
+| Dashed circle | Not checked yet. Hover to see when it last checked. |
+| Check mark in a circle | Up to date. |
+| Exclamation mark in a circle | The last check failed (for example, no internet). |
+| Amber **Update to …** with a triangle | A new version is available. |
+
+With automatic checks on, Addonium checks when it starts (at most once a day). It stays quiet
+unless there's something new.
+
 You can always check yourself: click **Addonium** and its version at the bottom right of the
 window, or use **Settings → General → Software update**. While it checks you see a spinner. If
 there's a

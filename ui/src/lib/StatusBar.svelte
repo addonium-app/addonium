@@ -1,9 +1,17 @@
 <script lang="ts">
   import { tick } from 'svelte'
-  import CircleArrowUp from '@lucide/svelte/icons/circle-arrow-up'
+  import CircleAlert from '@lucide/svelte/icons/circle-alert'
+  import CircleCheck from '@lucide/svelte/icons/circle-check'
+  import CircleDashed from '@lucide/svelte/icons/circle-dashed'
+  import Triangle from '@lucide/svelte/icons/triangle'
   import LoaderCircle from '@lucide/svelte/icons/loader-circle'
   import type { AppInfo } from './api'
-  import { checkForUpdates, installAvailableUpdate, updates } from './updates.svelte'
+  import {
+    checkForUpdates,
+    describeLastChecked,
+    installAvailableUpdate,
+    updates,
+  } from './updates.svelte'
 
   interface Props {
     info: AppInfo | null
@@ -17,6 +25,24 @@
 
   const upd = $derived(updates.state)
   const version = $derived(info?.version ?? '')
+
+  /** The chip's tooltip: what we know, and when we last looked. */
+  const tooltip = $derived.by(() => {
+    const last = `Last checked: ${describeLastChecked(updates.lastChecked)}`
+    switch (upd.kind) {
+      case 'checking':
+        return 'Checking for Addonium updates…'
+      case 'current':
+        return `Addonium is up to date · ${last}`
+      case 'error':
+        return `Couldn’t check for updates · ${last}`
+      case 'available':
+      case 'installing':
+        return `Version ${upd.update.version} available`
+      default:
+        return `Check for Addonium updates · ${last}`
+    }
+  })
 
   /** What screen readers hear when the state changes (no per-percent chatter). */
   const announcement = $derived.by(() => {
@@ -76,17 +102,21 @@
         class="chip update"
         aria-haspopup="dialog"
         aria-expanded={panelOpen}
-        title="See what’s new in Addonium {upd.update.version}"
+        title={tooltip}
         onclick={() => {
           if (panelOpen) closePanel()
           else void openPanel()
         }}
       >
-        <CircleArrowUp size={14} aria-hidden="true" />
+        <span class="triangle" aria-hidden="true"><Triangle size={11} /></span>
         Update to {upd.update.version}
       </button>
     {:else if upd.kind === 'installing'}
-      <span class="chip update busy" aria-busy="true" title="Addonium restarts when it’s done">
+      <span
+        class="chip update busy"
+        aria-busy="true"
+        title="{tooltip}. Addonium restarts when it’s done."
+      >
         {#if upd.percent === null}
           <span class="spin" aria-hidden="true"><LoaderCircle size={14} /></span>
           Installing…
@@ -111,17 +141,23 @@
         class="chip"
         disabled={upd.kind === 'checking'}
         aria-busy={upd.kind === 'checking'}
-        aria-label={upd.kind === 'checking'
-          ? 'Checking for Addonium updates'
-          : `Addonium ${version}. Check for updates`}
-        title="Check for Addonium updates"
+        aria-label="Addonium {version}. {tooltip}"
+        title={tooltip}
         onclick={() => checkForUpdates()}
       >
         {#if upd.kind === 'checking'}
           <span class="spin" aria-hidden="true"><LoaderCircle size={14} /></span>
           Checking…
         {:else}
-          <CircleArrowUp size={14} aria-hidden="true" />
+          <span class="state {upd.kind}" aria-hidden="true">
+            {#if upd.kind === 'current'}
+              <CircleCheck size={14} />
+            {:else if upd.kind === 'error'}
+              <CircleAlert size={14} />
+            {:else}
+              <CircleDashed size={14} />
+            {/if}
+          </span>
           Addonium {version}
         {/if}
       </button>
@@ -155,8 +191,9 @@
 {/if}
 
 <style>
+  /* Under the main pane only; the sidebar runs the full height of the window. */
   .statusbar {
-    grid-column: 1 / -1;
+    grid-column: 2;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -211,6 +248,27 @@
 
   .busy {
     cursor: progress;
+  }
+
+  .state {
+    display: inline-flex;
+  }
+
+  /* Unknown: muted. Up to date: the accent. Check failed: a soft red. */
+  .state.current {
+    color: var(--accent);
+  }
+
+  .state.error {
+    color: #d9534f;
+  }
+
+  .triangle {
+    display: inline-flex;
+  }
+
+  .triangle :global(svg) {
+    fill: currentColor;
   }
 
   .spin {

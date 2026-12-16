@@ -355,22 +355,43 @@ async fn game_icon(folder: String) -> Result<Option<String>, String> {
     .await
 }
 
-/// Checks `https://addonium.app/updates/latest.json` (ADR-0008) for a newer version.
+/// Checks `https://addonium.app/updates/latest.json` (ADR-0008) for a newer version, and records
+/// when a check succeeded.
 ///
-/// Only ever called because the user asked (hard rule 8). A missing manifest (no release yet,
-/// HTTP 404) means "no update", not an error; network failures are reported as errors.
+/// Only called because the user asked, or because they switched automatic checks on (hard
+/// rule 8, spec §9). A missing manifest (no release yet, HTTP 404) means "no update", not an
+/// error; network failures are reported as errors.
 #[tauri::command]
 async fn check_for_update(app: AppHandle) -> Result<Option<UpdateInfo>, String> {
     let updater = app.updater().map_err(|e| e.to_string())?;
-    match updater.check().await {
-        Ok(Some(update)) => Ok(Some(UpdateInfo {
+    let found = match updater.check().await {
+        Ok(Some(update)) => Some(UpdateInfo {
             version: update.version.clone(),
             notes: update.body.clone(),
             date: update.date.map(|d| d.to_string()),
-        })),
-        Ok(None) | Err(UpdaterError::ReleaseNotFound) => Ok(None),
-        Err(e) => Err(e.to_string()),
-    }
+        }),
+        Ok(None) | Err(UpdaterError::ReleaseNotFound) => None,
+        Err(e) => return Err(e.to_string()),
+    };
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0.0, |d| d.as_secs_f64() * 1000.0);
+    with_store(&app, move |store, _| {
+        store
+            .set_last_update_check(now_ms)
+            .map_err(|e| e.to_string())
+    })
+    .await?;
+    Ok(found)
+}
+
+/// When the last successful app update check happened (milliseconds since the epoch), if ever.
+#[tauri::command]
+async fn last_update_check(app: AppHandle) -> Result<Option<f64>, String> {
+    with_store(&app, |store, _| {
+        store.last_update_check().map_err(|e| e.to_string())
+    })
+    .await
 }
 
 /// Downloads, verifies (against the bundled public key) and installs the update, then restarts.
@@ -442,6 +463,7 @@ pub fn run() {
             addon_scan,
             open_source_link,
             check_for_update,
+            last_update_check,
             install_update,
             source_setup,
             save_source_key,
