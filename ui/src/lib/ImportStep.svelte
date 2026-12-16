@@ -80,15 +80,6 @@
 
 {#if phase === 'ask' || phase === 'looking' || phase === 'error'}
   <div class="ask">
-    <p>
-      If you used {knownNames || 'another addon manager'} before, Addonium can use its records of where
-      your addons came from. Addonium only looks if you allow it, and only in these places:
-    </p>
-    <ul class="places">
-      {#each known as k (k.name)}
-        <li><strong>{k.name}</strong> <span class="mono">{k.location}</span></li>
-      {/each}
-    </ul>
     <button class="primary" disabled={phase === 'looking'} onclick={look}>
       {#if phase === 'looking'}
         <span class="spin" aria-hidden="true"><LoaderCircle size={16} /></span>
@@ -98,9 +89,20 @@
         Allow Addonium to look for other addon managers
       {/if}
     </button>
-    <p class="note">
-      Addonium won’t look anywhere else. Not using another manager? Click <strong>Skip</strong>.
-    </p>
+    <p class="note">Not using another manager? Click <strong>Skip</strong>.</p>
+    <!-- The details are for the curious; most players only need the button (#129). -->
+    <details class="where">
+      <summary>Where does Addonium look?</summary>
+      <p>
+        If you used {knownNames || 'another addon manager'} before, Addonium can use its records of where
+        your addons came from. It only looks if you allow it, and only in these places:
+      </p>
+      <ul class="places">
+        {#each known as k (k.name)}
+          <li><strong>{k.name}</strong> <span class="mono">{k.location}</span></li>
+        {/each}
+      </ul>
+    </details>
     {#if phase === 'error'}
       <p class="error" role="alert">Couldn’t look for other addon managers. Try again.</p>
     {/if}
@@ -210,12 +212,31 @@
     max-width: 780px;
   }
 
-  .ask > p {
-    margin: 0 0 10px;
+  .ask .note {
+    margin: 10px 0 0;
+  }
+
+  .where {
+    margin-top: 18px;
+    font-size: 13px;
+  }
+
+  .where summary {
+    cursor: pointer;
+    color: var(--muted);
+    width: fit-content;
+  }
+
+  .where summary:hover {
+    color: var(--fg);
+  }
+
+  .where p {
+    margin: 8px 0;
   }
 
   .places {
-    margin: 0 0 16px;
+    margin: 0;
     padding: 12px 16px;
     list-style: none;
     display: grid;

@@ -7,9 +7,9 @@ CurseForge).
 
 ## During setup
 
-Setup has an **Import** step. Addonium doesn't look through your Mac on its own: the step first
-shows where it would look (WowUp's and WowUp-CF's folders in `~/Library/Application Support`)
-and waits for you.
+Setup has an **Import** step. Addonium doesn't look through your Mac on its own: the step waits
+for you. Click **Where does Addonium look?** to see the exact places: WowUp's and WowUp-CF's
+folders in `~/Library/Application Support`.
 
 - Click **Allow Addonium to look for other addon managers** to let it check those places, and
   only those.
