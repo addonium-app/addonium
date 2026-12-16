@@ -68,7 +68,7 @@ pub const BACKUPS_KEEP: std::ops::RangeInclusive<u8> = 1..=20;
 /// The user's choices from the preferences step of setup (and Settings). Features that make
 /// network calls on their own (update checks) only run when switched on here (hard rule 8).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", default)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct Preferences {
     /// Check `addonium.app` for a new Addonium version, at most once a day (spec §9).
@@ -79,8 +79,14 @@ pub struct Preferences {
     pub backups: bool,
     /// How many backups to keep per game version.
     pub backups_keep: u8,
+    /// Where backups go; `None` means the default (in the app's data folder).
+    pub backup_folder: Option<String>,
     /// Where to keep a syncable export of the setup (spec §10), if anywhere.
     pub sync_folder: Option<String>,
+    /// Show folder-level detail in the Addons pane (folder counts and how folders were grouped).
+    pub show_advanced_addon_info: bool,
+    /// Check a game version's addons for updates when launching it (opt-in, spec §6.1).
+    pub check_addons_before_launch: bool,
 }
 
 impl Default for Preferences {
@@ -92,7 +98,10 @@ impl Default for Preferences {
             check_addons_on_start: false,
             backups: true,
             backups_keep: 5,
+            backup_folder: None,
             sync_folder: None,
+            show_advanced_addon_info: false,
+            check_addons_before_launch: false,
         }
     }
 }
@@ -111,12 +120,17 @@ impl Preferences {
                 BACKUPS_KEEP.end()
             ));
         }
-        if let Some(folder) = &self.sync_folder {
-            let path = Path::new(folder);
-            if !path.is_absolute() || !path.is_dir() {
-                return Err(
-                    "The sync folder doesn't exist any more. Choose another one.".to_owned(),
-                );
+        for (folder, what) in [
+            (&self.sync_folder, "sync folder"),
+            (&self.backup_folder, "backup folder"),
+        ] {
+            if let Some(folder) = folder {
+                let path = Path::new(folder);
+                if !path.is_absolute() || !path.is_dir() {
+                    return Err(format!(
+                        "The {what} doesn't exist any more. Choose another one."
+                    ));
+                }
             }
         }
         Ok(())
@@ -126,6 +140,17 @@ impl Preferences {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preferences_saved_before_a_field_existed_still_load() {
+        let older = r#"{"checkAppUpdates":true,"checkAddonsOnStart":false,"backups":true,"backupsKeep":5,"syncFolder":null}"#;
+        let loaded: Preferences = serde_json::from_str(older).expect("loads");
+        assert!(loaded.check_app_updates);
+        assert!(
+            !loaded.show_advanced_addon_info,
+            "new field takes its default"
+        );
+    }
 
     #[test]
     fn validates_preferences() {
@@ -147,6 +172,14 @@ mod tests {
                 ..Preferences::default()
             };
             assert!(p.validate().is_err(), "{bad}");
+            let b = Preferences {
+                backup_folder: Some(bad.to_owned()),
+                ..Preferences::default()
+            };
+            assert_eq!(
+                b.validate(),
+                Err("The backup folder doesn't exist any more. Choose another one.".to_owned())
+            );
         }
     }
 }

@@ -12,7 +12,23 @@
       <span class="icon" aria-hidden="true">
         {#if t.kind === 'error'}<CircleAlert size={18} />{:else}<CircleCheck size={18} />{/if}
       </span>
-      <span class="text">{t.text}</span>
+      {#if t.link}
+        {@const link = t.link}
+        {@const at = t.text.indexOf(link.phrase)}
+        <span class="text">
+          {t.text.slice(0, at)}<button
+            class="link"
+            onclick={() => {
+              dismissToast(t.id)
+              link.run()
+            }}
+          >
+            {link.phrase}
+          </button>{t.text.slice(at + link.phrase.length)}
+        </span>
+      {:else}
+        <span class="text">{t.text}</span>
+      {/if}
       <button
         aria-label="Dismiss"
         onclick={() => {
@@ -31,9 +47,8 @@
     left: 50%;
     bottom: 24px;
     transform: translateX(-50%);
-    display: flex;
-    flex-direction: column;
-    align-items: center;
+    /* A one-column grid as wide as the widest toast: stacked toasts share one width. */
+    display: grid;
     gap: 8px;
     z-index: 100;
     pointer-events: none;
@@ -51,6 +66,27 @@
     box-shadow: 0 6px 24px rgb(0 0 0 / 0.18);
     pointer-events: auto;
     animation: rise 160ms ease-out;
+  }
+
+  /* Messages may have a second line ("\n"). */
+  .text {
+    white-space: pre-line;
+  }
+
+  /* Only the linked phrase is clickable. */
+  .text button.link {
+    display: inline;
+    width: auto;
+    height: auto;
+    padding: 0;
+    border-radius: 0;
+    font: inherit;
+    font-weight: 600;
+    opacity: 1;
+    color: inherit;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
   }
 
   .icon {

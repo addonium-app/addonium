@@ -9,8 +9,11 @@ use serde::{Deserialize, Serialize};
 pub enum InterfaceStatus {
     /// The game's interface number is listed.
     Current,
-    /// Other interface numbers are listed; the game treats the addon as out of date.
+    /// This game version's family is listed, but not its current interface (an older or newer
+    /// patch); the game treats the addon as out of date.
     OutOfDate,
+    /// Only other game versions' interfaces are listed: not meant for this game version.
+    OtherVersions,
     /// No usable interface information.
     Unknown,
 }
@@ -26,7 +29,8 @@ pub enum AddonStatus {
     UpdateAvailable,
     /// None of its folders list this game version's interface number.
     OutOfDate,
-    /// `## AllowLoadGameType` excludes this game version.
+    /// Not meant for this game version: `## AllowLoadGameType` excludes it, or its folders list
+    /// only other game versions' interfaces.
     NotForThisVersion,
     /// Found on disk but not (yet) managed by Addonium.
     NotManaged,
@@ -127,6 +131,9 @@ pub struct InstalledAddon {
     pub folders: Vec<AddonFolder>,
     /// When grouping was ambiguous: the addons this one might belong to.
     pub ambiguous_with: Vec<String>,
+    /// Addonium leaves it alone: no matching, update checks or updates. The user's choice, or by
+    /// default when it's not for this game version (see [`AddonScan::apply_ignore_choices`]).
+    pub ignored: bool,
 }
 
 /// Result of reading one game version's `Interface/AddOns`.
@@ -138,4 +145,75 @@ pub struct AddonScan {
     pub addons: Vec<InstalledAddon>,
     /// Folders the game wouldn't load (no TOC named after the folder, or an unreadable one).
     pub unloadable: Vec<String>,
+}
+
+impl AddonScan {
+    /// Sets each addon's `ignored` flag: the user's choice for it (by main folder), else ignored
+    /// when it's not for this game version.
+    pub fn apply_ignore_choices(&mut self, choices: &std::collections::HashMap<String, bool>) {
+        for addon in &mut self.addons {
+            addon.ignored = choices
+                .get(&addon.id)
+                .copied()
+                .unwrap_or(addon.status == AddonStatus::NotForThisVersion);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn addon(id: &str, status: AddonStatus) -> InstalledAddon {
+        InstalledAddon {
+            id: id.to_owned(),
+            title: id.to_owned(),
+            version: None,
+            author: None,
+            notes: None,
+            source_ids: SourceIdList::default(),
+            interface_status: InterfaceStatus::Current,
+            load_allowed: None,
+            status,
+            updated_locally_ms: None,
+            updated_at_source_ms: None,
+            managed_from: None,
+            links: vec![],
+            folders: vec![],
+            ambiguous_with: vec![],
+            ignored: false,
+        }
+    }
+
+    #[test]
+    fn not_for_this_version_is_ignored_unless_the_user_chose_otherwise() {
+        let mut scan = AddonScan {
+            addons: vec![
+                addon("Challenges", AddonStatus::NotForThisVersion),
+                addon("Questie", AddonStatus::NotManaged),
+                addon("Kept", AddonStatus::NotForThisVersion),
+                addon("Elsewhere", AddonStatus::NotManaged),
+            ],
+            unloadable: vec![],
+        };
+        let choices = std::collections::HashMap::from([
+            ("Kept".to_owned(), false),
+            ("Elsewhere".to_owned(), true),
+        ]);
+        scan.apply_ignore_choices(&choices);
+        let ignored: Vec<(&str, bool)> = scan
+            .addons
+            .iter()
+            .map(|a| (a.id.as_str(), a.ignored))
+            .collect();
+        assert_eq!(
+            ignored,
+            vec![
+                ("Challenges", true),
+                ("Questie", false),
+                ("Kept", false),
+                ("Elsewhere", true)
+            ]
+        );
+    }
 }

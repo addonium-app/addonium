@@ -64,6 +64,11 @@ export function addonScan(folder: string): Promise<AddonScan> {
   return invoke<AddonScan>('addon_scan', { folder })
 }
 
+/** Records whether Addonium should leave an addon alone in this game version. */
+export function setAddonIgnored(folder: string, addon: string, ignored: boolean): Promise<void> {
+  return invoke('set_addon_ignored', { folder, addon, ignored })
+}
+
 /** Opens a source page in the browser (only links the scan generated are accepted). */
 export function openSourceLink(url: string): Promise<void> {
   return invoke('open_source_link', { url })
@@ -105,6 +110,11 @@ export function installUpdate(onProgress: (percent: number) => void): Promise<vo
 /** Every source in the user's order and its state. Keys never come back from the backend. */
 export function sourceSetup(): Promise<SourceState[]> {
   return invoke<SourceState[]>('source_setup')
+}
+
+/** Turns off sources whose needed key is missing; returns them. Run at launch. */
+export function reconcileSources(): Promise<Source[]> {
+  return invoke<Source[]>('reconcile_sources')
 }
 
 /**
@@ -158,6 +168,34 @@ export function setPreferences(preferences: Preferences): Promise<void> {
 /** Opens the system's folder picker; resolves to the chosen folder, or null if cancelled. */
 export function chooseSyncFolder(): Promise<string | null> {
   return invoke<string | null>('choose_sync_folder')
+}
+
+/** Opens the system's folder picker for the backup folder; null if cancelled. */
+export function chooseBackupFolder(): Promise<string | null> {
+  return invoke<string | null>('choose_backup_folder')
+}
+
+/** Where backups go: the chosen folder, or the default in the app's data folder. */
+export function backupLocation(): Promise<string> {
+  return invoke<string>('backup_location')
+}
+
+/** Opens the backup folder in Finder (creating the default one if needed). */
+export function revealBackupFolder(): Promise<void> {
+  return invoke('reveal_backup_folder')
+}
+
+/** Whether this Mac's file exists in the sync folder (false when none is chosen). */
+export function syncFileExists(): Promise<boolean> {
+  return invoke<boolean>('sync_file_exists')
+}
+
+/**
+ * Removes this Mac's file from the sync folder after a native confirmation. Resolves to
+ * 'removed', 'cancelled', or 'none' when there was no file.
+ */
+export function removeSyncFile(): Promise<'removed' | 'cancelled' | 'none'> {
+  return invoke<'removed' | 'cancelled' | 'none'>('remove_sync_file')
 }
 
 /** Help pages the app may open (the backend only accepts these). */

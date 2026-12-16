@@ -77,7 +77,11 @@ pub fn states(store: &Store) -> Result<Vec<SourceState>, SetupError> {
         .map(|source| {
             Ok(SourceState {
                 source,
-                enabled: enabled.contains(&source) && source.available(),
+                // A source that needs a key is never shown as on without one.
+                enabled: enabled.contains(&source)
+                    && source.available()
+                    && (source.key_requirement() != KeyRequirement::Required
+                        || with_keys.contains(&source)),
                 key: source.key_requirement(),
                 has_key: source.key_requirement() != KeyRequirement::None
                     && with_keys.contains(&source),
@@ -224,6 +228,25 @@ pub fn key_for(
     Ok(key)
 }
 
+/// Turns off sources that are enabled but can't work: unavailable in this version, or needing a
+/// key that isn't recorded (for example after a key was removed outside Addonium). Compares
+/// settings only; never reads the keychain. Returns the sources turned off, for telling the user.
+///
+/// # Errors
+///
+/// When the settings can't be read or written.
+pub fn reconcile(store: &Store) -> Result<Vec<Source>, SetupError> {
+    let with_keys = store.sources_with_keys()?;
+    let enabled = store.enabled_sources()?;
+    let (keep, off): (Vec<Source>, Vec<Source>) = enabled.into_iter().partition(|s| {
+        s.available() && (s.key_requirement() != KeyRequirement::Required || with_keys.contains(s))
+    });
+    if !off.is_empty() {
+        store.set_enabled_sources(&keep)?;
+    }
+    Ok(off)
+}
+
 /// Saves the user's source order (sources left out keep their relative place at the end).
 ///
 /// # Errors
@@ -333,6 +356,34 @@ mod tests {
         set_enabled(&store, Source::Wago, false).expect("off");
         set_enabled(&store, Source::Wago, true).expect("on again: the key is recorded");
         set_order(&store, &[Source::Wago]).expect("order");
+    }
+
+    #[test]
+    fn reconcile_turns_off_sources_without_their_key() {
+        let store = Store::open_in_memory().expect("store");
+        // Enabled without a recorded key (as left by an older version), plus WoWInterface.
+        store
+            .set_enabled_sources(&[Source::Curseforge, Source::Wago, Source::Wowinterface])
+            .expect("set");
+        store
+            .set_source_has_key(Source::Wago, true)
+            .expect("record");
+        assert!(
+            !states(&store).expect("states")[0].enabled,
+            "never shown as on"
+        );
+        assert_eq!(
+            reconcile(&store).expect("reconcile"),
+            vec![Source::Curseforge]
+        );
+        assert_eq!(
+            store.enabled_sources().expect("read"),
+            vec![Source::Wago, Source::Wowinterface]
+        );
+        assert!(
+            reconcile(&store).expect("again").is_empty(),
+            "nothing left to fix"
+        );
     }
 
     #[test]

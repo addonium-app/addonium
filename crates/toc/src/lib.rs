@@ -135,6 +135,7 @@ mod real_install {
                 continue;
             };
             let mut suffixes = std::collections::BTreeMap::<String, usize>::new();
+            let mut other_versions = 0;
             let (mut current, mut out_of_date, mut unknown, mut blocked, mut none) =
                 (0, 0, 0, 0, 0);
             for folder in folders {
@@ -170,6 +171,7 @@ mod real_install {
                 match compatibility(&toc, interface) {
                     Compatibility::Current => current += 1,
                     Compatibility::OutOfDate => out_of_date += 1,
+                    Compatibility::OtherVersions => other_versions += 1,
                     Compatibility::Unknown => unknown += 1,
                 }
                 if load_allowed(&toc, family) == Some(false) {
@@ -181,7 +183,7 @@ mod real_install {
                 }
             }
             println!(
-                "{}: version {game_version}, interface {interface:?}, family {family:?}\n  chosen: {suffixes:?}\n  current {current}, out of date {out_of_date}, unknown {unknown}, blocked {blocked}, no TOC {none}",
+                "{}: version {game_version}, interface {interface:?}, family {family:?}\n  chosen: {suffixes:?}\n  current {current}, out of date {out_of_date}, other versions {other_versions}, unknown {unknown}, blocked {blocked}, no TOC {none}",
                 dir.file_name().expect("name").to_string_lossy()
             );
         }

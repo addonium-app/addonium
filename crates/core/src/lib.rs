@@ -16,6 +16,7 @@ mod game;
 mod mapping;
 mod setup;
 mod store;
+mod sync;
 
 pub use addon::{
     AddonFolder, AddonScan, AddonStatus, GroupReason, InstalledAddon, InterfaceStatus, Source,
@@ -25,6 +26,7 @@ pub use game::{GameVersion, InstallState, WowInstall, launcher_games};
 pub use mapping::{Channel, Confidence, DEFAULT_SOURCE_ORDER, Mapping, MatchedBy};
 pub use setup::{BACKUPS_KEEP, KeyRequirement, OnboardingState, Preferences, SourceState};
 pub use store::{SOURCE_ORDER, SOURCES_ENABLED, Store, StoreError};
+pub use sync::{remove_sync_file, sync_file_name};
 
 /// Basic facts about the running application, shown in the UI.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

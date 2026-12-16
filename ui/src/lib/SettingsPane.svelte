@@ -1,12 +1,6 @@
-<script module lang="ts">
-  type Tab = 'general' | 'sources' | 'launcher' | 'backups'
-
-  /** The tab Settings reopens on (for this session). */
-  let remembered = 'general' as Tab
-</script>
-
 <script lang="ts">
   import { tick } from 'svelte'
+  import { settingsNav, type SettingsTab } from './settingsNav.svelte'
   import LoaderCircle from '@lucide/svelte/icons/loader-circle'
   import LauncherOrder from './LauncherOrder.svelte'
   import PreferenceSettings from './PreferenceSettings.svelte'
@@ -29,6 +23,7 @@
 
   const upd = $derived(updates.state)
 
+  type Tab = SettingsTab
   const tabs: { id: Tab; label: string }[] = [
     { id: 'general', label: 'General' },
     { id: 'sources', label: 'Sources' },
@@ -36,12 +31,11 @@
     { id: 'backups', label: 'Backups & sync' },
   ]
 
-  let active = $state<Tab>(remembered)
+  const active = $derived(settingsNav.tab)
   let tabButtons = $state<HTMLButtonElement[]>([])
 
   function select(tab: Tab) {
-    active = tab
-    remembered = tab
+    settingsNav.tab = tab
   }
 
   /** Arrow keys move between tabs (and select them), as in native segmented controls. */
@@ -136,10 +130,15 @@
       {/if}
     </section>
 
-    <section class="group wide">
+    <section class="group">
       <h2>Automatic checks</h2>
       <p class="hint">Off unless you switch them on. Addonium never installs anything by itself.</p>
       <PreferenceSettings sections={['appUpdates', 'addonUpdates']} />
+    </section>
+
+    <section class="group">
+      <h2>Display</h2>
+      <PreferenceSettings sections={['advanced']} />
     </section>
 
     <section class="group">
@@ -153,7 +152,7 @@
       </div>
     </section>
   {:else if active === 'sources'}
-    <section class="group wide">
+    <section class="group">
       <p class="hint">Where Addonium finds and updates addons, preferred first.</p>
       <SourceSetup />
     </section>
@@ -163,8 +162,13 @@
       <p class="hint">The order of the game icons in the Launcher.</p>
       <LauncherOrder />
     </section>
+
+    <section class="group">
+      <h2>Launching</h2>
+      <PreferenceSettings sections={['beforeLaunch']} />
+    </section>
   {:else}
-    <section class="group wide">
+    <section class="group">
       <PreferenceSettings sections={['backups', 'sync']} />
     </section>
   {/if}
@@ -212,13 +216,10 @@
     padding-bottom: 24px;
   }
 
+  /* One width for every section, so cards line up across tabs. */
   .group {
-    max-width: 640px;
-    margin-top: 24px;
-  }
-
-  .group.wide {
     max-width: 820px;
+    margin-top: 24px;
   }
 
   h2 {

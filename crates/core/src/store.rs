@@ -70,6 +70,14 @@ const MIGRATIONS: &[&str] = &[
     INSERT INTO mapping_new SELECT * FROM mapping;
     DROP TABLE mapping;
     ALTER TABLE mapping_new RENAME TO mapping;",
+    // 5: per-addon choices per game version. `ignored` NULL means "the default" (ignored when
+    // the addon isn't for this game version).
+    "CREATE TABLE addon_setting (
+        game_folder TEXT NOT NULL,
+        addon       TEXT NOT NULL,
+        ignored     INTEGER CHECK (ignored IN (0, 1)),
+        PRIMARY KEY (game_folder, addon)
+    ) STRICT;",
 ];
 
 /// Setting key: the user's source order (a JSON list of sources).
@@ -95,6 +103,9 @@ const LAST_UPDATE_CHECK: &str = "updates.lastCheckedMs";
 /// Setting key: when addons were last checked for updates, per game version folder (a JSON map
 /// to milliseconds since the Unix epoch). Written by the addon update check (#20).
 const ADDON_CHECKS: &str = "addons.lastChecked";
+
+/// Setting key: this machine's random ID (spec §10), created on first use.
+const MACHINE_ID: &str = "machine.id";
 
 /// Setting key: the user's preferences (see [`crate::Preferences`]).
 const PREFERENCES: &str = "preferences";
@@ -387,6 +398,59 @@ impl Store {
             self.setting(ADDON_CHECKS)?.unwrap_or_default();
         checks.insert(game_folder.to_owned(), at_ms);
         self.set_setting(ADDON_CHECKS, &checks)
+    }
+
+    /// The user's explicit ignore choices for a game version's addons, by main folder.
+    ///
+    /// # Errors
+    ///
+    /// Fails on a database error.
+    pub fn ignore_choices(
+        &self,
+        game_folder: &str,
+    ) -> Result<std::collections::HashMap<String, bool>, StoreError> {
+        let mut statement = self.conn.prepare(
+            "SELECT addon, ignored FROM addon_setting
+             WHERE game_folder = ?1 AND ignored IS NOT NULL",
+        )?;
+        let rows = statement.query_map(params![game_folder], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?))
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Records the user's choice to ignore an addon, or not.
+    ///
+    /// # Errors
+    ///
+    /// Fails on a database error.
+    pub fn set_addon_ignored(
+        &self,
+        game_folder: &str,
+        addon: &str,
+        ignored: bool,
+    ) -> Result<(), StoreError> {
+        self.conn.execute(
+            "INSERT INTO addon_setting (game_folder, addon, ignored) VALUES (?1, ?2, ?3)
+             ON CONFLICT (game_folder, addon) DO UPDATE SET ignored = excluded.ignored",
+            params![game_folder, addon, ignored],
+        )?;
+        Ok(())
+    }
+
+    /// This machine's ID for the sync folder: a random UUID, created the first time it's needed
+    /// and kept from then on. It identifies nothing about the machine or the user.
+    ///
+    /// # Errors
+    ///
+    /// Fails on a database error.
+    pub fn machine_id(&self) -> Result<String, StoreError> {
+        if let Some(id) = self.setting::<String>(MACHINE_ID)? {
+            return Ok(id);
+        }
+        let id = uuid::Uuid::new_v4().to_string();
+        self.set_setting(MACHINE_ID, &id)?;
+        Ok(id)
     }
 
     /// The user's preferences; the defaults setup proposes until they're saved.
@@ -842,6 +906,36 @@ mod tests {
             store.addons_last_checked("_forever_").expect("read"),
             Some(2.0)
         );
+    }
+
+    #[test]
+    fn ignore_choices_are_per_game_version_and_replaceable() {
+        let store = Store::open_in_memory().expect("opens");
+        assert!(store.ignore_choices("_forever_").expect("read").is_empty());
+        store
+            .set_addon_ignored("_forever_", "DBM-Challenges", false)
+            .expect("save");
+        store
+            .set_addon_ignored("_forever_", "Questie", true)
+            .expect("save");
+        store
+            .set_addon_ignored("_retail_", "Questie", false)
+            .expect("save");
+        store
+            .set_addon_ignored("_forever_", "Questie", false)
+            .expect("replace");
+        let forever = store.ignore_choices("_forever_").expect("read");
+        assert_eq!(forever.get("DBM-Challenges"), Some(&false));
+        assert_eq!(forever.get("Questie"), Some(&false));
+        assert_eq!(store.ignore_choices("_retail_").expect("read").len(), 1);
+    }
+
+    #[test]
+    fn machine_id_is_created_once() {
+        let store = Store::open_in_memory().expect("opens");
+        let first = store.machine_id().expect("id");
+        assert_eq!(store.machine_id().expect("id"), first);
+        assert!(uuid::Uuid::parse_str(&first).is_ok());
     }
 
     #[test]

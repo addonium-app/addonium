@@ -54,4 +54,9 @@ folders: Array<AddonFolder>,
 /**
  * When grouping was ambiguous: the addons this one might belong to.
  */
-ambiguousWith: Array<string>, };
+ambiguousWith: Array<string>, 
+/**
+ * Addonium leaves it alone: no matching, update checks or updates. The user's choice, or by
+ * default when it's not for this game version (see [`AddonScan::apply_ignore_choices`]).
+ */
+ignored: boolean, };

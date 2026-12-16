@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte'
+  import ChevronRight from '@lucide/svelte/icons/chevron-right'
   import ExternalLink from '@lucide/svelte/icons/external-link'
   import Package from '@lucide/svelte/icons/package'
   import Search from '@lucide/svelte/icons/search'
@@ -9,6 +10,8 @@
   import {
     addonScan,
     addonsLastChecked,
+    preferences,
+    setAddonIgnored,
     launcherGames,
     openSourceLink,
     type AddonScan,
@@ -29,6 +32,45 @@
   let scan = $state<AddonScan | null>(null)
   /** When this game version's addons were last checked for updates (ms), if ever. */
   let lastChecked = $state<number | null>(null)
+  /** Folder-level detail is for troubleshooting; most players don't need it (#118). */
+  let showAdvanced = $state(false)
+  let ignoreError = $state<string | null>(null)
+
+  const ignoredCount = $derived((scan?.addons ?? []).filter((a) => a.ignored).length)
+
+  onMount(() => {
+    preferences()
+      .then((p) => {
+        showAdvanced = p.showAdvancedAddonInfo
+      })
+      .catch(() => {
+        // Keep the simple view.
+      })
+  })
+
+  /** When a row opens, scroll just enough to show its details (they may start below the fold). */
+  function revealDetails(event: Event) {
+    const details = event.currentTarget as HTMLDetailsElement
+    if (!details.open) return
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    details.scrollIntoView({ block: 'nearest', behavior: reduce ? 'auto' : 'smooth' })
+  }
+
+  async function setIgnored(id: string, ignored: boolean) {
+    const folder = selected
+    const current = scan
+    if (!folder || !current) return
+    const addon = current.addons.find((a) => a.id === id)
+    if (!addon) return
+    addon.ignored = ignored
+    ignoreError = null
+    try {
+      await setAddonIgnored(folder, id, ignored)
+    } catch {
+      addon.ignored = !ignored
+      ignoreError = 'Couldn’t save that change. Try again.'
+    }
+  }
   let error = $state<string | null>(null)
   let linkError = $state<string | null>(null)
   let query = $state('')
@@ -168,7 +210,8 @@
     </div>
   {:else}
     <p class="muted status-line">
-      {plural(scan.addons.length, 'addon')} · {plural(folderCount, 'folder')}
+      {plural(scan.addons.length, 'addon')}{#if ignoredCount > 0}&nbsp;({ignoredCount} ignored){/if}{#if showAdvanced}
+        · {plural(folderCount, 'folder')}{/if}
       {#if query && filtered.length !== scan.addons.length}· {filtered.length} shown{/if}
       <span class="checked">
         {#if lastChecked === null}
@@ -179,6 +222,7 @@
       </span>
     </p>
     {#if linkError}<p class="error" role="alert">{linkError}</p>{/if}
+    {#if ignoreError}<p class="error" role="alert">{ignoreError}</p>{/if}
     <div class="list">
       <div class="row head" aria-hidden="true">
         <span></span>
@@ -190,11 +234,15 @@
       </div>
       <ul>
         {#each filtered as a (a.id)}
-          <li>
-            <details>
+          <li class:ignored={a.ignored}>
+            <details ontoggle={revealDetails}>
               <summary class="row">
                 <StatusIcon status={a.status} />
-                <span class="title">{a.title}</span>
+                <span class="title">
+                  <span class="disclosure" aria-hidden="true"><ChevronRight size={14} /></span>
+                  {a.title}
+                  {#if a.ignored}<span class="tag">Ignored</span>{/if}
+                </span>
                 <span class="cell">{a.version ?? '—'}</span>
                 <span class="cell">{date(a.updatedAtSourceMs)}</span>
                 <span class="cell">{date(a.updatedLocallyMs)}</span>
@@ -226,19 +274,36 @@
                     matched to its source.
                   </p>
                 {/if}
-                <table>
-                  <caption class="muted">{plural(a.folders.length, 'folder')}</caption>
-                  <thead><tr><th>Folder</th><th>Why it's here</th><th>TOC</th></tr></thead>
-                  <tbody>
-                    {#each a.folders as f (f.name)}
-                      <tr>
-                        <td class="mono">{f.name}</td>
-                        <td>{reasonText[f.reason]}</td>
-                        <td class="mono">{f.tocFile}</td>
-                      </tr>
-                    {/each}
-                  </tbody>
-                </table>
+                <label class="ignore">
+                  <input
+                    type="checkbox"
+                    checked={a.ignored}
+                    onchange={(e) => setIgnored(a.id, e.currentTarget.checked)}
+                  />
+                  Ignore this addon
+                </label>
+                <p class="muted hint">
+                  {#if a.status === 'notForThisVersion'}
+                    It isn’t made for this game version, so it’s ignored unless you change this.
+                  {:else}
+                    Addonium won’t check or update it. Useful if another program manages it.
+                  {/if}
+                </p>
+                {#if showAdvanced}
+                  <table>
+                    <caption class="muted">{plural(a.folders.length, 'folder')}</caption>
+                    <thead><tr><th>Folder</th><th>Why it's here</th><th>TOC</th></tr></thead>
+                    <tbody>
+                      {#each a.folders as f (f.name)}
+                        <tr>
+                          <td class="mono">{f.name}</td>
+                          <td>{reasonText[f.reason]}</td>
+                          <td class="mono">{f.tocFile}</td>
+                        </tr>
+                      {/each}
+                    </tbody>
+                  </table>
+                {/if}
               </div>
             </details>
           </li>
@@ -320,11 +385,15 @@
     margin-left: auto;
   }
 
+  /* The list scrolls inside the pane, its column header staying in view; the game tabs and
+     the line above stay put (#119). */
   .list {
+    flex: 1 1 auto;
+    min-height: 120px;
     border-radius: 10px;
     border: 1px solid var(--border);
     background: var(--surface);
-    overflow: hidden;
+    overflow: auto;
   }
 
   .list ul {
@@ -337,6 +406,11 @@
     border-top: 1px solid var(--border);
   }
 
+  /* The sticky header draws the line above the first row. */
+  .list li:first-child {
+    border-top: 0;
+  }
+
   .row {
     display: grid;
     grid-template-columns: 22px minmax(0, 1fr) 110px 130px 130px 110px;
@@ -346,6 +420,11 @@
   }
 
   .row.head {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
     padding-block: 8px;
     font-size: 11px;
     font-weight: 600;
@@ -361,6 +440,57 @@
 
   summary.row::-webkit-details-marker {
     display: none;
+  }
+
+  /* A chevron before the name turns down when the row is open; the open row is tinted. */
+  .disclosure {
+    display: inline-flex;
+    vertical-align: -2px;
+    margin-right: 4px;
+    color: var(--muted);
+    transition: transform 120ms ease-out;
+  }
+
+  details[open] .disclosure {
+    transform: rotate(90deg);
+  }
+
+  details[open] > summary {
+    background: color-mix(in srgb, var(--accent) 7%, transparent);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .disclosure {
+      transition: none;
+    }
+  }
+
+  /* Ignored addons stay listed, dimmed (#117). */
+  li.ignored summary {
+    opacity: 0.55;
+  }
+
+  .tag {
+    margin-left: 6px;
+    padding: 1px 6px;
+    border-radius: 6px;
+    font-size: 11px;
+    font-weight: 500;
+    background: color-mix(in srgb, var(--fg) 10%, transparent);
+    color: var(--muted);
+  }
+
+  .ignore {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 10px;
+    font-weight: 500;
+  }
+
+  .detail > .hint {
+    margin: 2px 0 8px;
+    font-size: 12px;
   }
 
   .title {

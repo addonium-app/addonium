@@ -2,12 +2,25 @@
   import { onMount, type Component } from 'svelte'
   import ArchiveRestore from '@lucide/svelte/icons/archive-restore'
   import CloudUpload from '@lucide/svelte/icons/cloud-upload'
+  import ListTree from '@lucide/svelte/icons/list-tree'
+  import Rocket from '@lucide/svelte/icons/rocket'
   import RefreshCw from '@lucide/svelte/icons/refresh-cw'
   import Sparkles from '@lucide/svelte/icons/sparkles'
-  import { chooseSyncFolder, preferences, setPreferences, type Preferences } from './api'
+  import {
+    backupLocation,
+    chooseBackupFolder,
+    chooseSyncFolder,
+    preferences,
+    removeSyncFile,
+    syncFileExists,
+    revealBackupFolder,
+    setPreferences,
+    type Preferences,
+  } from './api'
+  import { toast } from './toast.svelte'
 
   /** The groups of choices; Settings shows some per tab, setup shows all. */
-  type Section = 'appUpdates' | 'addonUpdates' | 'backups' | 'sync'
+  type Section = 'appUpdates' | 'addonUpdates' | 'beforeLaunch' | 'backups' | 'sync' | 'advanced'
 
   interface Props {
     sections?: Section[]
@@ -22,13 +35,92 @@
   let error = $state<string | null>(null)
   let busy = $state(false)
 
+  /** Where backups go right now (the chosen folder or the default). */
+  let backupsAt = $state<string | null>(null)
+
+  async function refreshBackupLocation() {
+    try {
+      backupsAt = await backupLocation()
+    } catch {
+      backupsAt = null
+    }
+  }
+
+  /** Whether this Mac's sync file is in the folder; checked when the section is shown. */
+  let syncFilePresent = $state(false)
+
+  async function refreshSyncFile() {
+    if (!sections.includes('sync') || !prefs?.syncFolder) {
+      syncFilePresent = false
+      return
+    }
+    try {
+      syncFilePresent = await syncFileExists()
+    } catch {
+      syncFilePresent = false
+    }
+  }
+
   onMount(async () => {
     try {
       prefs = await preferences()
+      await refreshBackupLocation()
+      await refreshSyncFile()
     } catch {
       error = 'Couldn’t read your preferences.'
     }
   })
+
+  async function pickBackupFolder() {
+    if (!prefs) return
+    const current = prefs
+    try {
+      const folder = await chooseBackupFolder()
+      if (folder) {
+        await save({ ...current, backupFolder: folder })
+        await refreshBackupLocation()
+      }
+    } catch {
+      error = 'Couldn’t open the folder picker.'
+    }
+  }
+
+  async function useDefaultBackupFolder() {
+    if (!prefs) return
+    await save({ ...prefs, backupFolder: null })
+    await refreshBackupLocation()
+  }
+
+  async function removeThisMachinesSyncFile() {
+    if (!syncFilePresent) return
+    error = null
+    busy = true
+    try {
+      const outcome = await removeSyncFile()
+      if (outcome === 'removed') toast('This Mac’s sync file was removed.')
+      else if (outcome === 'none') toast('There’s no sync file from this Mac in that folder.')
+    } catch (e) {
+      error = typeof e === 'string' ? e : 'Couldn’t remove the sync file.'
+    } finally {
+      busy = false
+      await refreshSyncFile()
+    }
+  }
+
+  async function stopSyncing() {
+    if (!prefs) return
+    await save({ ...prefs, syncFolder: null })
+    syncFilePresent = false
+  }
+
+  async function showBackups() {
+    error = null
+    try {
+      await revealBackupFolder()
+    } catch (e) {
+      error = typeof e === 'string' ? e : 'Couldn’t open the backup folder.'
+    }
+  }
 
   /** Saves a change right away; on failure, shows why and keeps the previous value. */
   async function save(next: Preferences) {
@@ -51,7 +143,10 @@
     const current = prefs
     try {
       const folder = await chooseSyncFolder()
-      if (folder) await save({ ...current, syncFolder: folder })
+      if (folder) {
+        await save({ ...current, syncFolder: folder })
+        await refreshSyncFile()
+      }
     } catch {
       error = 'Couldn’t open the folder picker.'
     }
@@ -113,6 +208,47 @@
       </section>
     {/if}
 
+    {#if sections.includes('beforeLaunch')}
+      <section class="pref">
+        {@render row(Rocket, 'amber', 'Before launching')}
+        <div class="body">
+          <label class="toggle">
+            <input
+              type="checkbox"
+              checked={p.checkAddonsBeforeLaunch}
+              disabled={busy}
+              onchange={(e) => save({ ...p, checkAddonsBeforeLaunch: e.currentTarget.checked })}
+            />
+            Check for addon updates before launching
+          </label>
+          <p class="note">
+            When you launch a game version, Addonium asks your sources about its addons. The game
+            starts right away; anything new is shown to you, never installed by itself.
+          </p>
+        </div>
+      </section>
+    {/if}
+
+    {#if sections.includes('advanced')}
+      <section class="pref">
+        {@render row(ListTree, 'violet', 'Addon details')}
+        <div class="body">
+          <label class="toggle">
+            <input
+              type="checkbox"
+              checked={p.showAdvancedAddonInfo}
+              disabled={busy}
+              onchange={(e) => save({ ...p, showAdvancedAddonInfo: e.currentTarget.checked })}
+            />
+            Show advanced addon information
+          </label>
+          <p class="note">
+            Folder counts, and how each addon’s folders were grouped. Useful for troubleshooting.
+          </p>
+        </div>
+      </section>
+    {/if}
+
     {#if sections.includes('backups')}
       <section class="pref">
         {@render row(ArchiveRestore, 'violet', 'Backups')}
@@ -142,6 +278,23 @@
               </select>
               backups
             </label>
+            {#if backupsAt}
+              <p class="folder location">
+                Stored in <strong title={backupsAt}>{shortPath(backupsAt)}</strong>
+                {#if !p.backupFolder}<span class="note">(the default)</span>{/if}
+              </p>
+            {/if}
+            <div class="actions">
+              <button onclick={pickBackupFolder} disabled={busy}>Change…</button>
+              <button onclick={showBackups} disabled={busy}>Show in Finder</button>
+              {#if p.backupFolder}
+                <button onclick={useDefaultBackupFolder} disabled={busy}>Use default</button>
+              {/if}
+            </div>
+            <p class="note">
+              Each backup is a copy of the game’s <code>WTF</code> folder (your addon settings), usually
+              a few megabytes. Addon files themselves aren’t copied.
+            </p>
           {/if}
         </div>
       </section>
@@ -161,8 +314,18 @@
             </p>
             <div class="actions">
               <button onclick={pickFolder} disabled={busy}>Change…</button>
-              <button onclick={() => save({ ...p, syncFolder: null })} disabled={busy}>
-                Don’t sync
+              <button onclick={stopSyncing} disabled={busy}>Stop syncing</button>
+              <!-- aria-disabled, not disabled: WebKit shows no tooltip on disabled buttons. -->
+              <button
+                onclick={removeThisMachinesSyncFile}
+                disabled={busy}
+                aria-disabled={!syncFilePresent}
+                class:unavailable={!syncFilePresent}
+                title={syncFilePresent
+                  ? 'Delete this Mac’s file from the sync folder'
+                  : 'There’s no sync file from this Mac in that folder yet'}
+              >
+                Remove sync file
               </button>
             </div>
           {:else}
@@ -185,7 +348,6 @@
   .prefs {
     display: grid;
     gap: 2px;
-    max-width: 780px;
     border-radius: 10px;
     background: var(--border);
     border: 1px solid var(--border);
@@ -267,6 +429,10 @@
     word-break: break-all;
   }
 
+  .folder.location {
+    margin: 10px 0 8px;
+  }
+
   .actions {
     display: flex;
     gap: 8px;
@@ -282,7 +448,8 @@
     cursor: pointer;
   }
 
-  button:disabled {
+  button:disabled,
+  button.unavailable {
     opacity: 0.6;
     cursor: default;
   }

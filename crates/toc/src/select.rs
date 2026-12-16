@@ -133,10 +133,13 @@ pub fn choose_toc(
 pub enum Compatibility {
     /// The game's interface number is listed.
     Current,
-    /// Interfaces are listed, but not the game's, so the game treats the addon as out of date.
-    /// Often these are modules meant for other game versions: on a real Forever install, all
-    /// such folders were DBM modules for retail and other Classic versions.
+    /// Interfaces for this game version's family are listed, but not the game's own (an older
+    /// or newer patch), so the game treats the addon as out of date.
     OutOfDate,
+    /// Only other game versions' interfaces are listed: the folder isn't meant for this game
+    /// version at all (DBM modules for Retail and MoP on a Forever install, for example). The
+    /// game treats it as out of date too, but there's nothing to update.
+    OtherVersions,
     /// No usable interface on either side.
     Unknown,
 }
@@ -146,9 +149,27 @@ pub fn compatibility(toc: &Toc, game_interface: Option<u32>) -> Compatibility {
     let listed = toc.interfaces();
     match game_interface {
         Some(i) if listed.contains(&i) => Compatibility::Current,
-        Some(_) if !listed.is_empty() => Compatibility::OutOfDate,
+        Some(i) if !listed.is_empty() => {
+            let game = family_of(i);
+            // With an unknown game family the two can't be told apart: keep the game's view.
+            if game.is_none() || listed.iter().any(|l| family_of(*l) == game) {
+                Compatibility::OutOfDate
+            } else {
+                Compatibility::OtherVersions
+            }
+        }
         _ => Compatibility::Unknown,
     }
+}
+
+/// The client family of an interface number. Retail interfaces from 6.x to 9.x have no Classic
+/// client, so they count as (old) Retail.
+fn family_of(interface: u32) -> Option<ClientFamily> {
+    ClientFamily::for_interface(interface).or_else(|| {
+        (60_000..100_000)
+            .contains(&interface)
+            .then_some(ClientFamily::Retail)
+    })
 }
 
 /// Whether `## AllowLoadGameType` permits this family: `None` when the TOC doesn't restrict it
@@ -263,6 +284,36 @@ mod tests {
         assert_eq!(compatibility(&toc, Some(11_509)), Compatibility::Current);
         assert_eq!(compatibility(&toc, Some(11_510)), Compatibility::OutOfDate);
         assert_eq!(compatibility(&toc, None), Compatibility::Unknown);
+
+        // DBM-Challenges as shipped to every game version: MoP Classic and Retail only.
+        let other = parse_toc(b"## Interface: 50504, 120107, 120200\n").expect("toc");
+        assert_eq!(
+            compatibility(&other, Some(16_001)),
+            Compatibility::OtherVersions,
+            "on Forever"
+        );
+        assert_eq!(
+            compatibility(&other, Some(11_509)),
+            Compatibility::OtherVersions,
+            "on Era"
+        );
+        assert_eq!(
+            compatibility(&other, Some(120_201)),
+            Compatibility::OutOfDate,
+            "newer Retail"
+        );
+        assert_eq!(
+            compatibility(&other, Some(50_505)),
+            Compatibility::OutOfDate,
+            "newer MoP"
+        );
+        // Old 9.x interfaces count as Retail: out of date on today's Retail, not "other".
+        let old = parse_toc(b"## Interface: 90205\n").expect("toc");
+        assert_eq!(compatibility(&old, Some(120_200)), Compatibility::OutOfDate);
+        assert_eq!(
+            compatibility(&old, Some(16_001)),
+            Compatibility::OtherVersions
+        );
         let none = parse_toc(b"## Title: x\n").expect("parses");
         assert_eq!(compatibility(&none, Some(11_509)), Compatibility::Unknown);
     }

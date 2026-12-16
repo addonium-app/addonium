@@ -40,6 +40,13 @@ keep using Addonium until it restarts.
 Addonium, it asks your sources whether your addons have new versions. Turned off, it only checks
 when you ask. Either way, updates are installed only when you say so.
 
+## Before launching
+
+**Check for addon updates before launching** (off until you turn it on, in **Settings →
+Launcher**). When you launch a game version, Addonium asks your sources about that game
+version's addons. The game starts right away; anything new is shown to you, never installed by
+itself.
+
 ## Backups
 
 **Back up addon settings before changing addons** (on unless you turn it off). Your addon
@@ -47,6 +54,23 @@ settings, such as your bars, your raid frames and your saved data, live in the g
 folder. Before Addonium installs, updates or removes addons, it copies that folder, so you can
 go back if something goes wrong. Choose how many backups to keep for each game version (3, 5,
 10 or 20). Older ones are removed.
+
+**Where backups go.** By default, in Addonium's own data folder:
+`~/Library/Application Support/app.addonium.addonium/backups/`, one folder per game version.
+Under the backups option you see the current location, with:
+
+- **Change…** to keep them somewhere else (another drive, for example);
+- **Show in Finder** to open the folder;
+- **Use default** to go back to the default location.
+
+Each backup holds only your addon *settings* (the `WTF` folder), usually a few megabytes. Addon
+files aren't copied, so large addons such as voice packs don't fill your disk.
+
+## Addon details
+
+**Show advanced addon information** (off unless you turn it on, in **Settings → General**). Shows
+folder counts and how each addon's folders were grouped, in the Addons pane. Useful for
+troubleshooting; most players don't need it.
 
 ## Sync folder
 
@@ -56,7 +80,10 @@ your choices. Another computer can then set itself up the same way.
 
 - It never contains your API keys or anything else secret.
 - Each computer writes its own file, so two computers never overwrite each other.
-- Choose **Don't sync** to stop.
+- Choose **Stop syncing** to stop writing to the folder. The file already there stays, so other
+  computers can still set themselves up from it.
+- Choose **Remove sync file** to delete this computer's file from the folder. Addonium asks you to
+  confirm first, and only ever removes this computer's own file, never other computers' files.
 
 !!! note "In development"
     Update checks, backups and the sync folder are being built. Your choices are saved now, and

@@ -22,6 +22,18 @@ backups: boolean,
  */
 backupsKeep: number, 
 /**
+ * Where backups go; `None` means the default (in the app's data folder).
+ */
+backupFolder: string | null, 
+/**
  * Where to keep a syncable export of the setup (spec §10), if anywhere.
  */
-syncFolder: string | null, };
+syncFolder: string | null, 
+/**
+ * Show folder-level detail in the Addons pane (folder counts and how folders were grouped).
+ */
+showAdvancedAddonInfo: boolean, 
+/**
+ * Check a game version's addons for updates when launching it (opt-in, spec §6.1).
+ */
+checkAddonsBeforeLaunch: boolean, };

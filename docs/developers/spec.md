@@ -65,6 +65,7 @@ non-functional" and has to be killed by hand.
 
 - One card per installed game version: version/build, patch status, installed addon count, aggregate addon status (all current / updates available / errors), **Launch** button.
 - Launch goes through Battle.net with `--exec="launch <product>"`, starting Battle.net hidden first if needed (`open -g -j -a Battle.net`).
+- Optional (**opt-in**, Settings → Launcher): **check for addon updates before launching**. The check runs alongside the launch and never delays it; updates found are shown, never installed by themselves.
 - Patch status and triggers come from the Blizzard Agent localhost API (undocumented; learn it by capturing Battle.net ↔ Agent traffic; isolate it behind a trait).
 - **Agent watchdog:** health probe; when Agent doesn't respond, show **"Agent not responding — Restart Agent"**, never an endless spinner. Restart = kill Agent + restart Battle.net.
 
@@ -76,7 +77,8 @@ non-functional" and has to be killed by hand.
 - Search and install new addons across enabled sources.
 - Game-running awareness: updates are allowed but flagged "takes effect after /reload"; uploads are blocked.
 - Before any update batch, back up `WTF` (rotating, configurable retention).
-- Keep the previous zip of each addon for one-click rollback.
+- **Rollback re-downloads** the previous release from the addon's mapped source (sources keep release history), then verifies and swaps it in atomically like an update. Nothing large is kept on disk: some addons are gigabytes of already-compressed audio. Local copies exist only **during** an install, for atomicity, and are deleted once it succeeds. If the source no longer offers that release (removed, or withheld), the action explains why instead of failing. Decided with the maintainer, 2026-12-16 (#23).
+- In an addon's details: **Roll back to <previous version>**; later, a version list to pick older releases. Settings → Backups & sync: **Restore…** a `WTF` backup per game version.
 
 ### 6.3 News
 

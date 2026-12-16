@@ -109,6 +109,16 @@ async fn remove_source_key(app: AppHandle, source: Source) -> Result<Vec<SourceS
     .await
 }
 
+/// Turns off sources that can't work (a needed key isn't recorded) and returns them, so the UI
+/// can say so. Run at launch. Compares settings only; never reads the keychain.
+#[tauri::command]
+async fn reconcile_sources(app: AppHandle) -> Result<Vec<Source>, String> {
+    with_store(&app, |store, _| {
+        setup::reconcile(store).map_err(|e| e.to_string())
+    })
+    .await
+}
+
 /// Turns a source on or off (one that requires a key needs it first). No network call.
 #[tauri::command]
 async fn set_source_enabled(
@@ -187,11 +197,123 @@ async fn set_preferences(app: AppHandle, preferences: Preferences) -> Result<(),
 /// system access: it only receives the chosen path (or `None` if cancelled).
 #[tauri::command]
 async fn choose_sync_folder(app: AppHandle) -> Result<Option<String>, String> {
+    pick_folder(&app, "Choose a sync folder").await
+}
+
+/// Lets the user pick where backups go, in the system's own folder dialog.
+#[tauri::command]
+async fn choose_backup_folder(app: AppHandle) -> Result<Option<String>, String> {
+    pick_folder(&app, "Choose where to keep backups").await
+}
+
+/// The default backup folder: `backups` in the app's data folder.
+fn default_backup_folder(app: &AppHandle) -> Result<std::path::PathBuf, String> {
+    Ok(app
+        .path()
+        .app_data_dir()
+        .map_err(|e| e.to_string())?
+        .join("backups"))
+}
+
+/// Where backups go: the user's chosen folder, or the default.
+#[tauri::command]
+async fn backup_location(app: AppHandle) -> Result<String, String> {
+    let chosen = with_store(&app, |store, _| {
+        store
+            .preferences()
+            .map(|p| p.backup_folder)
+            .map_err(|e| e.to_string())
+    })
+    .await?;
+    match chosen {
+        Some(folder) => Ok(folder),
+        None => Ok(default_backup_folder(&app)?.display().to_string()),
+    }
+}
+
+/// Opens the backup folder in Finder, creating the default one if it doesn't exist yet.
+#[tauri::command]
+async fn reveal_backup_folder(app: AppHandle) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let folder = std::path::PathBuf::from(backup_location(app.clone()).await?);
+    if folder == default_backup_folder(&app)? {
+        std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+    }
+    if !folder.is_dir() {
+        return Err("The backup folder doesn't exist any more. Choose another one.".to_owned());
+    }
+    app.opener()
+        .open_path(folder.display().to_string(), None::<&str>)
+        .map_err(|e| e.to_string())
+}
+
+/// Whether this Mac's file exists in the sync folder (false when no folder is chosen). Read-only.
+#[tauri::command]
+async fn sync_file_exists(app: AppHandle) -> Result<bool, String> {
+    with_store(&app, |store, _| {
+        let Some(folder) = store.preferences().map_err(|e| e.to_string())?.sync_folder else {
+            return Ok(false);
+        };
+        let id = store.machine_id().map_err(|e| e.to_string())?;
+        let path = std::path::Path::new(&folder).join(addonium_core::sync_file_name(&id));
+        Ok(std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_file()))
+    })
+    .await
+}
+
+/// Removes this Mac's file from the sync folder, after the user confirms in a native dialog.
+/// Only that exact file is touched (see `addonium_core::remove_sync_file`). Returns
+/// `"removed"`, `"cancelled"` or `"none"` (no file there).
+#[tauri::command]
+async fn remove_sync_file(app: AppHandle) -> Result<String, String> {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+    let (folder, id) = with_store(&app, |store, _| {
+        let folder = store
+            .preferences()
+            .map_err(|e| e.to_string())?
+            .sync_folder
+            .ok_or_else(|| "No sync folder is chosen.".to_owned())?;
+        Ok((folder, store.machine_id().map_err(|e| e.to_string())?))
+    })
+    .await?;
+    let path = std::path::Path::new(&folder).join(addonium_core::sync_file_name(&id));
+    if std::fs::symlink_metadata(&path).is_err() {
+        return Ok("none".to_owned());
+    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.dialog()
+        .message(
+            "Other computers can no longer set themselves up from it. Your setup on this Mac \
+             isn't changed.",
+        )
+        .title("Remove this Mac's sync file?")
+        .kind(MessageDialogKind::Warning)
+        .buttons(MessageDialogButtons::OkCancelCustom(
+            "Remove".to_owned(),
+            "Cancel".to_owned(),
+        ))
+        .show(move |confirmed| {
+            let _ = tx.send(confirmed);
+        });
+    let confirmed = blocking(move || rx.recv().map_err(|e| e.to_string())).await?;
+    if !confirmed {
+        return Ok("cancelled".to_owned());
+    }
+    blocking(move || {
+        addonium_core::remove_sync_file(std::path::Path::new(&folder), &id)
+            .map(|removed| if removed { "removed" } else { "none" }.to_owned())
+            .map_err(|e| e.to_string())
+    })
+    .await
+}
+
+/// Shows the system folder picker and returns the chosen folder, if any.
+async fn pick_folder(app: &AppHandle, title: &str) -> Result<Option<String>, String> {
     use tauri_plugin_dialog::DialogExt;
     let (tx, rx) = std::sync::mpsc::channel();
     app.dialog()
         .file()
-        .set_title("Choose a sync folder")
+        .set_title(title)
         .pick_folder(move |folder| {
             let _ = tx.send(folder);
         });
@@ -301,6 +423,7 @@ async fn set_launcher_order(app: AppHandle, order: Vec<String>) -> Result<(), St
 #[tauri::command]
 async fn addon_scan(app: AppHandle, folder: String) -> Result<AddonScan, String> {
     let cache = app.state::<Arc<Mutex<ScanCache>>>().inner().clone();
+    let store = store(&app);
     blocking(move || {
         let game = discover_all()?
             .into_iter()
@@ -310,10 +433,55 @@ async fn addon_scan(app: AppHandle, folder: String) -> Result<AddonScan, String>
         let Some(addons_dir) = game.addons_dir else {
             return Ok(AddonScan::default());
         };
-        cache
+        let mut scan = cache
             .lock()
             .map_err(|_| "the addon cache is unavailable".to_owned())?
             .scan(std::path::Path::new(&addons_dir), game.version.as_deref())
+            .map_err(|e| e.to_string())?;
+        let choices = store
+            .lock()
+            .map_err(|_| "the state database is unavailable".to_owned())?
+            .ignore_choices(&folder)
+            .map_err(|e| e.to_string())?;
+        scan.apply_ignore_choices(&choices);
+        Ok(scan)
+    })
+    .await
+}
+
+/// Records whether Addonium should leave an addon alone (no matching, update checks or
+/// updates). Only accepts a game version discovery finds and an addon its scan contains
+/// (validated IPC input).
+#[tauri::command]
+async fn set_addon_ignored(
+    app: AppHandle,
+    folder: String,
+    addon: String,
+    ignored: bool,
+) -> Result<(), String> {
+    let cache = app.state::<Arc<Mutex<ScanCache>>>().inner().clone();
+    let store = store(&app);
+    blocking(move || {
+        let game = discover_all()?
+            .into_iter()
+            .flat_map(|i| i.game_versions)
+            .find(|g| g.folder == folder)
+            .ok_or_else(|| format!("unknown game version: {folder}"))?;
+        let addons_dir = game
+            .addons_dir
+            .ok_or_else(|| "this game version has no addons folder".to_owned())?;
+        let scan = cache
+            .lock()
+            .map_err(|_| "the addon cache is unavailable".to_owned())?
+            .scan(std::path::Path::new(&addons_dir), game.version.as_deref())
+            .map_err(|e| e.to_string())?;
+        if !scan.addons.iter().any(|a| a.id == addon) {
+            return Err(format!("unknown addon: {addon}"));
+        }
+        store
+            .lock()
+            .map_err(|_| "the state database is unavailable".to_owned())?
+            .set_addon_ignored(&folder, &addon, ignored)
             .map_err(|e| e.to_string())
     })
     .await
@@ -476,8 +644,10 @@ pub fn run() {
             check_for_update,
             last_update_check,
             addons_last_checked,
+            set_addon_ignored,
             install_update,
             source_setup,
+            reconcile_sources,
             save_source_key,
             remove_source_key,
             set_source_enabled,
@@ -488,6 +658,11 @@ pub fn run() {
             preferences,
             set_preferences,
             choose_sync_folder,
+            choose_backup_folder,
+            backup_location,
+            reveal_backup_folder,
+            remove_sync_file,
+            sync_file_exists,
             open_help
         ])
         .run(tauri::generate_context!())
