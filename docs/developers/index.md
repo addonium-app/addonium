@@ -10,10 +10,13 @@
 
 ## Planned pages
 
-- [ ] CI: GitHub Actions jobs and Codemagic macOS builds (the [CI page](ci.md) covers docs publishing so far)
-- [ ] Signing and notarization (the [updates](signing.md) part is written)
+- [ ] CI: Codemagic macOS builds (the [CI page](ci.md) covers the GitHub Actions jobs, the
+  ruleset and docs publishing)
+- [ ] Signing and notarization: Developer ID, certificate expiry and renewal, secrets by name (the
+  [updates](signing.md) part is written)
 - [ ] Release process (GitHub Releases, website deploy for the updater manifest)
-- [ ] Source client notes (CurseForge, Wago, WoWInterface, GitHub)
+- [x] Source client notes: in [Architecture](architecture.md#source-clients) (CurseForge, Wago,
+  WoWInterface; GitHub when it lands)
 - [ ] Battle.net / Agent integration notes (undocumented behaviour, observed via traffic capture)
 
 New to the project? Read [CONTRIBUTING.md](https://github.com/addonium-app/addonium/blob/main/CONTRIBUTING.md) first.
