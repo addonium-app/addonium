@@ -199,7 +199,7 @@
               <p>
                 Addonium makes no unnecessary network calls. It only goes online when you ask it to,
                 or for something you’ve switched on yourself in Settings, like checking for Addonium
-                updates.
+                updates automatically.
               </p>
               <p>No tracking, no analytics, nothing sent anywhere else.</p>
             </div>
@@ -340,7 +340,7 @@
 
   .welcome {
     display: grid;
-    gap: 16px;
+    gap: 24px;
     max-width: 780px;
   }
 
@@ -383,7 +383,15 @@
   }
 
   .feature p {
-    margin: 0 0 4px;
+    margin: 0 0 10px;
+  }
+
+  .feature p:last-child {
+    margin-bottom: 0;
+  }
+
+  .feature h2 + p {
+    margin-top: 2px;
   }
 
   h1.logo {
