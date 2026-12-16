@@ -200,7 +200,7 @@ Run it against a real install with the opt-in `live_matching` test (see [Testing
 
 API keys for sources (CurseForge, Wago, GitHub) live **only in the operating system's credential
 store** (hard rule 5). On macOS that's the login Keychain: service `app.addonium.addonium`, one
-entry per source (`curseforge`, `wago`, `github`).
+item holding every source's key (account `source-keys`).
 
 - `addonium-sources` has a `SecretStore` trait with a `KeychainStore` (macOS, via `keyring-core` and
   `apple-native-keyring-store`) and a `MemoryStore` for tests. Windows and Linux add their own stores
@@ -209,8 +209,37 @@ entry per source (`curseforge`, `wago`, `github`).
   can only ask whether a key is set.
 - Pasted keys are trimmed and validated (not empty, no inner whitespace or control characters,
   bounded length) before they touch the Keychain.
-- Inspect or remove entries with Keychain Access, or with
-  `security find-generic-password -s app.addonium.addonium -a curseforge`.
+- **All source keys share one Keychain item** (account `source-keys`, a JSON map from source to
+  key). `BundledStore` holds this logic over a `Vault` (the Keychain item), so it's tested
+  without the real Keychain.
+- **The Keychain is read only when a key is needed** for something the user asked for or
+  switched on (`setup::key_for`, for example when checking sources). It's read once, then kept
+  in memory for the rest of that session.
+- **Listing and toggling sources never touch the Keychain.** Whether a source has a key is
+  recorded in the settings (`sources.keysStored`; the fact only, never the key). `setup::states`
+  and `setup::set_enabled` don't even receive the secret store. If a key was deleted outside
+  Addonium, `key_for` finds it missing and corrects the record.
+- Saving or removing a key rewrites the shared item, so it can prompt. That only happens when the
+  user clicks Verify or Remove key.
+- **Permission prompts in development:** "Always Allow" is tied to the app's code signature. Each
+  rebuild of the unsigned dev binary counts as a new app, so the prompt returns after rebuilds.
+  Release builds are signed and keep their identity across updates.
+- Inspect or remove the item with Keychain Access, or with
+  `security find-generic-password -s app.addonium.addonium -a source-keys`.
+
+## Onboarding
+
+First-run setup (spec §5) is `ui/src/lib/Onboarding.svelte`. `App.svelte` shows it until
+`onboarding.completed` is set, and **Settings → Run setup again** clears that.
+
+- **Progress:** the current step's ID is saved (`onboarding.step`), so quitting mid-way resumes
+  there.
+- **Sources step:** `SourceSetup.svelte`, also used in Settings. It calls the source commands, whose
+  logic is in `addonium_sources::setup`:
+    - **Save key:** validate, verify with one request, then store in the Keychain and enable.
+    - **Remove key**, enable or disable, and reorder.
+  The UI only receives `SourceState` (enabled, needs a key, has a key), never a key.
+- **Help links:** `open_help` opens only a fixed list of pages, where each source's keys are made.
 
 ## Security posture of the shell
 

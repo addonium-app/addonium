@@ -127,6 +127,119 @@ impl SecretStore for MemoryStore {
     }
 }
 
+/// The Keychain account holding every source's key, as one item. One item means one
+/// permission prompt (if any) per launch, instead of one per source.
+pub const BUNDLE_ACCOUNT: &str = "source-keys";
+
+/// Where a bundle of keys is kept: a single secret string.
+pub trait Vault: Send + Sync {
+    /// The stored string, or `None` if nothing is stored.
+    ///
+    /// # Errors
+    ///
+    /// When the vault can't be read.
+    fn read(&self) -> Result<Option<String>, SecretStoreError>;
+
+    /// Stores (or replaces) the string.
+    ///
+    /// # Errors
+    ///
+    /// When the vault can't be written.
+    fn write(&self, value: &str) -> Result<(), SecretStoreError>;
+
+    /// Removes the string; removing nothing is fine.
+    ///
+    /// # Errors
+    ///
+    /// When the vault can't be written.
+    fn remove(&self) -> Result<(), SecretStoreError>;
+}
+
+/// All source keys in one [`Vault`] item, as a JSON map from source to key. The vault is read at
+/// most once per session (on first use) and the keys kept in memory for the session only: never
+/// written anywhere else, logged or shown.
+pub struct BundledStore<V: Vault> {
+    vault: V,
+    cache: Mutex<Option<HashMap<String, String>>>,
+}
+
+impl<V: Vault> std::fmt::Debug for BundledStore<V> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BundledStore").finish_non_exhaustive()
+    }
+}
+
+impl<V: Vault> BundledStore<V> {
+    pub fn new(vault: V) -> Self {
+        Self {
+            vault,
+            cache: Mutex::new(None),
+        }
+    }
+
+    /// Runs `f` on the keys, loading them from the vault the first time.
+    fn with_keys<T>(
+        &self,
+        f: impl FnOnce(&mut HashMap<String, String>) -> Result<T, SecretStoreError>,
+    ) -> Result<T, SecretStoreError> {
+        let mut cache = self
+            .cache
+            .lock()
+            .map_err(|_| SecretStoreError::Unavailable("lock poisoned".to_owned()))?;
+        if cache.is_none() {
+            let keys = match self.vault.read()? {
+                None => HashMap::new(),
+                // Never include the stored text in an error: it holds keys.
+                Some(text) => serde_json::from_str(&text).map_err(|_| {
+                    SecretStoreError::Keychain("the stored keys couldn't be read".to_owned())
+                })?,
+            };
+            *cache = Some(keys);
+        }
+        let keys = cache.get_or_insert_with(HashMap::new);
+        f(keys)
+    }
+
+    /// Writes `keys` to the vault (or removes the item when empty).
+    fn persist(&self, keys: &HashMap<String, String>) -> Result<(), SecretStoreError> {
+        if keys.is_empty() {
+            return self.vault.remove();
+        }
+        let text = serde_json::to_string(keys)
+            .map_err(|_| SecretStoreError::Keychain("couldn't encode the keys".to_owned()))?;
+        self.vault.write(&text)
+    }
+}
+
+impl<V: Vault> SecretStore for BundledStore<V> {
+    fn get(&self, source: Source) -> Result<Option<Secret>, SecretStoreError> {
+        self.with_keys(|keys| Ok(keys.get(account(source)).map(Secret::new)))
+    }
+
+    fn set(&self, source: Source, key: &Secret) -> Result<(), SecretStoreError> {
+        self.with_keys(|keys| {
+            let mut next = keys.clone();
+            next.insert(account(source).to_owned(), key.expose().to_owned());
+            self.persist(&next)?;
+            *keys = next;
+            Ok(())
+        })
+    }
+
+    fn delete(&self, source: Source) -> Result<(), SecretStoreError> {
+        self.with_keys(|keys| {
+            if !keys.contains_key(account(source)) {
+                return Ok(());
+            }
+            let mut next = keys.clone();
+            next.remove(account(source));
+            self.persist(&next)?;
+            *keys = next;
+            Ok(())
+        })
+    }
+}
+
 #[cfg(target_os = "macos")]
 pub use mac::KeychainStore;
 
@@ -136,12 +249,52 @@ mod mac {
 
     use keyring_core::{CredentialStore, Entry, Error};
 
-    use super::{KEYCHAIN_SERVICE, SecretStore, SecretStoreError, account};
+    use super::{
+        BUNDLE_ACCOUNT, BundledStore, KEYCHAIN_SERVICE, SecretStore, SecretStoreError, Vault,
+    };
     use crate::{Secret, Source};
 
-    /// The macOS login Keychain.
+    /// Maps keychain errors to messages that never include stored bytes.
+    fn map_err(e: &Error) -> SecretStoreError {
+        match e {
+            Error::NoStorageAccess(inner) => SecretStoreError::Unavailable(inner.to_string()),
+            Error::BadEncoding(_) => {
+                SecretStoreError::Keychain("the stored keys aren't valid text".to_owned())
+            }
+            other => SecretStoreError::Keychain(other.to_string()),
+        }
+    }
+
+    /// One generic-password item in the login Keychain.
+    struct KeychainItem {
+        entry: Entry,
+    }
+
+    impl Vault for KeychainItem {
+        fn read(&self) -> Result<Option<String>, SecretStoreError> {
+            match self.entry.get_password() {
+                Ok(value) => Ok(Some(value)),
+                Err(Error::NoEntry) => Ok(None),
+                Err(e) => Err(map_err(&e)),
+            }
+        }
+
+        fn write(&self, value: &str) -> Result<(), SecretStoreError> {
+            self.entry.set_password(value).map_err(|e| map_err(&e))
+        }
+
+        fn remove(&self) -> Result<(), SecretStoreError> {
+            match self.entry.delete_credential() {
+                Ok(()) | Err(Error::NoEntry) => Ok(()),
+                Err(e) => Err(map_err(&e)),
+            }
+        }
+    }
+
+    /// The macOS login Keychain: every source's key in one item (service
+    /// `app.addonium.addonium`, account `source-keys`).
     pub struct KeychainStore {
-        store: Arc<CredentialStore>,
+        inner: BundledStore<KeychainItem>,
         service: String,
     }
 
@@ -153,19 +306,8 @@ mod mac {
         }
     }
 
-    /// Maps keychain errors to messages that never include stored bytes.
-    fn map_err(e: &Error) -> SecretStoreError {
-        match e {
-            Error::NoStorageAccess(inner) => SecretStoreError::Unavailable(inner.to_string()),
-            Error::BadEncoding(_) => {
-                SecretStoreError::Keychain("the stored key isn't valid text".to_owned())
-            }
-            other => SecretStoreError::Keychain(other.to_string()),
-        }
-    }
-
     impl KeychainStore {
-        /// Addonium's entries in the login Keychain.
+        /// Addonium's item in the login Keychain.
         ///
         /// # Errors
         ///
@@ -182,38 +324,26 @@ mod mac {
         pub fn with_service(service: &str) -> Result<Self, SecretStoreError> {
             let store: Arc<CredentialStore> =
                 apple_native_keyring_store::keychain::Store::new().map_err(|e| map_err(&e))?;
+            let entry =
+                Entry::new_in_store(&store, service, BUNDLE_ACCOUNT).map_err(|e| map_err(&e))?;
             Ok(Self {
-                store,
+                inner: BundledStore::new(KeychainItem { entry }),
                 service: service.to_owned(),
             })
-        }
-
-        fn entry(&self, source: Source) -> Result<Entry, SecretStoreError> {
-            Entry::new_in_store(&self.store, &self.service, account(source))
-                .map_err(|e| map_err(&e))
         }
     }
 
     impl SecretStore for KeychainStore {
         fn get(&self, source: Source) -> Result<Option<Secret>, SecretStoreError> {
-            match self.entry(source)?.get_password() {
-                Ok(value) => Ok(Some(Secret::new(value))),
-                Err(Error::NoEntry) => Ok(None),
-                Err(e) => Err(map_err(&e)),
-            }
+            self.inner.get(source)
         }
 
         fn set(&self, source: Source, key: &Secret) -> Result<(), SecretStoreError> {
-            self.entry(source)?
-                .set_password(key.expose())
-                .map_err(|e| map_err(&e))
+            self.inner.set(source, key)
         }
 
         fn delete(&self, source: Source) -> Result<(), SecretStoreError> {
-            match self.entry(source)?.delete_credential() {
-                Ok(()) | Err(Error::NoEntry) => Ok(()),
-                Err(e) => Err(map_err(&e)),
-            }
+            self.inner.delete(source)
         }
     }
 }
@@ -269,7 +399,109 @@ mod tests {
         assert_eq!(store.get(Source::Curseforge).expect("get"), None);
     }
 
-    /// Writes, reads, replaces and deletes a real Keychain entry under a throwaway service name.
+    /// A vault that counts reads and can be told to fail writes.
+    #[derive(Default)]
+    struct FakeVault {
+        value: Mutex<Option<String>>,
+        reads: std::sync::atomic::AtomicUsize,
+        fail_writes: std::sync::atomic::AtomicBool,
+    }
+
+    impl Vault for &FakeVault {
+        fn read(&self) -> Result<Option<String>, SecretStoreError> {
+            self.reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(self.value.lock().expect("lock").clone())
+        }
+        fn write(&self, value: &str) -> Result<(), SecretStoreError> {
+            if self.fail_writes.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err(SecretStoreError::Unavailable("locked".to_owned()));
+            }
+            *self.value.lock().expect("lock") = Some(value.to_owned());
+            Ok(())
+        }
+        fn remove(&self) -> Result<(), SecretStoreError> {
+            if self.fail_writes.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err(SecretStoreError::Unavailable("locked".to_owned()));
+            }
+            *self.value.lock().expect("lock") = None;
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn bundled_store_reads_the_vault_once_per_session() {
+        let vault = FakeVault::default();
+        let store = BundledStore::new(&vault);
+        // Listing every source (as the sources step does) reads the vault once.
+        for source in [
+            Source::Curseforge,
+            Source::Wago,
+            Source::Github,
+            Source::Wowinterface,
+        ] {
+            assert!(!store.has(source).expect("has"));
+        }
+        store
+            .set(Source::Curseforge, &Secret::new("cf-key-1"))
+            .expect("set");
+        store
+            .set(Source::Wago, &Secret::new("wago-key-1"))
+            .expect("set");
+        assert_eq!(
+            store
+                .get(Source::Wago)
+                .expect("get")
+                .map(|k| k.expose().to_owned())
+                .as_deref(),
+            Some("wago-key-1")
+        );
+        assert_eq!(vault.reads.load(std::sync::atomic::Ordering::SeqCst), 1);
+
+        // A new session (app restart) reads the one item again, once.
+        let restarted = BundledStore::new(&vault);
+        assert!(restarted.has(Source::Curseforge).expect("has"));
+        assert!(restarted.has(Source::Wago).expect("has"));
+        assert_eq!(vault.reads.load(std::sync::atomic::Ordering::SeqCst), 2);
+
+        // Removing the last key removes the item.
+        restarted.delete(Source::Curseforge).expect("delete");
+        restarted.delete(Source::Wago).expect("delete");
+        restarted.delete(Source::Wago).expect("again is fine");
+        assert_eq!(*vault.value.lock().expect("lock"), None);
+    }
+
+    #[test]
+    fn bundled_store_keeps_memory_and_vault_in_step_when_a_write_fails() {
+        let vault = FakeVault::default();
+        let store = BundledStore::new(&vault);
+        store
+            .set(Source::Curseforge, &Secret::new("cf-key-1"))
+            .expect("set");
+        vault
+            .fail_writes
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        assert!(store.set(Source::Wago, &Secret::new("wago-key-1")).is_err());
+        assert!(
+            !store.has(Source::Wago).expect("has"),
+            "not kept in memory either"
+        );
+        assert!(store.delete(Source::Curseforge).is_err());
+        assert!(
+            store.has(Source::Curseforge).expect("has"),
+            "still there, as in the vault"
+        );
+    }
+
+    #[test]
+    fn unreadable_vault_contents_never_appear_in_errors() {
+        let vault = FakeVault::default();
+        *vault.value.lock().expect("lock") = Some("not json secret-abc-123".to_owned());
+        let store = BundledStore::new(&vault);
+        let err = store.get(Source::Curseforge).expect_err("unreadable");
+        assert!(!format!("{err} {err:?}").contains("secret-abc-123"));
+    }
+
+    /// Writes, reads, replaces and deletes real Keychain keys under a throwaway service name.
     /// Opt-in: `cargo test -p addonium-sources keychain -- --ignored`.
     #[cfg(target_os = "macos")]
     #[test]
@@ -283,11 +515,19 @@ mod tests {
             .set(Source::Github, &Secret::new("first-test-value"))
             .expect("set");
         store
+            .set(Source::Wago, &Secret::new("other-test-value"))
+            .expect("second source, same item");
+        store
             .set(Source::Github, &Secret::new("second-test-value"))
             .expect("replace");
-        let got = store.get(Source::Github).expect("get").expect("stored");
+        // A fresh store (as after a restart) reads both from the one item.
+        let reopened = KeychainStore::with_service(&service).expect("keychain");
+        let got = reopened.get(Source::Github).expect("get").expect("stored");
         assert_eq!(got.expose(), "second-test-value");
-        store.delete(Source::Github).expect("delete");
-        assert_eq!(store.get(Source::Github).expect("get"), None, "cleaned up");
+        assert!(reopened.has(Source::Wago).expect("has"));
+        reopened.delete(Source::Github).expect("delete");
+        reopened.delete(Source::Wago).expect("delete");
+        let after = KeychainStore::with_service(&service).expect("keychain");
+        assert_eq!(after.get(Source::Wago).expect("get"), None, "cleaned up");
     }
 }

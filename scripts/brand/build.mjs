@@ -144,6 +144,9 @@ write(join(OUT, 'app-icon.svg'), iconSvg)
 const png = new Resvg(iconSvg, { fitTo: { mode: 'width', value: 1024 } }).render().asPng()
 write(join(OUT, 'app-icon-1024.png'), png)
 write(join(UI_OUT, 'mark-symbol.svg'), markSvg('symbol', 'Addonium'))
+// The full wordmark, for the welcome screen (light and dark themes).
+write(join(UI_OUT, 'lockup-light.svg'), lockupSvg('light'))
+write(join(UI_OUT, 'lockup-dark.svg'), lockupSvg('dark'))
 write(join(ROOT, 'docs', 'assets', 'brand', 'mark-symbol.svg'), markSvg('symbol', 'Addonium'))
 
 // Regenerate the app icons with the Tauri CLI, keeping exactly the files the repo already

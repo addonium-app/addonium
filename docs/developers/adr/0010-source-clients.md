@@ -49,6 +49,12 @@ documented 60 per minute; CurseForge and WoWInterface: 10 per second). Retries, 
 `Retry-After` are unchanged, and a 429 still backs off. Matching gathers from the sources
 concurrently and runs per-addon lookups with bounded concurrency.
 
+## Amendment (2026-12-16, #93)
+Decision 5 limited source calls to user actions in M2. Onboarding now offers **Check for addon
+updates when Addonium starts** as an explicit choice. It is **opt-in**: unchecked until the user
+ticks it, like every automatic action (maintainer decision), and changeable in Settings, so it
+stays within hard rule 8. Nothing else calls sources unprompted.
+
 ## Consequences
 - Adding a source means implementing `SourceClient` on top of `Http`; pacing, retries and redaction
   come for free.

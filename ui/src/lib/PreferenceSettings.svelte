@@ -1,0 +1,279 @@
+<script lang="ts">
+  import { onMount, type Component } from 'svelte'
+  import ArchiveRestore from '@lucide/svelte/icons/archive-restore'
+  import CloudUpload from '@lucide/svelte/icons/cloud-upload'
+  import RefreshCw from '@lucide/svelte/icons/refresh-cw'
+  import Sparkles from '@lucide/svelte/icons/sparkles'
+  import { chooseSyncFolder, preferences, setPreferences, type Preferences } from './api'
+
+  /** Choices for how many backups to keep. */
+  const keepOptions = [3, 5, 10, 20]
+
+  let prefs = $state<Preferences | null>(null)
+  let error = $state<string | null>(null)
+  let busy = $state(false)
+
+  onMount(async () => {
+    try {
+      prefs = await preferences()
+    } catch {
+      error = 'Couldn’t read your preferences.'
+    }
+  })
+
+  /** Saves a change right away; on failure, shows why and keeps the previous value. */
+  async function save(next: Preferences) {
+    const previous = prefs
+    prefs = next
+    busy = true
+    error = null
+    try {
+      await setPreferences(next)
+    } catch (e) {
+      prefs = previous
+      error = typeof e === 'string' ? e : 'Couldn’t save that change.'
+    } finally {
+      busy = false
+    }
+  }
+
+  async function pickFolder() {
+    if (!prefs) return
+    const current = prefs
+    try {
+      const folder = await chooseSyncFolder()
+      if (folder) await save({ ...current, syncFolder: folder })
+    } catch {
+      error = 'Couldn’t open the folder picker.'
+    }
+  }
+
+  /** Shows a home-relative path, which is easier to read. */
+  function shortPath(path: string): string {
+    return path.replace(/^\/Users\/[^/]+/, '~')
+  }
+</script>
+
+{#snippet row(Icon: Component<{ size?: number }>, tone: 'violet' | 'amber', title: string)}
+  <span class="art {tone}" aria-hidden="true"><Icon size={22} /></span>
+  <h3>{title}</h3>
+{/snippet}
+
+{#if prefs}
+  {@const p = prefs}
+  <div class="prefs">
+    <section class="pref">
+      {@render row(Sparkles, 'violet', 'Addonium updates')}
+      <div class="body">
+        <label class="toggle">
+          <input
+            type="checkbox"
+            checked={p.checkAppUpdates}
+            disabled={busy}
+            onchange={(e) => save({ ...p, checkAppUpdates: e.currentTarget.checked })}
+          />
+          Check for new versions of Addonium automatically
+        </label>
+        <p class="note">
+          Once a day, Addonium reads a small file from addonium.app. Nothing else is sent. You’re
+          always asked before an update is installed.
+        </p>
+      </div>
+    </section>
+
+    <section class="pref">
+      {@render row(RefreshCw, 'amber', 'Addon updates')}
+      <div class="body">
+        <label class="toggle">
+          <input
+            type="checkbox"
+            checked={p.checkAddonsOnStart}
+            disabled={busy}
+            onchange={(e) => save({ ...p, checkAddonsOnStart: e.currentTarget.checked })}
+          />
+          Check for addon updates when Addonium starts
+        </label>
+        <p class="note">
+          Asks your sources about your addons each time you open Addonium. Otherwise, it only checks
+          when you ask. Updates are installed only when you say so.
+        </p>
+      </div>
+    </section>
+
+    <section class="pref">
+      {@render row(ArchiveRestore, 'violet', 'Backups')}
+      <div class="body">
+        <label class="toggle">
+          <input
+            type="checkbox"
+            checked={p.backups}
+            disabled={busy}
+            onchange={(e) => save({ ...p, backups: e.currentTarget.checked })}
+          />
+          Back up addon settings before changing addons
+        </label>
+        <p class="note">
+          Your addon settings live in the game’s <code>WTF</code> folder. A backup lets you go back if
+          an update causes trouble.
+        </p>
+        {#if p.backups}
+          <label class="inline">
+            Keep the last
+            <select
+              value={p.backupsKeep}
+              disabled={busy}
+              onchange={(e) => save({ ...p, backupsKeep: Number(e.currentTarget.value) })}
+            >
+              {#each keepOptions as n (n)}<option value={n}>{n}</option>{/each}
+            </select>
+            backups
+          </label>
+        {/if}
+      </div>
+    </section>
+
+    <section class="pref">
+      {@render row(CloudUpload, 'amber', 'Sync folder')}
+      <div class="body">
+        <p class="lead">
+          Optional: keep a copy of your setup in a folder that Dropbox, OneDrive, iCloud Drive or
+          similar keeps in sync. Another computer can then set itself up the same way.
+        </p>
+        {#if p.syncFolder}
+          <p class="folder">
+            Syncing to <strong title={p.syncFolder}>{shortPath(p.syncFolder)}</strong>
+          </p>
+          <div class="actions">
+            <button onclick={pickFolder} disabled={busy}>Change…</button>
+            <button onclick={() => save({ ...p, syncFolder: null })} disabled={busy}>
+              Don’t sync
+            </button>
+          </div>
+        {:else}
+          <div class="actions">
+            <button onclick={pickFolder} disabled={busy}>Choose a folder…</button>
+          </div>
+        {/if}
+        <p class="note">It holds which addons you use and where they come from. Never your keys.</p>
+      </div>
+    </section>
+  </div>
+{/if}
+
+{#if error}<p class="error" role="alert">{error}</p>{/if}
+
+<style>
+  .prefs {
+    display: grid;
+    gap: 2px;
+    max-width: 780px;
+    border-radius: 10px;
+    background: var(--border);
+    border: 1px solid var(--border);
+    overflow: hidden;
+  }
+
+  .pref {
+    display: grid;
+    grid-template-columns: 40px 1fr;
+    grid-template-rows: auto 1fr;
+    column-gap: 14px;
+    padding: 14px 16px;
+    background: var(--surface);
+  }
+
+  .art {
+    grid-row: span 2;
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+  }
+
+  .art.violet {
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+    color: var(--accent);
+  }
+
+  .art.amber {
+    background: color-mix(in srgb, var(--accent-2) 20%, transparent);
+    color: color-mix(in srgb, var(--accent-2) 75%, var(--fg));
+  }
+
+  h3 {
+    margin: 0 0 4px;
+    font-size: 15px;
+  }
+
+  .body {
+    grid-column: 2;
+  }
+
+  .toggle {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 500;
+  }
+
+  .inline {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 8px;
+  }
+
+  select {
+    font: inherit;
+    padding: 2px 6px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--fg);
+  }
+
+  .note {
+    margin: 4px 0 0;
+    font-size: 13px;
+    color: var(--muted);
+  }
+
+  .lead {
+    margin: 0 0 8px;
+  }
+
+  .folder {
+    margin: 0 0 8px;
+    word-break: break-all;
+  }
+
+  .actions {
+    display: flex;
+    gap: 8px;
+  }
+
+  button {
+    font: inherit;
+    padding: 5px 12px;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--fg);
+    cursor: pointer;
+  }
+
+  button:disabled {
+    opacity: 0.6;
+    cursor: default;
+  }
+
+  code {
+    font-size: 12px;
+  }
+
+  .error {
+    color: #c0392b;
+    margin-top: 10px;
+  }
+</style>

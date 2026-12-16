@@ -1,0 +1,152 @@
+//! What onboarding and Settings show about sources, and onboarding progress. Keys themselves
+//! never appear here: only whether one is stored (hard rule 5).
+
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+
+use crate::Source;
+
+/// Whether a source needs an API key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub enum KeyRequirement {
+    /// Can't be used without the user's key (CurseForge, Wago).
+    Required,
+    /// Works without one; a key raises limits (GitHub).
+    Optional,
+    /// No key exists (WoWInterface).
+    None,
+}
+
+impl Source {
+    /// Whether this source needs a key.
+    #[must_use]
+    pub fn key_requirement(self) -> KeyRequirement {
+        match self {
+            Self::Curseforge | Self::Wago => KeyRequirement::Required,
+            Self::Github => KeyRequirement::Optional,
+            Self::Wowinterface => KeyRequirement::None,
+        }
+    }
+
+    /// Whether this version of Addonium can use the source yet.
+    #[must_use]
+    pub fn available(self) -> bool {
+        // GitHub Releases arrive with #92.
+        !matches!(self, Self::Github)
+    }
+}
+
+/// One source as the sources step shows it, in the user's order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct SourceState {
+    pub source: Source,
+    pub enabled: bool,
+    pub key: KeyRequirement,
+    /// Whether a key is stored in the Keychain. The key itself never leaves the backend.
+    pub has_key: bool,
+    pub available: bool,
+}
+
+/// How far the user got in onboarding, so quitting mid-way resumes.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct OnboardingState {
+    pub completed: bool,
+    /// The step to resume at (a step ID chosen by the UI).
+    pub step: Option<String>,
+}
+
+/// How many backups may be kept.
+pub const BACKUPS_KEEP: std::ops::RangeInclusive<u8> = 1..=20;
+
+/// The user's choices from the preferences step of setup (and Settings). Features that make
+/// network calls on their own (update checks) only run when switched on here (hard rule 8).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct Preferences {
+    /// Check `addonium.app` for a new Addonium version, at most once a day (spec §9).
+    pub check_app_updates: bool,
+    /// Ask the enabled sources for addon updates when Addonium starts.
+    pub check_addons_on_start: bool,
+    /// Back up addon settings (the game's `WTF` folder) before changing addons.
+    pub backups: bool,
+    /// How many backups to keep per game version.
+    pub backups_keep: u8,
+    /// Where to keep a syncable export of the setup (spec §10), if anywhere.
+    pub sync_folder: Option<String>,
+}
+
+impl Default for Preferences {
+    /// What setup proposes: every automatic check is opt-in (off until the user ticks it),
+    /// backups on, no sync folder.
+    fn default() -> Self {
+        Self {
+            check_app_updates: false,
+            check_addons_on_start: false,
+            backups: true,
+            backups_keep: 5,
+            sync_folder: None,
+        }
+    }
+}
+
+impl Preferences {
+    /// Checks values that came from the UI.
+    ///
+    /// # Errors
+    ///
+    /// A message for the user when a value isn't acceptable.
+    pub fn validate(&self) -> Result<(), String> {
+        if !BACKUPS_KEEP.contains(&self.backups_keep) {
+            return Err(format!(
+                "Keep between {} and {} backups.",
+                BACKUPS_KEEP.start(),
+                BACKUPS_KEEP.end()
+            ));
+        }
+        if let Some(folder) = &self.sync_folder {
+            let path = Path::new(folder);
+            if !path.is_absolute() || !path.is_dir() {
+                return Err(
+                    "The sync folder doesn't exist any more. Choose another one.".to_owned(),
+                );
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validates_preferences() {
+        assert!(Preferences::default().validate().is_ok());
+        let none_kept = Preferences {
+            backups_keep: 0,
+            ..Preferences::default()
+        };
+        assert!(none_kept.validate().is_err());
+        let dir = tempfile::tempdir().expect("tempdir");
+        let real = Preferences {
+            sync_folder: Some(dir.path().display().to_string()),
+            ..Preferences::default()
+        };
+        assert!(real.validate().is_ok());
+        for bad in ["relative/folder", "/definitely/not/here/addonium"] {
+            let p = Preferences {
+                sync_folder: Some(bad.to_owned()),
+                ..Preferences::default()
+            };
+            assert!(p.validate().is_err(), "{bad}");
+        }
+    }
+}

@@ -78,6 +78,22 @@ pub const SOURCE_ORDER: &str = "sources.order";
 /// Setting key: the sources the user enabled (a JSON list of sources).
 pub const SOURCES_ENABLED: &str = "sources.enabled";
 
+/// Setting key: the sources that have a key in the system keychain (a JSON list). Only the
+/// fact is recorded, never the key, so listing sources needn't read the keychain.
+pub const SOURCES_WITH_KEYS: &str = "sources.keysStored";
+
+/// Setting key: whether onboarding was finished.
+const ONBOARDING_COMPLETED: &str = "onboarding.completed";
+
+/// Setting key: the onboarding step to resume at.
+const ONBOARDING_STEP: &str = "onboarding.step";
+
+/// Setting key: the user's preferences (see [`crate::Preferences`]).
+const PREFERENCES: &str = "preferences";
+
+/// Longest onboarding step ID accepted (they're short identifiers chosen by the UI).
+const MAX_STEP_LEN: usize = 64;
+
 #[derive(Debug, Error)]
 pub enum StoreError {
     #[error("couldn't create the data directory {path}: {source}")]
@@ -257,6 +273,88 @@ impl Store {
     /// Fails on a database error.
     pub fn set_enabled_sources(&self, sources: &[Source]) -> Result<(), StoreError> {
         self.set_setting(SOURCES_ENABLED, sources)
+    }
+
+    /// The sources recorded as having a key in the system keychain. Reading this never touches
+    /// the keychain.
+    ///
+    /// # Errors
+    ///
+    /// Fails on a database error or unreadable setting.
+    pub fn sources_with_keys(&self) -> Result<Vec<Source>, StoreError> {
+        Ok(self.setting(SOURCES_WITH_KEYS)?.unwrap_or_default())
+    }
+
+    /// Records whether a source has a key in the keychain.
+    ///
+    /// # Errors
+    ///
+    /// Fails on a database error.
+    pub fn set_source_has_key(&self, source: Source, has_key: bool) -> Result<(), StoreError> {
+        let mut sources = self.sources_with_keys()?;
+        sources.retain(|s| *s != source);
+        if has_key {
+            sources.push(source);
+        }
+        self.set_setting(SOURCES_WITH_KEYS, &sources)
+    }
+
+    /// Onboarding progress: not completed and no step on a fresh install.
+    ///
+    /// # Errors
+    ///
+    /// Fails on a database error or unreadable setting.
+    pub fn onboarding(&self) -> Result<crate::OnboardingState, StoreError> {
+        Ok(crate::OnboardingState {
+            completed: self.setting(ONBOARDING_COMPLETED)?.unwrap_or(false),
+            step: self.setting(ONBOARDING_STEP)?,
+        })
+    }
+
+    /// Remembers the step to resume at. Step IDs are short identifiers; anything else is
+    /// rejected.
+    ///
+    /// # Errors
+    ///
+    /// Fails on a database error or an invalid step ID.
+    pub fn set_onboarding_step(&self, step: &str) -> Result<(), StoreError> {
+        if step.is_empty()
+            || step.len() > MAX_STEP_LEN
+            || !step.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        {
+            return Err(StoreError::BadValue {
+                column: "onboarding.step",
+                value: step.chars().take(MAX_STEP_LEN).collect(),
+            });
+        }
+        self.set_setting(ONBOARDING_STEP, step)
+    }
+
+    /// Marks onboarding as finished (or not, to run it again from Settings).
+    ///
+    /// # Errors
+    ///
+    /// Fails on a database error.
+    pub fn set_onboarding_completed(&self, completed: bool) -> Result<(), StoreError> {
+        self.set_setting(ONBOARDING_COMPLETED, &completed)
+    }
+
+    /// The user's preferences; the defaults setup proposes until they're saved.
+    ///
+    /// # Errors
+    ///
+    /// Fails on a database error or unreadable setting.
+    pub fn preferences(&self) -> Result<crate::Preferences, StoreError> {
+        Ok(self.setting(PREFERENCES)?.unwrap_or_default())
+    }
+
+    /// Saves the user's preferences (validate them first).
+    ///
+    /// # Errors
+    ///
+    /// Fails on a database error.
+    pub fn set_preferences(&self, preferences: &crate::Preferences) -> Result<(), StoreError> {
+        self.set_setting(PREFERENCES, preferences)
     }
 
     /// Every mapping for a game version, ordered by addon and source.
@@ -624,6 +722,43 @@ mod tests {
             store.mappings("_forever_").expect("list").len(),
             MatchedBy::ALL.len()
         );
+    }
+
+    #[test]
+    fn onboarding_progress_round_trips_and_rejects_odd_steps() {
+        let store = Store::open_in_memory().expect("opens");
+        assert_eq!(
+            store.onboarding().expect("read"),
+            crate::OnboardingState::default()
+        );
+        store.set_onboarding_step("sources").expect("step");
+        store.set_onboarding_completed(true).expect("done");
+        assert_eq!(
+            store.onboarding().expect("read"),
+            crate::OnboardingState {
+                completed: true,
+                step: Some("sources".to_owned())
+            }
+        );
+        for bad in ["", "two words", "../x", &"x".repeat(65)] {
+            assert!(store.set_onboarding_step(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn preferences_default_until_saved() {
+        let store = Store::open_in_memory().expect("opens");
+        assert_eq!(
+            store.preferences().expect("read"),
+            crate::Preferences::default()
+        );
+        let chosen = crate::Preferences {
+            check_app_updates: false,
+            backups_keep: 10,
+            ..crate::Preferences::default()
+        };
+        store.set_preferences(&chosen).expect("save");
+        assert_eq!(store.preferences().expect("read"), chosen);
     }
 
     #[test]

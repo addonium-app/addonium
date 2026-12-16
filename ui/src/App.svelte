@@ -7,9 +7,11 @@
   import AddonsPane from './lib/AddonsPane.svelte'
   import EmptyState from './lib/EmptyState.svelte'
   import LauncherPane from './lib/LauncherPane.svelte'
+  import Onboarding from './lib/Onboarding.svelte'
   import SettingsPane from './lib/SettingsPane.svelte'
+  import Toasts from './lib/Toasts.svelte'
   import markUrl from './lib/brand/mark-symbol.svg'
-  import { getAppInfo, type AppInfo } from './lib/api'
+  import { getAppInfo, onboardingState, setOnboardingCompleted, type AppInfo } from './lib/api'
 
   type Pane = 'launcher' | 'addons' | 'news' | 'settings'
   interface PaneInfo {
@@ -45,16 +47,27 @@
     label: 'Settings',
     blurb: 'How Addonium works for you.',
     icon: Settings,
-    upcoming: [
-      'Sources: API keys and the order sources are preferred in',
-      'Updates: whether Addonium checks for new versions automatically',
-      'Sync folder: export and import your setup between Macs',
-      'Backups: how many WTF backups to keep',
-    ],
+    upcoming: [],
   }
   const allPanes = [...mainPanes, settingsPane]
 
   let active = $state<Pane>('addons')
+  /** Setup runs until the user finishes it (spec §5); it can be run again from Settings. */
+  let view = $state<'loading' | 'setup' | 'app'>('loading')
+
+  async function runSetupAgain() {
+    try {
+      await setOnboardingCompleted(false)
+      view = 'setup'
+    } catch {
+      // Stay in the app; nothing changed.
+    }
+  }
+
+  function setupDone() {
+    view = 'app'
+    active = 'addons'
+  }
   let info = $state<AppInfo | null>(null)
   /** Game version shown in the Addons pane (folder name); the Launcher can set it. */
   let addonsGame = $state<string | null>(null)
@@ -76,65 +89,73 @@
   onMount(async () => {
     try {
       info = await getAppInfo()
+      view = (await onboardingState()).completed ? 'app' : 'setup'
     } catch {
       // Running in a plain browser (vite dev without Tauri): no backend to ask.
       info = null
+      view = 'app'
     }
   })
 </script>
 
-<svelte:window onkeydown={onKeydown} />
+<svelte:window onkeydown={view === 'app' ? onKeydown : undefined} />
 
-{#snippet navButton(pane: PaneInfo)}
-  <button
-    class:active={pane.id === active}
-    aria-current={pane.id === active ? 'page' : undefined}
-    onclick={() => (active = pane.id)}
-  >
-    <span class="nav-icon" aria-hidden="true"><pane.icon size={16} strokeWidth={2} /></span>
-    {pane.label}
-  </button>
-{/snippet}
+{#if view === 'setup'}
+  <Onboarding onDone={setupDone} />
+{:else if view === 'app'}
+  {#snippet navButton(pane: PaneInfo)}
+    <button
+      class:active={pane.id === active}
+      aria-current={pane.id === active ? 'page' : undefined}
+      onclick={() => (active = pane.id)}
+    >
+      <span class="nav-icon" aria-hidden="true"><pane.icon size={16} strokeWidth={2} /></span>
+      {pane.label}
+    </button>
+  {/snippet}
 
-<!-- Unified title bar: the window is dragged (and zoomed on double-click) from this strip. -->
-<div class="titlebar" data-tauri-drag-region></div>
+  <!-- Unified title bar: the window is dragged (and zoomed on double-click) from this strip. -->
+  <div class="titlebar" data-tauri-drag-region></div>
 
-<div class="shell">
-  <nav class="sidebar" aria-label="Panes">
-    <div class="brand">
-      <img src={markUrl} alt="" width="24" height="24" />
-      Addonium
-    </div>
-    {#each mainPanes as pane (pane.id)}
-      {@render navButton(pane)}
-    {/each}
-    <div class="sidebar-bottom">
-      {@render navButton(settingsPane)}
-      <footer class="version">
-        {#if info}Version {info.version}{/if}
-      </footer>
-    </div>
-  </nav>
-
-  <main class="pane">
-    <header class="pane-header">
-      <h1>{current.label}</h1>
-      <p class="muted">{current.blurb}</p>
-    </header>
-    {#if current.id === 'launcher'}
-      <LauncherPane onShowAddons={showAddons} />
-    {:else if current.id === 'addons'}
-      <AddonsPane bind:selected={addonsGame} />
-    {:else if current.id === 'settings'}
-      <SettingsPane {info} upcoming={current.upcoming ?? []} />
-    {:else}
-      <div class="pane-body">
-        <EmptyState
-          icon={current.icon}
-          title="Nothing here yet"
-          text="This pane arrives in a later milestone."
-        />
+  <div class="shell">
+    <nav class="sidebar" aria-label="Panes">
+      <div class="brand">
+        <img src={markUrl} alt="" width="24" height="24" />
+        Addonium
       </div>
-    {/if}
-  </main>
-</div>
+      {#each mainPanes as pane (pane.id)}
+        {@render navButton(pane)}
+      {/each}
+      <div class="sidebar-bottom">
+        {@render navButton(settingsPane)}
+        <footer class="version">
+          {#if info}Version {info.version}{/if}
+        </footer>
+      </div>
+    </nav>
+
+    <main class="pane">
+      <header class="pane-header">
+        <h1>{current.label}</h1>
+        <p class="muted">{current.blurb}</p>
+      </header>
+      {#if current.id === 'launcher'}
+        <LauncherPane onShowAddons={showAddons} />
+      {:else if current.id === 'addons'}
+        <AddonsPane bind:selected={addonsGame} />
+      {:else if current.id === 'settings'}
+        <SettingsPane {info} upcoming={current.upcoming ?? []} onRunSetup={runSetupAgain} />
+      {:else}
+        <div class="pane-body">
+          <EmptyState
+            icon={current.icon}
+            title="Nothing here yet"
+            text="This pane arrives in a later milestone."
+          />
+        </div>
+      {/if}
+    </main>
+  </div>
+{/if}
+
+<Toasts />

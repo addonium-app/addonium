@@ -1,0 +1,44 @@
+# Your preferences
+
+During setup, after choosing your sources, Addonium asks a few questions about how much it does
+on its own. **Nothing automatic is switched on unless you tick it.** You can change every answer
+later in **Settings → Preferences**.
+
+<!-- screenshot: the Preferences step of setup -->
+
+## Addonium updates
+
+**Check for new versions of Addonium automatically** (off until you turn it on). Once a day,
+Addonium reads one small file from addonium.app to see if there's a new version. Nothing else is
+sent. When there is one, you see what's new and choose **Install now** or **Later**. Addonium
+never installs anything by itself.
+
+You can always check yourself in **Settings → Software update**.
+
+## Addon updates
+
+**Check for addon updates when Addonium starts** (off until you turn it on). Each time you open
+Addonium, it asks your sources whether your addons have new versions. Turned off, it only checks
+when you ask. Either way, updates are installed only when you say so.
+
+## Backups
+
+**Back up addon settings before changing addons** (on unless you turn it off). Your addon
+settings, such as your bars, your raid frames and your saved data, live in the game's `WTF`
+folder. Before Addonium installs, updates or removes addons, it copies that folder, so you can
+go back if something goes wrong. Choose how many backups to keep for each game version (3, 5,
+10 or 20). Older ones are removed.
+
+## Sync folder
+
+**Optional.** Choose a folder that Dropbox, OneDrive, iCloud Drive or a similar service keeps in
+sync. Addonium keeps a copy of your setup there: which addons you use, where they come from, and
+your choices. Another computer can then set itself up the same way.
+
+- It never contains your API keys or anything else secret.
+- Each computer writes its own file, so two computers never overwrite each other.
+- Choose **Don't sync** to stop.
+
+!!! note "In development"
+    Update checks, backups and the sync folder are being built. Your choices are saved now, and
+    each feature uses them as soon as it arrives.

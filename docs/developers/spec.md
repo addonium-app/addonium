@@ -52,7 +52,11 @@ non-functional" and has to be killed by hand.
 7. **Mapping confirmation:** if an addon is available on several sources, show a dropdown with the highest-ordered source **that can deliver it** preselected (see §4, "Availability comes before order"). Mappings are **per game version**.
 8. **Manual mapping:** unmatched addons get a search flow. The app downloads the chosen release and verifies the fingerprint against the installed files. If they differ, offer "replace with source version" or "keep local".
 9. **Locally modified:** if the fingerprint matches no release, mark the addon "modified locally" and never overwrite it without confirmation.
-10. **Updates:** ask whether Addonium may check for app updates automatically (pre-selected on; changeable later in Settings, see §9). Installing an update always needs the user's confirmation.
+10. **Preferences:** one step, everything changeable later in Settings:
+    - **App updates:** whether Addonium may check for app updates automatically (opt-in: unchecked until the user ticks it, see §9). Installing an update always needs the user's confirmation.
+    - **Addon updates:** whether to check for addon updates when Addonium starts (opt-in: unchecked). Off means checks only on request; installing always needs the user's action.
+    - **Backups:** whether to back up `WTF` before changing addons (pre-selected on), and how many to keep (default 5).
+    - **Sync folder:** optionally choose a folder for per-machine snapshots (§10).
 11. Build the local state DB and enter the main UI.
 
 ## 6. Main UI: three panes
@@ -94,7 +98,7 @@ non-functional" and has to be killed by hand.
 ## 9. Self-update
 
 - Tauri updater, with bundles signed by our own updater key (see ADR-0004 for distribution).
-- **Automatic checks are a user setting**, chosen in onboarding (§5, step 10; pre-selected on) and changeable in Settings. When on, the app checks at most once a day and fetches only `https://addonium.app/updates/latest.json`; nothing else is sent. **Check for updates…** is always available manually.
+- **Automatic checks are a user setting**, chosen in onboarding (§5, step 10; **opt-in**, unchecked by default) and changeable in Settings. When on, the app checks at most once a day and fetches only `https://addonium.app/updates/latest.json`; nothing else is sent. **Check for updates…** is always available manually.
 - **Installing is never automatic or in the background.** When an update is found, the user sees the new version and its release notes and chooses to install now or later. Download and install start only on that click.
 - macOS builds are produced, signed and notarized on Codemagic. Release artifacts (`.dmg`, updater bundles and their `.sig` files) are published on GitHub Releases (ADR-0007).
 - The updater endpoint is **`https://addonium.app/updates/latest.json`**, compiled into the app (ADR-0008). The website build (`addonium-app/website`) generates it from the latest published GitHub Release. Publishing a release must trigger a website deploy; until then, updaters don't see the release. No release means no manifest (404), which the app treats as "no update".
