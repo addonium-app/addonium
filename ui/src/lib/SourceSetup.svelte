@@ -86,6 +86,13 @@
   let error = $state<string | null>(null)
 
   const current = $derived(states.find((s) => s.source === selected))
+  /** Whether the key field is shown (its errors appear right above it). */
+  const showingForm = $derived(
+    current !== undefined &&
+      current.available &&
+      current.key !== 'none' &&
+      (!current.hasKey || replacing),
+  )
 
   function update(next: SourceState[]) {
     states = next
@@ -256,10 +263,16 @@
       {:else}
         <form onsubmit={verify}>
           <label for="key-{current.source}">{about.name} API key</label>
+          {#if error}
+            <p class="error field-error" id="key-error-{current.source}" role="alert">{error}</p>
+          {/if}
           <div class="field">
             <input
               id="key-{current.source}"
-              aria-describedby="key-note-{current.source}"
+              aria-describedby={error
+                ? `key-error-${current.source} key-note-${current.source}`
+                : `key-note-${current.source}`}
+              aria-invalid={error ? 'true' : undefined}
               type="password"
               autocomplete="off"
               spellcheck="false"
@@ -280,7 +293,7 @@
         {/if}
       {/if}
 
-      {#if error}
+      {#if error && !showingForm}
         <p class="error" role="alert">{error}</p>
       {/if}
       {#if current.hasKey && !replacing && current.key !== 'none'}
@@ -504,5 +517,13 @@
   .error {
     color: #c0392b;
     margin-top: 12px;
+  }
+
+  .error.field-error {
+    margin: 0 0 6px;
+  }
+
+  input[aria-invalid='true'] {
+    border-color: #c0392b;
   }
 </style>
