@@ -167,8 +167,10 @@ fn open_help(app: AppHandle, topic: String) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
     let url = match topic.as_str() {
         // Where each source's key is created.
-        "curseforge-keys" => "https://console.curseforge.com/",
-        "wago-keys" => "https://addons.wago.io/account/apikeys",
+        "curseforge-console" => "https://console.curseforge.com/",
+        "curseforge-api-keys" => "https://console.curseforge.com/?#/api-keys",
+        "wago" => "https://addons.wago.io/",
+        "wago-api-keys" => "https://addons.wago.io/account/apikeys",
         _ => return Err("unknown help page".to_owned()),
     };
     app.opener()

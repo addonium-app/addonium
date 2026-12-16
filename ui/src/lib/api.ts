@@ -126,7 +126,7 @@ export function setOnboardingCompleted(completed: boolean): Promise<void> {
 }
 
 /** Help pages the app may open (the backend only accepts these). */
-export type HelpTopic = 'curseforge-keys' | 'wago-keys'
+export type HelpTopic = 'curseforge-console' | 'curseforge-api-keys' | 'wago' | 'wago-api-keys'
 
 /** Opens a help page in the browser. */
 export function openHelp(topic: HelpTopic): Promise<void> {

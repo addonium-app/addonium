@@ -18,7 +18,7 @@
   let { onDone }: Props = $props()
 
   // Steps from spec §5. Games, import, adoption and updates join as they're built (#93, #20, #46).
-  type StepId = 'sources' | 'done'
+  type StepId = 'welcome' | 'sources' | 'done'
   interface Step {
     id: StepId
     title: string
@@ -27,10 +27,16 @@
   }
   const steps: Step[] = [
     {
+      id: 'welcome',
+      title: 'Welcome',
+      heading: 'Welcome to Addonium',
+      lead: 'Addonium keeps your World of Warcraft addons up to date, and starts the game for you.',
+    },
+    {
       id: 'sources',
       title: 'Sources',
-      heading: 'Connect your addon sources',
-      lead: 'Choose where Addonium finds and updates your addons. Turn on at least one source. Put the ones you prefer first: when an addon is on several, the first one that can deliver it is used.',
+      heading: 'Choose your sources',
+      lead: 'Turn on the sites you get addons from. You need at least one. If an addon is on several, Addonium uses the one highest in your list.',
     },
     {
       id: 'done',
@@ -127,7 +133,35 @@
     <p class="lead">{step.lead}</p>
 
     <div class="body">
-      {#if step.id === 'sources'}
+      {#if step.id === 'welcome'}
+        <div class="welcome">
+          <section>
+            <h2>What it does</h2>
+            <ul>
+              <li>Finds your game versions and the addons you already have.</li>
+              <li>Tells you when addons have updates, and installs them when you say so.</li>
+              <li>Starts each game version through Battle.net.</li>
+            </ul>
+          </section>
+          <section>
+            <h2>Where addons come from</h2>
+            <p>
+              Addon authors publish their addons on websites. Addonium calls these
+              <strong>sources</strong>: CurseForge, Wago Addons and WoWInterface (GitHub comes
+              later). Addonium gets your addons straight from them.
+            </p>
+          </section>
+          <section>
+            <h2>How sources work</h2>
+            <p>
+              Some sources need a free <strong>key</strong> from your account there, so Addonium can ask
+              on your behalf. You’ll set that up next; it takes a minute. Your keys stay on this Mac,
+              in the Keychain.
+            </p>
+            <p>Addonium only contacts these sites when you ask it to, and sends nothing else.</p>
+          </section>
+        </div>
+      {:else if step.id === 'sources'}
         <SourceSetup onchange={sourcesChanged} />
       {:else}
         <p>
@@ -156,7 +190,7 @@
           aria-describedby={!canContinue ? 'continue-hint' : undefined}
           onclick={() => go(index + 1)}
         >
-          Continue
+          {step.id === 'welcome' ? 'Get started' : 'Continue'}
         </button>
       {:else}
         <button class="primary" onclick={finish}>Start using Addonium</button>
@@ -255,6 +289,26 @@
 
   .body {
     flex: 1;
+  }
+
+  .welcome {
+    display: grid;
+    gap: 18px;
+    max-width: 640px;
+  }
+
+  .welcome h2 {
+    margin: 0 0 6px;
+    font-size: 15px;
+  }
+
+  .welcome p,
+  .welcome ul {
+    margin: 0 0 6px;
+  }
+
+  .welcome ul {
+    padding-left: 20px;
   }
 
   .actions {

@@ -1,7 +1,8 @@
 # Connecting your sources
 
-Addonium gets addons from the sites authors publish them on. You choose which ones it uses, and
-in which order. You do this the first time you open Addonium, and you can change it later in
+Addon authors publish their addons on websites. Addonium calls these **sources**, and gets your
+addons straight from them. You choose which ones it uses, and in which order. You do this the
+first time you open Addonium, right after the welcome screen. You can change it later in
 **Settings → Sources**.
 
 <!-- screenshot: the Sources step of setup, with CurseForge selected -->
@@ -19,18 +20,24 @@ Turn on at least one source to continue.
 
 ## Getting a CurseForge key
 
-1. In Addonium, select **CurseForge** and choose **Open the CurseForge console**.
-2. Sign in to the CurseForge for Studios console.
-3. Open **API keys** and copy your key.
+CurseForge gives you a free personal key.
+
+1. Log in or sign up to the [CurseForge for Studios console](https://console.curseforge.com/).
+2. Click **API keys** in the sidebar, or
+   [open API keys directly](https://console.curseforge.com/?#/api-keys).
+3. Click the copy icon next to your key.
 4. Paste it into Addonium and choose **Verify**.
+
+<!-- screenshot: the CurseForge console's API keys page, with the copy icon highlighted -->
 
 ## Getting a Wago Addons key
 
 Wago gives API keys to its Patreon supporters.
 
-1. In Addonium, select **Wago Addons** and choose **Open Wago API keys**.
-2. Sign in to addons.wago.io and create a key.
-3. Copy it, paste it into Addonium and choose **Verify**.
+1. Log in or sign up at [Wago Addons](https://addons.wago.io/).
+2. Open your [API keys page](https://addons.wago.io/account/apikeys) and create a key.
+3. Copy the key.
+4. Paste it into Addonium and choose **Verify**.
 
 ## What happens to your key
 

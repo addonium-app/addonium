@@ -2,7 +2,7 @@
   import { onMount } from 'svelte'
   import ChevronDown from '@lucide/svelte/icons/chevron-down'
   import ChevronUp from '@lucide/svelte/icons/chevron-up'
-  import ExternalLink from '@lucide/svelte/icons/external-link'
+  import Copy from '@lucide/svelte/icons/copy'
   import {
     openHelp,
     removeSourceKey,
@@ -22,33 +22,47 @@
 
   let { onchange }: Props = $props()
 
+  /** One piece of an instruction: text, bold text, a help link, or the copy icon. */
+  type Part = string | { strong: string } | { link: HelpTopic; text: string } | { icon: 'copy' }
+
   interface SourceInfo {
     name: string
     intro: string
-    steps: string[]
-    help?: { topic: HelpTopic; label: string }
+    steps: Part[][]
   }
+
+  const pasteAndVerify: Part[] = ['Paste it below and choose ', { strong: 'Verify' }, '.']
 
   const info: Record<Source, SourceInfo> = {
     curseforge: {
       name: 'CurseForge',
-      intro: 'CurseForge gives every account its own API key, free of charge.',
+      intro: 'CurseForge gives you a free personal key. Here’s how to get it:',
       steps: [
-        'Sign in to the CurseForge for Studios console.',
-        'Open API keys and copy your key.',
-        'Paste it below and choose Verify.',
+        [
+          'Log in or sign up to the ',
+          { link: 'curseforge-console', text: 'CurseForge for Studios console' },
+          '.',
+        ],
+        [
+          'Click ',
+          { strong: 'API keys' },
+          ' in the sidebar, or ',
+          { link: 'curseforge-api-keys', text: 'open API keys directly' },
+          '.',
+        ],
+        ['Click the copy icon ', { icon: 'copy' }, ' next to your key.'],
+        pasteAndVerify,
       ],
-      help: { topic: 'curseforge-keys', label: 'Open the CurseForge console' },
     },
     wago: {
       name: 'Wago Addons',
-      intro: 'Wago Addons gives API keys to its Patreon supporters.',
+      intro: 'Wago Addons gives keys to its Patreon supporters. Here’s how to get yours:',
       steps: [
-        'Sign in to addons.wago.io.',
-        'Open your account’s API keys and create a key.',
-        'Paste it below and choose Verify.',
+        ['Log in or sign up at ', { link: 'wago', text: 'Wago Addons' }, '.'],
+        ['Open your ', { link: 'wago-api-keys', text: 'API keys page' }, ' and create a key.'],
+        ['Copy the key.'],
+        pasteAndVerify,
       ],
-      help: { topic: 'wago-keys', label: 'Open Wago API keys' },
     },
     wowinterface: {
       name: 'WoWInterface',
@@ -189,15 +203,23 @@
 
       {#if about.steps.length > 0 && current.available && (!current.hasKey || replacing)}
         <ol class="steps">
-          {#each about.steps as step (step)}<li>{step}</li>{/each}
+          {#each about.steps as step, i (i)}
+            <li>
+              {#each step as part, j (j)}
+                {#if typeof part === 'string'}{part}{:else if 'strong' in part}<strong>
+                    {part.strong}
+                  </strong>{:else if 'link' in part}{@const topic = part.link}<button
+                    class="link inline"
+                    onclick={() => openHelp(topic)}
+                  >
+                    {part.text}
+                  </button>{:else}<span class="icon" role="img" aria-label="copy icon">
+                    <Copy size={13} aria-hidden="true" />
+                  </span>{/if}
+              {/each}
+            </li>
+          {/each}
         </ol>
-      {/if}
-      {#if about.help && current.available && (!current.hasKey || replacing)}
-        {@const help = about.help}
-        <button class="link" onclick={() => openHelp(help.topic)}>
-          {help.label}
-          <ExternalLink size={13} aria-hidden="true" />
-        </button>
       {/if}
 
       {#if !current.available}
@@ -373,6 +395,24 @@
   .steps {
     margin: 0 0 10px;
     padding-left: 20px;
+  }
+
+  .steps li + li {
+    margin-top: 4px;
+  }
+
+  button.inline {
+    display: inline;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  .icon {
+    display: inline-flex;
+    vertical-align: -2px;
+    padding: 1px 3px;
+    border: 1px solid var(--border);
+    border-radius: 4px;
   }
 
   label {
