@@ -151,7 +151,7 @@
         <div class="welcome">
           <section class="feature">
             <span class="art violet" aria-hidden="true">
-              <PackageCheck size={44} strokeWidth={1.6} />
+              <PackageCheck size={36} strokeWidth={1.6} />
             </span>
             <div>
               <h2>Your addons, always up to date</h2>
@@ -163,7 +163,7 @@
             </div>
           </section>
           <section class="feature flip">
-            <span class="art amber" aria-hidden="true"><Globe size={44} strokeWidth={1.6} /></span>
+            <span class="art amber" aria-hidden="true"><Globe size={36} strokeWidth={1.6} /></span>
             <div>
               <h2>Where addons come from</h2>
               <p>
@@ -179,7 +179,7 @@
           </section>
           <section class="feature">
             <span class="art violet" aria-hidden="true">
-              <KeyRound size={44} strokeWidth={1.6} />
+              <KeyRound size={36} strokeWidth={1.6} />
             </span>
             <div>
               <h2>Keys, kept private</h2>
@@ -192,7 +192,7 @@
           </section>
           <section class="feature flip">
             <span class="art amber" aria-hidden="true">
-              <ShieldCheck size={44} strokeWidth={1.6} />
+              <ShieldCheck size={36} strokeWidth={1.6} />
             </span>
             <div>
               <h2>Nothing sent behind your back</h2>
@@ -304,11 +304,12 @@
     color: #fff;
   }
 
+  /* The step's content scrolls; the progress line, heading and actions stay put. */
   .content {
     display: flex;
     flex-direction: column;
-    padding: 52px 40px 24px;
-    overflow: auto;
+    min-height: 0;
+    padding: 44px 40px 20px;
   }
 
   .progress {
@@ -326,30 +327,32 @@
   }
 
   .lead {
-    margin: 0 0 20px;
+    margin: 0 0 16px;
     max-width: 640px;
     color: var(--muted);
   }
 
   .body {
     flex: 1;
+    min-height: 0;
+    overflow: auto;
   }
 
   .welcome {
     display: grid;
-    gap: 22px;
-    max-width: 720px;
+    gap: 16px;
+    max-width: 780px;
   }
 
   .feature {
     display: grid;
-    grid-template-columns: 96px 1fr;
+    grid-template-columns: 72px 1fr;
     align-items: center;
-    gap: 24px;
+    gap: 20px;
   }
 
   .feature.flip {
-    grid-template-columns: 1fr 96px;
+    grid-template-columns: 1fr 72px;
   }
 
   .feature.flip .art {
@@ -359,9 +362,9 @@
   .art {
     display: grid;
     place-items: center;
-    width: 96px;
-    height: 96px;
-    border-radius: 24px;
+    width: 72px;
+    height: 72px;
+    border-radius: 18px;
   }
 
   .art.violet {
@@ -380,15 +383,15 @@
   }
 
   .feature p {
-    margin: 0 0 6px;
+    margin: 0 0 4px;
   }
 
   h1.logo {
-    margin: 10px 0 10px;
+    margin: 6px 0 6px;
   }
 
   .lockup {
-    height: 56px;
+    height: 48px;
     width: auto;
     display: block;
   }
@@ -411,7 +414,9 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    padding-top: 20px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+    margin-top: 12px;
   }
 
   .spacer {
