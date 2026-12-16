@@ -186,7 +186,7 @@
         <span>Version</span>
         <span>Updated at source</span>
         <span>Updated locally</span>
-        <span>Managed from</span>
+        <span>Source</span>
       </div>
       <ul>
         {#each filtered as a (a.id)}
