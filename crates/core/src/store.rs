@@ -559,6 +559,58 @@ impl Store {
         Ok(())
     }
 
+    /// Confirms which source project an addon comes from: the mapping becomes the addon's only
+    /// one, so the user's pick wins over the source order. The addon's channel is kept when it
+    /// already had a mapping; otherwise it's stable. Returns the stored mapping.
+    ///
+    /// # Errors
+    ///
+    /// Fails on a database error (including an empty project ID); nothing changes then.
+    pub fn confirm_mapping(
+        &self,
+        game_folder: &str,
+        addon: &str,
+        source: Source,
+        project_id: &str,
+        matched_by: crate::MatchedBy,
+    ) -> Result<Mapping, StoreError> {
+        let channel = self
+            .mappings(game_folder)?
+            .into_iter()
+            .find(|m| m.addon == addon)
+            .map_or(crate::Channel::Stable, |m| m.channel);
+        let mapping = Mapping {
+            game_folder: game_folder.to_owned(),
+            addon: addon.to_owned(),
+            source,
+            project_id: project_id.to_owned(),
+            channel,
+            matched_by,
+            confirmed: true,
+        };
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute(
+            "DELETE FROM mapping WHERE game_folder = ?1 AND addon = ?2 AND source <> ?3",
+            params![game_folder, addon, source.stored()],
+        )?;
+        self.put_mapping(&mapping)?;
+        tx.commit()?;
+        Ok(mapping)
+    }
+
+    /// Removes every mapping of an addon: Addonium no longer knows where it comes from.
+    ///
+    /// # Errors
+    ///
+    /// Fails on a database error.
+    pub fn forget_mappings(&self, game_folder: &str, addon: &str) -> Result<(), StoreError> {
+        self.conn.execute(
+            "DELETE FROM mapping WHERE game_folder = ?1 AND addon = ?2",
+            params![game_folder, addon],
+        )?;
+        Ok(())
+    }
+
     /// Removes one mapping. Removing one that doesn't exist is fine.
     ///
     /// # Errors
@@ -970,6 +1022,73 @@ mod tests {
         assert_eq!(forever.get("DBM-Challenges"), Some(&false));
         assert_eq!(forever.get("Questie"), Some(&false));
         assert_eq!(store.ignore_choices("_retail_").expect("read").len(), 1);
+    }
+
+    #[test]
+    fn confirming_replaces_other_sources_and_keeps_the_channel() {
+        let store = Store::open_in_memory().expect("opens");
+        let mut beta = mapping("DBM-Core", Source::Curseforge, "3358");
+        beta.channel = Channel::Beta;
+        store.put_mapping(&beta).expect("put");
+        store
+            .put_mapping(&mapping("DBM-Core", Source::Wowinterface, "8814"))
+            .expect("put");
+        store
+            .put_mapping(&mapping("Questie", Source::Curseforge, "334372"))
+            .expect("put");
+
+        let confirmed = store
+            .confirm_mapping(
+                "_forever_",
+                "DBM-Core",
+                Source::Wago,
+                "qv63LLKb",
+                MatchedBy::TocId,
+            )
+            .expect("confirm");
+        assert_eq!(confirmed.channel, Channel::Beta);
+        assert!(confirmed.confirmed);
+        let rows = store.mappings("_forever_").expect("read");
+        assert_eq!(rows.len(), 2);
+        assert!(rows.contains(&confirmed));
+        assert!(rows.iter().any(|m| m.addon == "Questie"));
+
+        // A first mapping is stable.
+        let fresh = store
+            .confirm_mapping(
+                "_retail_",
+                "Details",
+                Source::Curseforge,
+                "61284",
+                MatchedBy::Name,
+            )
+            .expect("confirm");
+        assert_eq!(fresh.channel, Channel::Stable);
+
+        // A rejected row leaves the earlier mappings alone.
+        assert!(
+            store
+                .confirm_mapping(
+                    "_forever_",
+                    "DBM-Core",
+                    Source::Curseforge,
+                    "",
+                    MatchedBy::User
+                )
+                .is_err()
+        );
+        assert_eq!(
+            store.mappings("_forever_").expect("read"),
+            rows,
+            "rolled back"
+        );
+
+        store
+            .forget_mappings("_forever_", "DBM-Core")
+            .expect("forget");
+        let rest = store.mappings("_forever_").expect("read");
+        assert_eq!(rest.len(), 1);
+        assert_eq!(rest[0].addon, "Questie");
     }
 
     #[test]

@@ -1,7 +1,7 @@
 # Your addons
 
-The **Addons** pane lists the addons you already have, for each game version. For now it only
-shows them; installing and updating come in a later update.
+The **Addons** pane lists the addons you already have, for each game version. It finds out
+where each addon comes from, and you confirm it. Installing and updating come in a later update.
 
 ## Choosing a game version
 
@@ -17,7 +17,8 @@ folders. The line at the top counts them, for example *18 addons (3 ignored)*. W
 advanced addon information** on (Settings → General), it also counts folders: *18 addons · 73
 folders*.
 On the right of that line, Addonium shows when it last checked this game version's addons for
-updates, for example *Last checked for updates today at 14:05*.
+updates, for example *Last checked for updates today at 14:05*. Click it to check now (see
+[Checking your addons](#checking-your-addons)).
 
 Each row starts with a **status icon**:
 
@@ -29,9 +30,12 @@ Each row starts with a **status icon**:
 | Grey circle with a slash | Not for this game version: it's made only for other game versions. Common in packs that ship modules for every game version, such as DBM's challenge modes on WoW Forever. Ignored by default. |
 | Hollow grey circle | Not managed by Addonium yet: the addon is there, but Addonium didn't install it |
 
-Then come the addon's **version**, when it was **updated at its source** (shown once Addonium has
-matched it to the site it comes from), and when it was **updated on your Mac**. For addons
-Addonium installs, a label at the end shows **which site it was downloaded from**.
+Then comes the addon's name. Once Addonium knows which project an addon is, it shows the
+project's name, such as *DBM - Deadly Boss Mods*. The name the game shows is in the row's
+details. Next come the addon's **version**, when it was **updated at its source** (shown once
+Addonium has matched it to the site it comes from), and when it was **updated on your Mac**. The
+label at the end shows **which site it comes from**: solid once you've confirmed it, dashed with
+a question mark while it's only a suggestion.
 
 Hover over an icon to see what it means.
 
@@ -39,6 +43,45 @@ Click a row to see the addon's author and description, and buttons to **open its
 site** it's published on (Wago, WoWInterface; CurseForge once the addon is matched). Links open
 in your web browser. With **Show advanced addon information** on, you also see every folder it's
 made of, with the reason each folder was grouped.
+
+## Checking your addons
+
+Click **Not checked for updates yet** (or **Last checked for updates …**) on the right, above
+the list. Addonium then asks each source you turned on which project every addon belongs to.
+While it works, the text reads *Checking for updates…* and the arrow turns into a spinner. When
+it's done, a message sums up what it found, for example *Checked 45 addons: 40 ready to confirm,
+3 to look at, 2 not found*.
+
+Addonium only checks when you click. It skips ignored addons, and it talks to each site directly
+with your own key: nothing goes through anyone else.
+
+<!-- screenshot: the check button while checking -->
+
+### Confirming where an addon comes from
+
+Addonium only manages an addon once you've confirmed where it comes from. Open a row to see
+**Where it comes from**:
+
+- The menu lists every site the addon was found on. The suggested one is picked for you: the
+  first site in your order (Settings → Sources) that's **allowed to deliver it**. Some authors
+  don't let other apps download their addon from a site. Addonium respects that, picks the next
+  site in your order, and tells you why.
+- Under the menu, Addonium says how sure it is. *Your files are exactly a release from this
+  project* is the surest. *A likely match* means you should check it's the right addon.
+- Click **Confirm**. To switch to another site later, pick it and click **Use this source**.
+  **Forget** removes the confirmation.
+
+If many addons are sure matches, click **Confirm all** in the line above the list instead. It
+confirms only the sure ones; check the likely ones yourself, one by one.
+
+If none of your sources has an addon, the row says so. Searching for it by hand comes in a
+later update.
+
+### Modified locally
+
+If an addon's files don't match any release on your sources, its row shows **Modified locally**.
+Either the files were edited, or they come from somewhere else. Addonium will never replace them
+without asking you first.
 
 ## Ignoring an addon
 
@@ -54,9 +97,11 @@ each game version.
 
 ## Searching
 
-Type in **Search** to filter by name. Folder names count too, so searching for `DBM-Party` finds
-the addon that contains those folders.
+Type in **Search** to filter by name: both the project's name and the name the game shows count.
+Folder names count too, so searching for `DBM-Party` finds the addon that contains those folders.
 
 ## Is it safe?
 
-Yes. Reading your addons only **reads** files; nothing is changed, and nothing is sent anywhere.
+Yes. Reading your addons only **reads** files; nothing is changed. Checking sends each source
+only what it needs to recognise your addons: fingerprints of the files (numbers computed from
+them, not the files themselves), project IDs from the addons, and their names for searching.
