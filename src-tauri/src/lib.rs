@@ -658,8 +658,9 @@ fn find_game(folder: &str) -> Result<(GameVersion, std::path::PathBuf), String> 
         .ok_or_else(|| format!("unknown game version: {folder}"))
 }
 
-/// Matches a game version's addons to source projects (spec §5.6), skipping ignored ones, and
-/// records when it ran. Only called because the user asked (hard rule 8). Each enabled source
+/// Checks a game version's addons, skipping ignored ones, and records when it ran: matches them
+/// to source projects (spec §5.6) and, for confirmed ones, compares the latest release on their
+/// channel with what's installed. Only called because the user asked (hard rule 8). Each enabled source
 /// is asked directly with the user's own key (hard rule 4); one failing doesn't stop the others.
 #[tauri::command]
 async fn check_addons(app: AppHandle, folder: String) -> Result<AddonCheck, String> {
@@ -672,7 +673,7 @@ async fn check_addons(app: AppHandle, folder: String) -> Result<AddonCheck, Stri
     let home = app.path().home_dir().map_err(|e| e.to_string())?;
     let prep_folder = folder.clone();
     let prep_store = store.clone();
-    let (inputs, family, order, clients, imported) = blocking(move || {
+    let (addons, family, order, clients, imported, mappings) = blocking(move || {
         let (game, game_dir) = find_game(&prep_folder)?;
         let family = game
             .version
@@ -688,7 +689,7 @@ async fn check_addons(app: AppHandle, folder: String) -> Result<AddonCheck, Stri
             .map_err(|_| "the addon cache is unavailable".to_owned())?
             .scan(std::path::Path::new(&addons_dir), game.version.as_deref())
             .map_err(|e| e.to_string())?;
-        let (order, clients, use_imports) = {
+        let (order, clients, use_imports, mappings) = {
             let store = prep_store
                 .lock()
                 .map_err(|_| "the state database is unavailable".to_owned())?;
@@ -715,6 +716,7 @@ async fn check_addons(app: AppHandle, folder: String) -> Result<AddonCheck, Stri
                 store.source_order().map_err(|e| e.to_string())?,
                 clients,
                 store.use_imports().map_err(|e| e.to_string())? == Some(true),
+                store.mappings(&prep_folder).map_err(|e| e.to_string())?,
             )
         };
         let wanted: Vec<_> = scan.addons.into_iter().filter(|a| !a.ignored).collect();
@@ -724,18 +726,22 @@ async fn check_addons(app: AppHandle, folder: String) -> Result<AddonCheck, Stri
             Vec::new()
         };
         let inputs = AddonInput::from_installed_all(std::path::Path::new(&addons_dir), &wanted);
-        Ok((inputs, family, order, clients, imported))
+        // Inputs keep the scan's order, so each pairs with its addon's TOC version.
+        let addons: Vec<(AddonInput, Option<String>)> = inputs
+            .into_iter()
+            .zip(wanted.into_iter().map(|a| a.version))
+            .collect();
+        Ok((addons, family, order, clients, imported, mappings))
     })
     .await?;
 
     // Driven from a blocking thread: the pipeline's future isn't `Send` as far as rustc can
     // prove (closures over borrowed IDs in `buffer_unordered`, rust-lang/rust#102211), so it
     // can't be awaited inside a Tauri command directly.
-    let match_order = order.clone();
-    let report = blocking(move || {
-        Ok(tauri::async_runtime::block_on(
-            addonium_matching::match_addons(&clients, family, &inputs, &imported, &match_order),
-        ))
+    let run = blocking(move || {
+        Ok(tauri::async_runtime::block_on(addonium_matching::check(
+            &clients, family, &addons, &imported, &order, &mappings,
+        )))
     })
     .await?;
 
@@ -744,8 +750,7 @@ async fn check_addons(app: AppHandle, folder: String) -> Result<AddonCheck, Stri
         let store = store
             .lock()
             .map_err(|_| "the state database is unavailable".to_owned())?;
-        let mappings = store.mappings(&folder).map_err(|e| e.to_string())?;
-        let reviews = addonium_matching::reviews(&report.matches, &mappings, &order);
+        let reviews = run.reviews;
         let checked_ms = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0.0, |d| d.as_secs_f64() * 1000.0);
@@ -758,7 +763,7 @@ async fn check_addons(app: AppHandle, folder: String) -> Result<AddonCheck, Stri
             .insert(folder, reviews.clone());
         Ok(AddonCheck {
             reviews,
-            failures: report
+            failures: run
                 .failures
                 .into_iter()
                 .map(|(source, e)| SourceFailure {

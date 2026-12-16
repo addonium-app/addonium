@@ -212,6 +212,26 @@ The app's commands:
 - `open_source_link` also opens a project page that session's check returned, such as a
   CurseForge page, whose address can't be built from an ID.
 
+**Update availability** (`addonium_matching::updates`, #20 slice 2): `addonium_matching::check`
+runs matching and then, for every confirmed mapping among the checked addons, fetches the
+source's recent releases (`SourceClient::releases`, up to 8 at once).
+
+`assess` picks the newest release on the addon's channel: stable takes only stable releases,
+beta also betas, alpha everything. It compares that release with what's installed:
+
+- **By release ID** when fingerprints identified the installed files as a release on the same
+  source. Dates break ties: a newer beta installed on the stable channel counts as up to date.
+  An installed release missing from the recent list counts as older.
+- **By version number** otherwise. The installed TOC version's longest run of digits and dots
+  must appear as a whole in the release's version, so `11.2.3` matches `DBM-Core-11.2.3`, but
+  `1.2` doesn't match `1.2.3`.
+- Files modified locally are `Unknown`.
+
+The result is an `UpdateCheck` on the review. It belongs to the source and project it was made
+for: confirming another source drops it until the next check. The Addons pane derives the row
+icon and "updated at source" from it. Like everything else from sources, it's kept in memory
+only (ADR-0010).
+
 The match runs on a blocking thread with `block_on`. rustc can't prove the pipeline's future is
 `Send`, because its closures take borrowed IDs inside `buffer_unordered`
 (rust-lang/rust#102211).

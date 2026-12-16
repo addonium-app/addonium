@@ -22,6 +22,7 @@
     launcherGames,
     openSourceLink,
     type AddonCheck,
+    type AddonStatus,
     type AddonReview,
     type AddonScan,
     type GameVersion,
@@ -106,18 +107,35 @@
   function outcome(result: AddonCheck): string {
     const n = result.reviews.length
     if (n === 0) return 'There are no addons to check.'
+    const updates = result.reviews.filter((r) => r.update?.status === 'updateAvailable').length
     const unconfirmed = result.reviews.filter((r) => r.confirmed === null)
-    if (unconfirmed.length === 0) return `Checked ${plural(n, 'addon')}. All of them are confirmed.`
     const ready = unconfirmed.filter(bulkReady).length
     const unsure = unconfirmed.filter((r) => r.preselected !== null && !bulkReady(r)).length
     const missing = unconfirmed.filter((r) => r.preselected === null).length
     const parts = [
+      updates ? `${plural(updates, 'update')} available` : '',
       ready ? `${String(ready)} ready to confirm` : '',
       unsure ? `${String(unsure)} to look at` : '',
       missing ? `${String(missing)} not found` : '',
     ].filter(Boolean)
+    if (parts.length === 0) return `Checked ${plural(n, 'addon')}. Everything is up to date.`
     return `Checked ${plural(n, 'addon')}: ${parts.join(', ')}.`
   }
+
+  /** The row's icon: a confirmed addon's update check, where it says more than the scan. */
+  function rowStatus(a: InstalledAddon, r: AddonReview | undefined): AddonStatus {
+    const update = a.ignored ? undefined : r?.update?.status
+    if (update === 'updateAvailable') return 'updateAvailable'
+    // An out-of-date interface still matters when the latest release is installed.
+    if (update === 'upToDate' && a.status !== 'outOfDate') return 'upToDate'
+    return a.status
+  }
+
+  const updateCount = $derived(
+    (scan?.addons ?? []).filter((a) => rowStatus(a, reviews[a.id]) === 'updateAvailable').length,
+  )
+
+  const channelName = { stable: '', beta: 'beta ', alpha: 'alpha ' } as const
 
   /** Matches this game version's addons to their sources; the user clicked the check button. */
   async function check() {
@@ -388,6 +406,9 @@
       {plural(scan.addons.length, 'addon')}{#if ignoredCount > 0}&nbsp;({ignoredCount} ignored){/if}{#if showAdvanced}
         · {plural(folderCount, 'folder')}{/if}
       {#if query && filtered.length !== scan.addons.length}· {filtered.length} shown{/if}
+      {#if updateCount > 0}
+        · {plural(updateCount, 'update')} available
+      {/if}
       {#if toConfirm > 0}
         · {plural(toConfirm, 'sure match', 'sure matches')} to confirm
         <button class="inline" disabled={saving !== null} onclick={confirmAll}>Confirm all</button>
@@ -424,7 +445,7 @@
           <li class:ignored={a.ignored}>
             <details ontoggle={revealDetails}>
               <summary class="row">
-                <StatusIcon status={a.status} />
+                <StatusIcon status={rowStatus(a, r)} />
                 <span class="title">
                   <span class="disclosure" aria-hidden="true"><ChevronRight size={14} /></span>
                   {displayTitle(a)}
@@ -434,7 +455,9 @@
                   {/if}
                 </span>
                 <span class="cell">{a.version ?? '—'}</span>
-                <span class="cell">{date(a.updatedAtSourceMs)}</span>
+                <span class="cell">
+                  {date(r?.update?.latest?.releasedMs ?? a.updatedAtSourceMs)}
+                </span>
                 <span class="cell">{date(a.updatedLocallyMs)}</span>
                 <span class="cell">
                   {#if r?.confirmed}
@@ -541,7 +564,9 @@
                           Forget
                         </button>
                       </div>
-                      <p class="muted hint">Confirmed. Check for updates to see more.</p>
+                      <p class="muted hint">
+                        Confirmed. Check for updates to see its latest release.
+                      </p>
                     {:else if checkedNow}
                       <p class="muted hint">
                         None of your sources has it. Searching for it by hand comes in a later
@@ -551,6 +576,34 @@
                       <p class="muted hint">
                         Check for updates (top right) to find where it comes from.
                       </p>
+                    {/if}
+                    {#if r?.update}
+                      {@const u = r.update}
+                      <p class="hint latest">
+                        {#if u.latest}
+                          Latest {channelName[u.latest.channel]}release:
+                          <strong>{u.latest.version}</strong>{#if u.latest.releasedMs !== null}, {date(
+                              u.latest.releasedMs,
+                            )}{/if}.
+                          {#if u.status === 'upToDate'}
+                            You have it.
+                          {:else if u.status === 'updateAvailable'}
+                            An update is available. Installing it comes in a later update.
+                          {:else}
+                            Addonium can’t tell whether you have it.
+                          {/if}
+                          {#if u.latest.withheld}
+                            Its author doesn’t let other apps download it from {sourceName[
+                              u.source
+                            ]}.
+                          {/if}
+                        {:else}
+                          {sourceName[u.source]} has no release for this game version on this addon’s
+                          channel.
+                        {/if}
+                      </p>
+                    {:else if r?.confirmed && r.proposals.length}
+                      <p class="muted hint">Check again to see its latest release.</p>
                     {/if}
                     {#if r?.local.kind === 'modifiedLocally'}
                       <p class="hint warn">
@@ -780,6 +833,10 @@
   .origin .hint {
     margin: 6px 0 0;
     font-size: 12px;
+  }
+
+  .origin .hint.latest {
+    color: var(--fg);
   }
 
   .hint.warn,

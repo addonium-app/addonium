@@ -25,7 +25,10 @@ pub use addon::{
 };
 pub use game::{GameVersion, InstallState, WowInstall, launcher_games};
 pub use mapping::{Channel, Confidence, DEFAULT_SOURCE_ORDER, Mapping, MatchedBy};
-pub use review::{AddonCheck, AddonReview, ConfirmedSource, LocalStatus, Proposal, SourceFailure};
+pub use review::{
+    AddonCheck, AddonReview, ConfirmedSource, LatestRelease, LocalStatus, Proposal, SourceFailure,
+    UpdateCheck, UpdateStatus,
+};
 pub use setup::{
     BACKUPS_KEEP, KeyRequirement, ManagerSummary, OnboardingState, Preferences, SourceState,
 };

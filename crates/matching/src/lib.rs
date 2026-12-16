@@ -6,6 +6,7 @@ mod fingerprint;
 pub mod import;
 mod pipeline;
 mod review;
+pub mod updates;
 
 pub use fingerprint::{
     FolderHashes, combine, file_hash, fingerprint_files, folder_fingerprint, folder_hashes,
@@ -15,7 +16,7 @@ pub use pipeline::{
     AddonInput, AddonMatch, Candidate, Clients, Evidence, FolderInput, LocalState, MatchReport,
     decide, gather, match_addons,
 };
-pub use review::{current_reviews, review, reviews};
+pub use review::{CheckRun, attach_updates, check, current_reviews, review, reviews};
 
 #[cfg(test)]
 mod live {

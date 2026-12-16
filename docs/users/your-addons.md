@@ -24,16 +24,17 @@ Each row starts with a **status icon**:
 
 | Icon | Meaning |
 |---|---|
-| Green circle with a check | Up to date (for addons Addonium manages) |
-| Yellow triangle with an exclamation mark | An update is available (for addons Addonium manages) |
+| Green circle with a check | Up to date: you have the latest release (for confirmed addons, after a check) |
+| Yellow triangle with an exclamation mark | An update is available (for confirmed addons, after a check) |
 | Orange circle with an exclamation mark | Out of date: it's made for this game version, but for an older (or newer) patch. An update usually fixes that. |
 | Grey circle with a slash | Not for this game version: it's made only for other game versions. Common in packs that ship modules for every game version, such as DBM's challenge modes on WoW Forever. Ignored by default. |
 | Hollow grey circle | Not managed by Addonium yet: the addon is there, but Addonium didn't install it |
 
 Then comes the addon's name. Once Addonium knows which project an addon is, it shows the
 project's name, such as *DBM - Deadly Boss Mods*. The name the game shows is in the row's
-details. Next come the addon's **version**, when it was **updated at its source** (shown once
-Addonium has matched it to the site it comes from), and when it was **updated on your Mac**. The
+details. Next come the addon's **version**, when it was **updated at its source** (the date of its latest
+release, shown once you've confirmed where it comes from and checked), and when it was **updated
+on your Mac**. The
 label at the end shows **which site it comes from**: solid once you've confirmed it, dashed with
 a question mark while it's only a suggestion.
 
@@ -48,9 +49,23 @@ made of, with the reason each folder was grouped.
 
 Click **Not checked for updates yet** (or **Last checked for updates …**) on the right, above
 the list. Addonium then asks each source you turned on which project every addon belongs to.
+For addons you've confirmed, it also looks up the latest release, and the line above the list
+counts the updates available, for example *3 updates available*.
 While it works, the text reads *Checking for updates…* and the arrow turns into a spinner. When
-it's done, a message sums up what it found, for example *Checked 45 addons: 40 ready to confirm,
-3 to look at, 2 not found*.
+it's done, a message sums up what it found, for example *Checked 45 addons: 3 updates available,
+2 ready to confirm, 1 not found*.
+
+### Latest release and updates
+
+Open a confirmed addon's row to see its **latest release** and its date, for example *Latest
+release: 11.2.3, 12 Dec 2026. You have it.* Addonium knows you have it when your files are exactly
+that release. When it can't tell that from the files, it compares version numbers.
+
+- Addons follow the **stable** channel: only full releases count. Beta and alpha channels come
+  with a later update.
+- If an addon's files were changed locally, Addonium can't tell whether you have the latest
+  release, and says so.
+- Installing updates comes in a later update. For now, Addonium tells you which addons have one.
 
 Addonium only checks when you click. It skips ignored addons, and it talks to each site directly
 with your own key: nothing goes through anyone else.
