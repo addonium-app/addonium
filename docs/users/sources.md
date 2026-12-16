@@ -42,11 +42,12 @@ Wago gives API keys to its Patreon supporters.
 ## What happens to your key
 
 - **Verify** sends one request to that site, to check that the key works. Nothing else is sent.
-- The key is then saved in your Mac's **Keychain**. Addonium never shows it again, never writes it
-  to its own files, and never sends it anywhere except to that site.
+- The key is then stored securely on this computer, in your system's keychain (on a Mac, the
+  **Keychain**). Addonium never shows it again, never writes it to its own files, and never sends
+  it anywhere except to that site.
 - **This key is tied to your account; keep it private.** Don't share it or post it in screenshots.
-- To remove it, choose **Remove key** in Settings → Sources. You can also delete it in the
-  Keychain Access app: look for `app.addonium.addonium`.
+- To remove it, choose **Remove key** in Settings → Sources. On a Mac you can also delete it in
+  the Keychain Access app: look for `app.addonium.addonium`.
 
 ## Which source is used
 

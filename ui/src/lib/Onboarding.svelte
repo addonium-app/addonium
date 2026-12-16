@@ -1,6 +1,11 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte'
   import Check from '@lucide/svelte/icons/check'
+  import Globe from '@lucide/svelte/icons/globe'
+  import KeyRound from '@lucide/svelte/icons/key-round'
+  import PackageCheck from '@lucide/svelte/icons/package-check'
+  import lockupDark from './brand/lockup-dark.svg'
+  import lockupLight from './brand/lockup-light.svg'
   import SourceSetup from './SourceSetup.svelte'
   import markUrl from './brand/mark-symbol.svg'
   import {
@@ -30,7 +35,7 @@
       id: 'welcome',
       title: 'Welcome',
       heading: 'Welcome to Addonium',
-      lead: 'Addonium keeps your World of Warcraft addons up to date, and starts the game for you.',
+      lead: 'Your World of Warcraft addons, kept up to date. Here’s how it works.',
     },
     {
       id: 'sources',
@@ -129,36 +134,63 @@
 
   <main class="content">
     <p class="progress">Step {index + 1} of {steps.length}</p>
-    <h1 tabindex="-1" bind:this={heading}>{step.heading}</h1>
+    <h1 tabindex="-1" bind:this={heading} class:logo={step.id === 'welcome'}>
+      {#if step.id === 'welcome'}
+        <span class="sr-only">Welcome to</span>
+        <img class="lockup light" src={lockupLight} alt="Addonium" />
+        <img class="lockup dark" src={lockupDark} alt="Addonium" />
+      {:else}
+        {step.heading}
+      {/if}
+    </h1>
     <p class="lead">{step.lead}</p>
 
     <div class="body">
       {#if step.id === 'welcome'}
         <div class="welcome">
-          <section>
-            <h2>What it does</h2>
-            <ul>
-              <li>Finds your game versions and the addons you already have.</li>
-              <li>Tells you when addons have updates, and installs them when you say so.</li>
-              <li>Starts each game version through Battle.net.</li>
-            </ul>
+          <section class="feature">
+            <span class="art violet" aria-hidden="true">
+              <PackageCheck size={44} strokeWidth={1.6} />
+            </span>
+            <div>
+              <h2>Your addons, always up to date</h2>
+              <p>
+                Addonium finds your game versions and the addons you already have. It tells you when
+                there are updates and installs them when you say so. It also starts each game
+                version for you.
+              </p>
+            </div>
           </section>
-          <section>
-            <h2>Where addons come from</h2>
-            <p>
-              Addon authors publish their addons on websites. Addonium calls these
-              <strong>sources</strong>: CurseForge, Wago Addons and WoWInterface (GitHub comes
-              later). Addonium gets your addons straight from them.
-            </p>
+          <section class="feature flip">
+            <span class="art amber" aria-hidden="true"><Globe size={44} strokeWidth={1.6} /></span>
+            <div>
+              <h2>Where addons come from</h2>
+              <p>
+                Addon authors publish their addons on websites. Addonium calls these
+                <strong>sources</strong>: CurseForge, Wago Addons and WoWInterface, with GitHub
+                coming later. Addonium gets your addons straight from them.
+              </p>
+              <p>
+                You put your sources in order. If an addon is on more than one, Addonium uses the
+                one highest in your list.
+              </p>
+            </div>
           </section>
-          <section>
-            <h2>How sources work</h2>
-            <p>
-              Some sources need a free <strong>key</strong> from your account there, so Addonium can ask
-              on your behalf. You’ll set that up next; it takes a minute. Your keys stay on this Mac,
-              in the Keychain.
-            </p>
-            <p>Addonium only contacts these sites when you ask it to, and sends nothing else.</p>
+          <section class="feature">
+            <span class="art violet" aria-hidden="true">
+              <KeyRound size={44} strokeWidth={1.6} />
+            </span>
+            <div>
+              <h2>Keys, kept private</h2>
+              <p>
+                Some sources need a free <strong>key</strong> from your account there, so Addonium can
+                ask on your behalf. You’ll set that up next; it takes a minute.
+              </p>
+              <p>
+                Your keys are stored securely on this computer, in your system’s keychain. Addonium
+                only contacts these sites when you ask it to, and sends nothing else.
+              </p>
+            </div>
           </section>
         </div>
       {:else if step.id === 'sources'}
@@ -293,22 +325,74 @@
 
   .welcome {
     display: grid;
-    gap: 18px;
-    max-width: 640px;
+    gap: 22px;
+    max-width: 720px;
   }
 
-  .welcome h2 {
+  .feature {
+    display: grid;
+    grid-template-columns: 96px 1fr;
+    align-items: center;
+    gap: 24px;
+  }
+
+  .feature.flip {
+    grid-template-columns: 1fr 96px;
+  }
+
+  .feature.flip .art {
+    order: 2;
+  }
+
+  .art {
+    display: grid;
+    place-items: center;
+    width: 96px;
+    height: 96px;
+    border-radius: 24px;
+  }
+
+  .art.violet {
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+    color: var(--accent);
+  }
+
+  .art.amber {
+    background: color-mix(in srgb, var(--accent-2) 20%, transparent);
+    color: color-mix(in srgb, var(--accent-2) 75%, var(--fg));
+  }
+
+  .feature h2 {
+    margin: 0 0 4px;
+    font-size: 16px;
+  }
+
+  .feature p {
     margin: 0 0 6px;
-    font-size: 15px;
   }
 
-  .welcome p,
-  .welcome ul {
-    margin: 0 0 6px;
+  h1.logo {
+    margin: 10px 0 10px;
   }
 
-  .welcome ul {
-    padding-left: 20px;
+  .lockup {
+    height: 56px;
+    width: auto;
+    display: block;
+  }
+
+  .lockup.dark {
+    display: none;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    .lockup.light {
+      display: none;
+    }
+
+    .lockup.dark {
+      display: block;
+    }
   }
 
   .actions {

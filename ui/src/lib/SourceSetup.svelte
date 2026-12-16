@@ -135,7 +135,7 @@
     const name = info[source].name
     const saved = await run(
       () => saveSourceKey(source, keyInput),
-      `Key verified and saved in your Keychain. ${name} is on.`,
+      `Key verified and stored securely on this computer. ${name} is on.`,
     )
     if (saved) {
       keyInput = ''
@@ -238,7 +238,7 @@
           Use {about.name}
         </label>
       {:else if current.hasKey && !replacing}
-        <p class="saved">A key is saved in your Keychain.</p>
+        <p class="saved">A key is stored securely on this computer.</p>
         <label class="toggle">
           <input
             type="checkbox"
@@ -255,7 +255,7 @@
           <button onclick={() => (replacing = true)} disabled={busy}>Replace key</button>
           <button
             onclick={() =>
-              run(() => removeSourceKey(current.source), 'Key removed from your Keychain.')}
+              run(() => removeSourceKey(current.source), 'Key removed from this computer.')}
             disabled={busy}
           >
             Remove key
