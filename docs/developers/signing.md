@@ -2,7 +2,8 @@
 
 How release builds are trusted: by macOS (Developer ID signing and notarization) and by installed
 copies of Addonium (the updater key). Apple signing and notarization are documented here when the
-release pipelines land (#45 interim local builds, #7 Codemagic).
+release pipelines land (#45 interim local builds, #7 the release workflow on GitHub Actions,
+ADR-0011).
 
 ## Updates
 
@@ -29,7 +30,8 @@ release pipelines land (#45 interim local builds, #7 Codemagic).
   backup** is kept on separate media.
 - Release pipelines receive them as `TAURI_SIGNING_PRIVATE_KEY` and
   `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, from 1Password at run time for local builds and from
-  Codemagic's encrypted environment for CI. They never appear in the repository or in logs.
+  the protected `release` environment on GitHub Actions for CI (ADR-0011). They never appear in
+  the repository or in logs.
 - The public key is committed in `tauri.conf.json` and is safe to share.
 
 !!! danger "Losing the private key strands every installed copy"
