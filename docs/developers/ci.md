@@ -1,7 +1,6 @@
 # CI and publishing
 
-This page grows with M0. The macOS release workflow on GitHub Actions (#7, ADR-0011) is added here
-when it lands.
+How changes are checked, and how releases and the documentation are published.
 
 ## Branch protection (`main-protection` ruleset)
 
@@ -48,6 +47,35 @@ Notes:
 - **Toolchain:** `rust-toolchain.toml` pins the exact Rust version; `rustup` installs it in CI and
   locally on first use. Node comes from `.nvmrc`, docs tooling from `docs/requirements.txt`.
 - Superseded runs on the same branch are cancelled; workflows get read-only repository access.
+
+## Release workflow
+
+`.github/workflows/release.yml` builds and publishes macOS releases (ADR-0011). It runs
+`scripts/release-macos.sh`, the same script as local builds. The steps for cutting a release,
+what the script checks and the secrets it uses are in [Signing](signing.md#releases).
+
+| Trigger | Job | What it does |
+|---|---|---|
+| A pushed `v*` tag | `macOS: build, sign, notarize` | Builds on `macos-15` (Apple Silicon), signs, notarizes, staples, verifies, creates a **draft** release |
+| Manual run (Actions → Release → Run workflow), mode `rehearse` | the same job | The same build and checks, no release: tests the setup |
+| A release is published | `Redeploy addonium.app` | Runs the website's deploy workflow, so the updater manifest lists the release (ADR-0008) |
+
+**The `release` environment** guards every job:
+
+- **Approval:** the maintainer approves each run (Review deployments). Self-review is allowed,
+  since there's one maintainer.
+- **Allowed refs:** `v*` tags, plus `main` for rehearsals. Pull requests, including from forks,
+  can't use it, so they never see the signing secrets.
+- **No admin bypass.**
+- **Secrets and variables** by name: see the inventory in [Signing](signing.md#secrets-inventory).
+
+Hardening: actions pinned to commit SHAs, `persist-credentials: false`, read-only token except
+for creating the release (`contents: write`), no build caches, secrets passed only to the step
+that needs them, never echoed (the script never traces), and the certificate kept in a temporary
+keychain deleted at the end of the job. Review the logs whenever the workflow changes.
+
+A tag runs the workflow file as it is at the tagged commit; a published release runs it as it is
+on `main`.
 
 ## Documentation site
 

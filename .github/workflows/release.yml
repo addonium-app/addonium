@@ -1,0 +1,83 @@
+name: Release
+
+# macOS releases (ADR-0011, docs/developers/signing.md "Releases").
+#
+# - A pushed v* tag builds, signs, notarizes and verifies the app on an Apple Silicon runner and
+#   creates a DRAFT GitHub Release. It runs scripts/release-macos.sh, the same script as local
+#   builds, so the checks are the same.
+# - Publishing that draft redeploys addonium.app, whose updater manifest lists the latest
+#   published release (ADR-0008).
+# - A manual run on main rehearses the build (signed and notarized, no release) to test the
+#   setup.
+#
+# Every job runs in the protected `release` environment: the maintainer approves each run, and
+# only v* tags (and main, for rehearsals) may use it. Pull requests never get these secrets.
+on:
+  push:
+    tags: ["v*"]
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "rehearse (any ref allowed by the environment) or build (a v* tag)"
+        type: choice
+        options: [rehearse, build]
+        default: rehearse
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: "macOS: build, sign, notarize"
+    if: github.event_name != 'release'
+    runs-on: macos-15
+    timeout-minutes: 120
+    environment: release
+    permissions:
+      contents: write # creates the draft release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the script checks that the tag is on main
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      # rust-toolchain.toml pins the version and the aarch64-apple-darwin target.
+      - run: rustup show active-toolchain
+      # Verifies the updater signature against the public key in tauri.conf.json.
+      - run: brew install minisign
+      # No build caches: a release builds from scratch, so nothing cached by another run can
+      # end up in it.
+      - name: Build, sign, notarize and verify
+        env:
+          MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'build' }}
+          GH_TOKEN: ${{ github.token }}
+          APPLE_SIGNING_IDENTITY: ${{ vars.APPLE_SIGNING_IDENTITY }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: scripts/release-macos.sh "$MODE"
+
+  website:
+    name: "Redeploy addonium.app"
+    if: github.event_name == 'release' && !github.event.release.prerelease
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release
+    steps:
+      # The token may only run workflows in addonium-app/website (fine-grained, Actions: write).
+      - name: Run the website's deploy workflow
+        env:
+          GH_TOKEN: ${{ secrets.WEBSITE_DISPATCH_TOKEN }}
+        run: gh workflow run deploy.yml -R addonium-app/website

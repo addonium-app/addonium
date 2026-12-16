@@ -1,21 +1,23 @@
 #!/usr/bin/env bash
-# Interim local macOS release (#45), until the GitHub Actions release workflow (#7, ADR-0011).
+# macOS release: the release workflow on GitHub Actions runs it (#7, ADR-0011), and so can the
+# maintainer locally (#45).
 #
-#   scripts/release-macos-local.sh build      # on a clean checkout of a v* tag on main
-#   scripts/release-macos-local.sh rehearse   # same build and checks, no tag needed, no release
-#   scripts/release-macos-local.sh publish vX.Y.Z
+#   scripts/release-macos.sh build      # on a clean checkout of a v* tag on main
+#   scripts/release-macos.sh rehearse   # same build and checks, no tag needed, no release
+#   scripts/release-macos.sh publish vX.Y.Z
 #
-# build:   builds for Apple Silicon, signs with the Developer ID Application certificate in the
-#          login keychain, notarizes and staples the app and the .dmg, signs the updater bundle,
-#          verifies everything, and creates a DRAFT GitHub Release with the artifacts.
+# build:    builds for Apple Silicon, signs with the Developer ID Application certificate,
+#           notarizes and staples the app and the .dmg, signs the updater bundle, verifies
+#           everything, and creates a DRAFT GitHub Release with the artifacts.
 # rehearse: everything build does except the tag checks and the release, to test the setup.
-# publish: publishes that draft and redeploys the website, so addonium.app/updates/latest.json
-#          picks it up (ADR-0008).
+# publish:  publishes that draft. The release workflow then redeploys the website, so
+#           addonium.app/updates/latest.json picks it up (ADR-0008).
 #
-# Secrets come from 1Password at run time (`op read`); nothing secret is written to the
-# repository or printed. The App Store Connect key is written to a private temporary folder that
-# is deleted on exit. The environment variable names match the release workflow (#7), so moving
-# to it is a drop-in change. Docs: docs/developers/signing.md ("Interim local builds").
+# Secrets: on GitHub Actions they come from the protected `release` environment as environment
+# variables, and the certificate is imported into a temporary keychain deleted on exit. Locally
+# they come from 1Password (`op read`) and the certificate from the login keychain. Nothing
+# secret is written to the repository or printed; the App Store Connect key is written to a
+# private temporary folder deleted on exit. Docs: docs/developers/signing.md ("Releases").
 
 set -euo pipefail
 set +x # never trace: the environment holds secrets
@@ -24,7 +26,8 @@ OP_ACCOUNT="${OP_ACCOUNT:-my.1password.com}"
 OP_APPLE="op://Addonium/Addonium Apple Connect"
 OP_UPDATER="op://Addonium/Addonium updater signing key"
 TARGET="aarch64-apple-darwin" # Apple Silicon only (#50)
-WEBSITE_REPO="addonium-app/website"
+IN_CI=false
+[[ "${GITHUB_ACTIONS:-}" == true ]] && IN_CI=true
 
 die() {
   printf 'release: %s\n' "$*" >&2
@@ -36,7 +39,9 @@ cd "$(git rev-parse --show-toplevel)"
 
 require_tools() {
   local missing=()
-  for tool in git gh jq op npm cargo rustc rustup codesign spctl xcrun minisign shasum; do
+  local tools=(git gh jq npm cargo rustc rustup codesign security spctl xcrun minisign shasum)
+  [[ "$IN_CI" == true ]] || tools+=(op)
+  for tool in "${tools[@]}"; do
     command -v "$tool" >/dev/null || missing+=("$tool")
   done
   xcrun --find notarytool >/dev/null 2>&1 || missing+=("notarytool (Xcode)")
@@ -72,10 +77,45 @@ check_checkout() {
   fi
 }
 
+ci_keychain() {
+  # GitHub Actions: the certificate goes into a temporary keychain, searched first, with the
+  # Developer ID G2 intermediate it chains to (scripts/certs, public). Deleted on exit. The
+  # certificate variables are unset afterwards, so the Tauri build uses this keychain instead of
+  # importing the certificate again.
+  : "${APPLE_CERTIFICATE:?missing}" "${APPLE_CERTIFICATE_PASSWORD:?missing}"
+  local password p12="$WORK/certificate.p12"
+  password="$(openssl rand -hex 24)"
+  KEYCHAIN="$WORK/release.keychain-db"
+  ORIGINAL_KEYCHAINS="$(security list-keychains -d user | tr -d '"' | xargs)"
+  security create-keychain -p "$password" "$KEYCHAIN"
+  security set-keychain-settings -lut 21600 "$KEYCHAIN"
+  security unlock-keychain -p "$password" "$KEYCHAIN"
+  base64 --decode <<<"$APPLE_CERTIFICATE" >"$p12"
+  security import "$p12" -k "$KEYCHAIN" -f pkcs12 -P "$APPLE_CERTIFICATE_PASSWORD" \
+    -T /usr/bin/codesign >/dev/null
+  rm -f "$p12"
+  security import scripts/certs/DeveloperIDG2CA.cer -k "$KEYCHAIN" >/dev/null
+  security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" \
+    "$KEYCHAIN" >/dev/null
+  # shellcheck disable=SC2086 # the original list is space-separated paths without spaces
+  security list-keychains -d user -s "$KEYCHAIN" $ORIGINAL_KEYCHAINS
+  unset APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD
+}
+
+cleanup() {
+  if [[ -n "${KEYCHAIN:-}" ]]; then
+    # shellcheck disable=SC2086
+    security list-keychains -d user -s $ORIGINAL_KEYCHAINS || true
+    security delete-keychain "$KEYCHAIN" || true
+  fi
+  rm -rf "$WORK"
+}
+
 signing_identity() {
   # The one Developer ID Application identity (certificate + private key) in the keychain,
-  # unless APPLE_SIGNING_IDENTITY names one.
+  # unless APPLE_SIGNING_IDENTITY names one (it must on GitHub Actions).
   if [[ -z "${APPLE_SIGNING_IDENTITY:-}" ]]; then
+    [[ "$IN_CI" == false ]] || die "APPLE_SIGNING_IDENTITY isn't set (release environment variable)"
     local found
     found="$(security find-identity -v -p codesigning |
       sed -n 's/^ *[0-9]*) [0-9A-F]* "\(Developer ID Application: .*\)"$/\1/p')"
@@ -87,10 +127,25 @@ signing_identity() {
   APPLE_TEAM_ID="${APPLE_SIGNING_IDENTITY##*(}"
   APPLE_TEAM_ID="${APPLE_TEAM_ID%)}"
   [[ "$APPLE_TEAM_ID" =~ ^[A-Z0-9]{10}$ ]] || die "can't read the Team ID from the identity name"
+  grep -qF "\"$APPLE_SIGNING_IDENTITY\"" <<<"$(security find-identity -v -p codesigning)" ||
+    die "no valid identity \"$APPLE_SIGNING_IDENTITY\" in the keychain (certificate or its chain missing)"
   export APPLE_SIGNING_IDENTITY APPLE_TEAM_ID
 }
 
 load_secrets() {
+  if [[ "$IN_CI" == true ]]; then
+    : "${APPLE_API_KEY:?missing}" "${APPLE_API_ISSUER:?missing}" "${APPLE_API_KEY_P8:?missing}"
+    : "${TAURI_SIGNING_PRIVATE_KEY:?missing}" "${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:?missing}"
+    grep -q "BEGIN PRIVATE KEY" <<<"$APPLE_API_KEY_P8" ||
+      die "APPLE_API_KEY_P8 isn't the .p8 file's text (its first line is a BEGIN PRIVATE KEY marker)"
+    APPLE_API_KEY_PATH="$WORK/AuthKey_${APPLE_API_KEY}.p8"
+    printf '%s\n' "$APPLE_API_KEY_P8" >"$APPLE_API_KEY_PATH"
+    chmod 600 "$APPLE_API_KEY_PATH"
+    unset APPLE_API_KEY_P8
+    export APPLE_API_KEY APPLE_API_ISSUER APPLE_API_KEY_PATH
+    export TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+    return
+  fi
   # Each `op read` may ask for 1Password approval.
   APPLE_API_KEY="$(op read --account "$OP_ACCOUNT" "$OP_APPLE/key_id")"
   APPLE_API_ISSUER="$(op read --account "$OP_ACCOUNT" "$OP_APPLE/issuer_id")"
@@ -136,6 +191,14 @@ verify_updater_signature() {
     die "the updater signature doesn't verify against the public key in tauri.conf.json"
 }
 
+provenance() {
+  if [[ "$IN_CI" == true ]]; then
+    echo "Built, signed and notarized on **GitHub Actions** by \`scripts/release-macos.sh\`: [workflow run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)."
+  else
+    echo "Built, signed and notarized **locally on the maintainer's Mac** with \`scripts/release-macos.sh\`."
+  fi
+}
+
 release_notes() {
   cat <<EOF
 Addonium $VERSION for Apple Silicon Macs (macOS 13 or later).
@@ -144,7 +207,7 @@ Download **Addonium_${VERSION}_aarch64.dmg**, open it and drag Addonium to Appli
 
 ### Provenance
 
-Built, signed and notarized **locally on the maintainer's Mac** with \`scripts/release-macos-local.sh\` (interim process, #45; releases move to GitHub Actions in #7).
+$(provenance)
 
 - Commit: \`$(git rev-parse HEAD)\`
 - $(rustc --version)
@@ -165,11 +228,12 @@ EOF
 build() {
   require_tools
   check_checkout
-  signing_identity
   WORK="$(mktemp -d)"
   chmod 700 "$WORK"
-  trap 'rm -rf "$WORK"' EXIT
+  trap cleanup EXIT
   mkdir "$WORK/assets"
+  [[ "$IN_CI" == false ]] || ci_keychain
+  signing_identity
 
   step "Release $TAG, signed as: $APPLE_SIGNING_IDENTITY"
   load_secrets
@@ -219,7 +283,7 @@ build() {
 
   step "Done"
   echo "Draft release: $(gh release view "$TAG" --json url --jq .url)"
-  echo "Check it, then publish: scripts/release-macos-local.sh publish $TAG"
+  echo "Check it, then publish it on GitHub, or: scripts/release-macos.sh publish $TAG"
 }
 
 # --- publish --------------------------------------------------------------------------------
@@ -232,10 +296,8 @@ publish() {
     die "$tag isn't a draft release"
   step "Publishing $tag"
   gh release edit "$tag" --draft=false --latest
-  step "Redeploying the website, so the updater manifest picks it up (ADR-0008)"
-  gh workflow run deploy.yml -R "$WEBSITE_REPO"
-  echo "Watch it: gh run watch -R $WEBSITE_REPO \$(gh run list -R $WEBSITE_REPO -w deploy.yml -L 1 --json databaseId --jq '.[0].databaseId')"
-  echo "Then check: curl -fsS https://addonium.app/updates/latest.json"
+  echo "The release workflow now redeploys the website (approve it in GitHub Actions), so the"
+  echo "updater manifest picks the release up. Then check: curl -fsS https://addonium.app/updates/latest.json"
 }
 
 MODE="${1:-}"
