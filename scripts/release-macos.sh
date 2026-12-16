@@ -26,6 +26,8 @@ OP_ACCOUNT="${OP_ACCOUNT:-my.1password.com}"
 OP_APPLE="op://Addonium/Addonium Apple Connect"
 OP_UPDATER="op://Addonium/Addonium updater signing key"
 TARGET="aarch64-apple-darwin" # Apple Silicon only (#50)
+# scripts/certs/DeveloperIDG2CA.cer, Apple's Developer ID G2 intermediate (public).
+G2_SHA256="F16CD3C54C7F83CEA4BF1A3E6A0819C8AAA8E4A1528FD144715F350643D2DF3A"
 IN_CI=false
 [[ "${GITHUB_ACTIONS:-}" == true ]] && IN_CI=true
 
@@ -94,7 +96,14 @@ ci_keychain() {
   security import "$p12" -k "$KEYCHAIN" -f pkcs12 -P "$APPLE_CERTIFICATE_PASSWORD" \
     -T /usr/bin/codesign >/dev/null
   rm -f "$p12"
-  security import scripts/certs/DeveloperIDG2CA.cer -k "$KEYCHAIN" >/dev/null
+  # A .p12 exported from Keychain Access may already include the intermediate; importing it
+  # again fails ("already exists"), so only add it when it's missing.
+  local present
+  present="$(security find-certificate -a -Z -c "Developer ID Certification Authority" \
+    "$KEYCHAIN" 2>/dev/null || true)"
+  if ! grep -q "SHA-256 hash: $G2_SHA256" <<<"$present"; then
+    security import scripts/certs/DeveloperIDG2CA.cer -k "$KEYCHAIN" >/dev/null
+  fi
   security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" \
     "$KEYCHAIN" >/dev/null
   # shellcheck disable=SC2086 # the original list is space-separated paths without spaces
