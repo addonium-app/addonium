@@ -12,6 +12,7 @@
 | [0008](0008-updater-endpoint-own-domain.md) | Updater endpoint on our own domain | Accepted |
 | [0009](0009-sqlite-library.md) | SQLite through rusqlite, with our own migration runner | Accepted |
 | [0010](0010-source-clients.md) | Source clients | Accepted |
+| [0011](0011-macos-builds-on-github-actions.md) | macOS release builds on GitHub Actions | Accepted |
 
 New ADRs use the [template](template.md) and are numbered sequentially. To change an accepted
 decision, write a new ADR that supersedes it; don't edit the old one.

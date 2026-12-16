@@ -13,7 +13,7 @@ process control, Battle.net invocation) behind traits in the relevant crates fro
 
 ## Consequences
 - The Windows and Linux ports mostly mean implementing those traits plus their signing and packaging.
-- CI needs Linux runners for lint/test/docs and Codemagic for macOS builds.
+- CI needs Linux runners for lint/test/docs and a macOS runner for release builds (GitHub Actions, ADR-0011; originally Codemagic).
 
 ## Alternatives considered
 - **Electron:** heavier, and the maintainer wants to learn Rust.
