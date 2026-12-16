@@ -385,6 +385,17 @@ async fn check_for_update(app: AppHandle) -> Result<Option<UpdateInfo>, String> 
     Ok(found)
 }
 
+/// When a game version's addons were last checked for updates (ms since the epoch), if ever.
+#[tauri::command]
+async fn addons_last_checked(app: AppHandle, folder: String) -> Result<Option<f64>, String> {
+    with_store(&app, move |store, _| {
+        store
+            .addons_last_checked(&folder)
+            .map_err(|e| e.to_string())
+    })
+    .await
+}
+
 /// When the last successful app update check happened (milliseconds since the epoch), if ever.
 #[tauri::command]
 async fn last_update_check(app: AppHandle) -> Result<Option<f64>, String> {
@@ -464,6 +475,7 @@ pub fn run() {
             open_source_link,
             check_for_update,
             last_update_check,
+            addons_last_checked,
             install_update,
             source_setup,
             save_source_key,

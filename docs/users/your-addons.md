@@ -14,6 +14,8 @@ straight to its list.
 Many addons come as several folders, such as a core plus modules or language packs. Addonium
 groups those into **one entry**, so the list shows addons the way you think of them, not
 folders. The line at the top counts both, for example *18 addons · 73 folders*.
+On the right of that line, Addonium shows when it last checked this game version's addons for
+updates, for example *Last checked for updates today at 14:05*.
 
 Each row starts with a **status icon**:
 
