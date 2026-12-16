@@ -219,8 +219,7 @@
     gap: 8px;
   }
 
-  /* The chip is a fixed-height box; the inner body lays out icon and text. WebKit doesn't
-     reliably centre a <button>'s own flex children (#133). */
+  /* The chip is a fixed-height box; the inner body lays out icon and text. */
   .chip {
     display: inline-block;
     height: 20px;
@@ -240,6 +239,14 @@
     height: 20px;
     line-height: 1;
     white-space: nowrap;
+  }
+
+  /* Optical alignment: the text is mostly lowercase, so its visual centre sits about 1px
+     below its box's centre; an exactly centred icon looks too high (measured in WebKit, #133).
+     `top`, not a transform: the spinner animates its transform. */
+  .chip-body > [aria-hidden='true'] {
+    position: relative;
+    top: 1px;
   }
 
   button.chip:hover:not(:disabled) {
