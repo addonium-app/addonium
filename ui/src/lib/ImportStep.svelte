@@ -89,7 +89,6 @@
         Allow Addonium to look for other addon managers
       {/if}
     </button>
-    <p class="note">Not using another manager? Click <strong>Skip</strong>.</p>
     <!-- The details are for the curious; most players only need the button (#129). -->
     <details class="where">
       <summary>Where does Addonium look?</summary>
@@ -210,10 +209,6 @@
 
   .ask {
     max-width: 780px;
-  }
-
-  .ask .note {
-    margin: 10px 0 0;
   }
 
   .where {
