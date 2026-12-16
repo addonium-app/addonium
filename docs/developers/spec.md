@@ -77,7 +77,8 @@ non-functional" and has to be killed by hand.
 - Search and install new addons across enabled sources.
 - Game-running awareness: updates are allowed but flagged "takes effect after /reload"; uploads are blocked.
 - Before any update batch, back up `WTF` (rotating, configurable retention).
-- Keep the previous zip of each addon for one-click rollback.
+- **Rollback re-downloads** the previous release from the addon's mapped source (sources keep release history), then verifies and swaps it in atomically like an update. Nothing large is kept on disk: some addons are gigabytes of already-compressed audio. Local copies exist only **during** an install, for atomicity, and are deleted once it succeeds. If the source no longer offers that release (removed, or withheld), the action explains why instead of failing. Decided with the maintainer, 2026-12-16 (#23).
+- In an addon's details: **Roll back to <previous version>**; later, a version list to pick older releases. Settings → Backups & sync: **Restore…** a `WTF` backup per game version.
 
 ### 6.3 News
 

@@ -31,7 +31,7 @@ with the same name, and each bullet has a matching issue. Claude Code creates an
 
 ## M3: Install, update, rollback
 - Local DB and migrations
-- Atomic install/update, previous-version retention, rollback
+- Atomic install/update, rollback by re-downloading the previous release (no local version archive)
 - WTF backup rotation
 - Addons pane: list, statuses, update / update all, channels, pins, dependency warnings, search and install
 - Docs: user guide for daily use
