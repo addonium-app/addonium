@@ -84,11 +84,12 @@ pub struct Preferences {
 }
 
 impl Default for Preferences {
-    /// What setup proposes: update checks and backups on, no sync folder.
+    /// What setup proposes: every automatic check is opt-in (off until the user ticks it),
+    /// backups on, no sync folder.
     fn default() -> Self {
         Self {
-            check_app_updates: true,
-            check_addons_on_start: true,
+            check_app_updates: false,
+            check_addons_on_start: false,
             backups: true,
             backups_keep: 5,
             sync_folder: None,

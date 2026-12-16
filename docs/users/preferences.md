@@ -1,13 +1,14 @@
 # Your preferences
 
 During setup, after choosing your sources, Addonium asks a few questions about how much it does
-on its own. You can change every answer later in **Settings → Preferences**.
+on its own. **Nothing automatic is switched on unless you tick it.** You can change every answer
+later in **Settings → Preferences**.
 
 <!-- screenshot: the Preferences step of setup -->
 
 ## Addonium updates
 
-**Check for new versions of Addonium automatically** (on unless you turn it off). Once a day,
+**Check for new versions of Addonium automatically** (off until you turn it on). Once a day,
 Addonium reads one small file from addonium.app to see if there's a new version. Nothing else is
 sent. When there is one, you see what's new and choose **Install now** or **Later**. Addonium
 never installs anything by itself.
@@ -16,7 +17,7 @@ You can always check yourself in **Settings → Software update**.
 
 ## Addon updates
 
-**Check for addon updates when Addonium starts** (on unless you turn it off). Each time you open
+**Check for addon updates when Addonium starts** (off until you turn it on). Each time you open
 Addonium, it asks your sources whether your addons have new versions. Turned off, it only checks
 when you ask. Either way, updates are installed only when you say so.
 

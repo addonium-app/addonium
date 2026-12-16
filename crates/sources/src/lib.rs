@@ -26,7 +26,8 @@ pub use http::{Http, Policy};
 #[cfg(target_os = "macos")]
 pub use keychain::KeychainStore;
 pub use keychain::{
-    KEYCHAIN_SERVICE, MemoryStore, SecretStore, SecretStoreError, account, validate_key,
+    BUNDLE_ACCOUNT, BundledStore, KEYCHAIN_SERVICE, MemoryStore, SecretStore, SecretStoreError,
+    Vault, account, validate_key,
 };
 pub use model::{Distribution, Module, Project, Release};
 pub use secret::{Secret, redact};

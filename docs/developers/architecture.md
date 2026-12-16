@@ -200,7 +200,7 @@ Run it against a real install with the opt-in `live_matching` test (see [Testing
 
 API keys for sources (CurseForge, Wago, GitHub) live **only in the operating system's credential
 store** (hard rule 5). On macOS that's the login Keychain: service `app.addonium.addonium`, one
-entry per source (`curseforge`, `wago`, `github`).
+item holding every source's key (account `source-keys`).
 
 - `addonium-sources` has a `SecretStore` trait with a `KeychainStore` (macOS, via `keyring-core` and
   `apple-native-keyring-store`) and a `MemoryStore` for tests. Windows and Linux add their own stores
@@ -209,8 +209,15 @@ entry per source (`curseforge`, `wago`, `github`).
   can only ask whether a key is set.
 - Pasted keys are trimmed and validated (not empty, no inner whitespace or control characters,
   bounded length) before they touch the Keychain.
-- Inspect or remove entries with Keychain Access, or with
-  `security find-generic-password -s app.addonium.addonium -a curseforge`.
+- **All source keys share one Keychain item** (account `source-keys`, a JSON map from source to
+  key), read once per launch and kept in memory for that session only. One item means at most
+  one permission prompt per launch, not one per source. `BundledStore` holds this logic over a
+  `Vault` (the Keychain item), so it's tested without the real Keychain.
+- **Permission prompts in development:** "Always Allow" is tied to the app's code signature. Each
+  rebuild of the unsigned dev binary counts as a new app, so the prompt returns after rebuilds.
+  Release builds are signed and keep their identity across updates.
+- Inspect or remove the item with Keychain Access, or with
+  `security find-generic-password -s app.addonium.addonium -a source-keys`.
 
 ## Onboarding
 
