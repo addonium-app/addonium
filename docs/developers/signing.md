@@ -1,9 +1,8 @@
 # Signing, notarization and updates
 
 How release builds are trusted: by macOS (Developer ID signing and notarization) and by installed
-copies of Addonium (the updater key). Apple signing and notarization are documented here when the
-release pipelines land (#45 interim local builds, #7 the release workflow on GitHub Actions,
-ADR-0011).
+copies of Addonium (the updater key), and how releases are built: by the release workflow on
+GitHub Actions (#7, ADR-0011), or locally as a fallback (#45).
 
 ## Updates
 
@@ -95,68 +94,109 @@ timestamp. New releases need a valid certificate.
 
 ## Secrets inventory
 
-By name only. Values never appear in the repository, in logs or in issues.
+By name only. Values never appear in the repository, in logs or in issues. On GitHub they live in
+the protected `release` environment (Settings → Environments), never as repository secrets.
 
-| Variable | What it is | Local builds (1Password, Addonium vault) | Release workflow (#7) |
+| Name | What it is | Local builds (1Password, Addonium vault) | Release workflow (`release` environment) |
 |---|---|---|---|
-| `APPLE_SIGNING_IDENTITY` | Certificate name (public) | Found in the login keychain | Environment variable |
-| `APPLE_TEAM_ID` | Team ID (public) | Read from the identity name | Environment variable |
-| `APPLE_API_KEY` | App Store Connect key ID | "Addonium Apple Connect" → `key_id` | `release` environment secret |
-| `APPLE_API_ISSUER` | App Store Connect issuer ID | "Addonium Apple Connect" → `issuer_id` | `release` environment secret |
-| `APPLE_API_KEY_PATH` | Path to the `.p8` key | "Addonium Apple Connect" → `AuthKey_<key ID>.p8`, written to a private temporary folder | Written from a secret |
-| `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD` | The certificate and private key as `.p12` | Not needed: the login keychain has them | `release` environment secrets |
-| `TAURI_SIGNING_PRIVATE_KEY` | Updater private key | "Addonium updater signing key" → `private key` | `release` environment secret |
-| `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | Its password | "Addonium updater signing key" → `password` | `release` environment secret |
+| `APPLE_SIGNING_IDENTITY` | Certificate name (public) | Found in the login keychain | Variable |
+| `APPLE_TEAM_ID` | Team ID (public) | Read from the identity name | Read from the identity name |
+| `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD` | The certificate and private key as a base64 `.p12`, and its export password | Not needed: the login keychain has them | Secrets, imported into a temporary keychain |
+| `APPLE_API_KEY` | App Store Connect key ID | "Addonium Apple Connect" → `key_id` | Secret |
+| `APPLE_API_ISSUER` | App Store Connect issuer ID | "Addonium Apple Connect" → `issuer_id` | Secret |
+| `APPLE_API_KEY_P8` | The `.p8` key's text | "Addonium Apple Connect" → `AuthKey_<key ID>.p8` | Secret |
+| `APPLE_API_KEY_PATH` | Path to the `.p8` key | Written to a private temporary folder | Written to a private temporary folder |
+| `TAURI_SIGNING_PRIVATE_KEY` | Updater private key, as Tauri writes it (base64) | "Addonium updater signing key" → `private key` | Secret |
+| `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | Its password | "Addonium updater signing key" → `password` | Secret |
+| `WEBSITE_DISPATCH_TOKEN` | Fine-grained token for `addonium-app/website` only, Actions: read and write; it runs the website's deploy workflow | Not needed: `gh` is signed in | Secret. **Expires:** renew it before then (see below) |
 
-## Interim local builds
+The Developer ID certificate's private key was created on the maintainer's Mac. Its `.p12` export
+is also kept in 1Password: it's the only copy outside that Mac's keychain.
 
-!!! warning "Temporary"
-    Until the release workflow on GitHub Actions exists (#7, ADR-0011), releases are built on the
-    maintainer's Mac with `scripts/release-macos-local.sh` (#45). Afterwards this section is
-    removed, or kept as a documented fallback.
+The Developer ID G2 intermediate certificate, which the signing certificate chains to, is public
+and committed as `scripts/certs/DeveloperIDG2CA.cer` (SHA-256
+`F1:6C:D3:C5:…:43:D2:DF:3A`, valid until September 2031). The workflow imports it with the
+certificate, so the runner doesn't depend on what its image includes.
 
-**Needs:** Xcode (for `notarytool` and `stapler`), the Rust target `aarch64-apple-darwin`, `gh`
-signed in, the 1Password CLI `op` signed in to the maintainer's account, `minisign`
-(`brew install minisign`), and the Developer ID identity in the login keychain.
+## Releases
 
-**Build:** bump the version in `Cargo.toml` (`[workspace.package]`) on `main`, tag the merged
-commit `vX.Y.Z`, check it out cleanly, then run:
+Every release is built by `scripts/release-macos.sh`: on GitHub Actions (normally), or on the
+maintainer's Mac (fallback). Both run the same steps and checks.
 
-```sh
-scripts/release-macos-local.sh build
-```
+### Cutting a release
 
-The script:
+1. Bump the version in `Cargo.toml` (`[workspace.package]`) in a PR and merge it.
+2. Tag the merged commit on `main` and push the tag:
+
+    ```sh
+    git tag -a vX.Y.Z -m "Addonium X.Y.Z" origin/main
+    git push origin vX.Y.Z
+    ```
+
+3. The **Release** workflow (`.github/workflows/release.yml`) starts and waits for approval:
+   approve it under Actions → the run → **Review deployments**. It builds, signs, notarizes and
+   verifies on an Apple Silicon runner, then creates a **draft** release. Most of the time goes
+   to compiling from scratch and waiting for Apple's notarization, which can take from minutes
+   to over half an hour.
+4. Review the draft on GitHub (assets, notes, checksums), then **Publish release** in the GitHub
+   UI, or run `scripts/release-macos.sh publish vX.Y.Z`.
+5. Publishing starts the workflow again, to redeploy addonium.app. Approve it too. The site then
+   regenerates `https://addonium.app/updates/latest.json` from the release, and installed copies
+   see the update (ADR-0008).
+
+### What the script does
 
 1. Refuses to run unless the tree is clean, `HEAD` is a `vX.Y.Z` tag matching the workspace
    version, the tag is on `origin/main`, and no release for it exists yet.
-2. Reads the secrets with `op read`. 1Password asks for approval. The `.p8` goes to a private
-   temporary folder, deleted on exit.
-3. Builds for Apple Silicon (`tauri build --target aarch64-apple-darwin`) with updater artifacts.
+2. Gets the secrets: on GitHub Actions from the environment, locally with `op read` (1Password
+   asks for approval). The `.p8` goes to a private temporary folder, deleted on exit.
+3. On GitHub Actions, imports the certificate and the G2 intermediate into a temporary keychain,
+   searched first, and deletes it on exit. Locally, the login keychain is used. Either way the
+   identity must be valid (`security find-identity -v`) before anything is built.
+4. Builds for Apple Silicon (`tauri build --target aarch64-apple-darwin`) with updater artifacts.
    Tauri signs with the hardened runtime, and notarizes and staples the app.
-4. Signs, notarizes and staples the `.dmg`.
-5. Verifies the result:
+5. Signs, notarizes and staples the `.dmg`.
+6. Verifies the result:
     - `codesign --verify --deep --strict`, the Team ID and the hardened runtime;
     - `spctl` on the app and the `.dmg`;
     - `stapler validate` on both;
     - the same checks on the app inside the updater bundle;
     - the updater `.sig` with `minisign`, against the public key in `tauri.conf.json`.
-6. Creates a **draft** GitHub Release with `Addonium_<version>_aarch64.dmg`,
-   `Addonium_<version>_aarch64.app.tar.gz` and its `.sig`. Its notes record that it was built
-   locally, the commit, the toolchain versions and SHA-256 checksums (provenance).
+7. Creates a **draft** GitHub Release with `Addonium_<version>_aarch64.dmg`,
+   `Addonium_<version>_aarch64.app.tar.gz` and its `.sig`. Its notes record where it was built
+   (with a link to the workflow run on GitHub Actions), the commit, the toolchain versions and
+   SHA-256 checksums.
 
-**Rehearse:** `scripts/release-macos-local.sh rehearse` runs the same build, signing, notarization
-and checks on any clean checkout, without the tag checks and without creating a release. The
-artifacts stay in `target/aarch64-apple-darwin/release/bundle/`. Use it to test the setup, for
-example after renewing the certificate.
+Release builds don't use build caches: they compile from scratch, so nothing cached by another
+run can end up in a release.
 
-**Publish:** review the draft on GitHub, then run:
+### Rehearsing
 
-```sh
-scripts/release-macos-local.sh publish vX.Y.Z
-```
+`rehearse` runs the same build, signing, notarization and checks without the tag checks and
+without creating a release. Use it to test the setup, for example after renewing the certificate
+or a secret.
 
-This publishes the release and runs the website's deploy workflow
-(`gh workflow run deploy.yml -R addonium-app/website`). The site then regenerates
-`https://addonium.app/updates/latest.json` from the release, and installed copies see the update
-(ADR-0008).
+- **On GitHub:** Actions → Release → **Run workflow** on `main`, mode `rehearse`, then approve it.
+  This needs `main` among the `release` environment's allowed refs.
+- **Locally:** `scripts/release-macos.sh rehearse` on any clean checkout. The artifacts stay in
+  `target/aarch64-apple-darwin/release/bundle/`.
+
+### Local fallback
+
+If GitHub Actions is unavailable, run the same script on the maintainer's Mac on a clean checkout
+of the tag: `scripts/release-macos.sh build`.
+
+**Needs:** Xcode (for `notarytool` and `stapler`), the Rust target `aarch64-apple-darwin`, `gh`
+signed in, the 1Password CLI `op` signed in to the maintainer's account, `minisign`
+(`brew install minisign`), and the Developer ID identity in the login keychain. The keychain
+asks to allow `codesign` to use the key (once per signature, or always if you choose so).
+
+### Renewing secrets
+
+- **Developer ID certificate:** see "Expiry and renewal" above. Export the new certificate and its
+  key as a `.p12`, keep it in 1Password, and replace `APPLE_CERTIFICATE`,
+  `APPLE_CERTIFICATE_PASSWORD` and the `APPLE_SIGNING_IDENTITY` variable. Rehearse on GitHub.
+- **`WEBSITE_DISPATCH_TOKEN`:** before it expires, create a new fine-grained token (resource owner
+  `addonium-app`, only `addonium-app/website`, Actions: read and write), replace the secret and
+  the 1Password copy. If it expires anyway, publishing still works; redeploy the website by hand
+  with `gh workflow run deploy.yml -R addonium-app/website`.
