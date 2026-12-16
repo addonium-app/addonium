@@ -15,6 +15,11 @@ updates:
   - package-ecosystem: npm
     # npm workspaces: one lockfile at the root covers ui/
     directory: "/"
+    ignore:
+      # TypeScript 7 (the Go compiler) breaks typescript-eslint and svelte-check for now (#53).
+      # Revisit when they support it (#124).
+      - dependency-name: typescript
+        versions: [">=7"]
     schedule:
       interval: weekly
     groups:
