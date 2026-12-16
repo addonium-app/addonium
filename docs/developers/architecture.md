@@ -62,6 +62,13 @@ built-in `core` library. Folder names stay short.
 - In production the UI loads from Tauri's custom protocol under a strict Content Security Policy:
   no remote scripts, styles or connections, only Tauri's IPC channel. The dev server gets a
   slightly looser policy for hot reload (`devCsp` in `tauri.conf.json`).
+- **Visible activity:** anything that takes time shows it is running (a spinner, "Checking…", a
+  progress ring) without blocking the rest of the app. Outcomes are toasts (`toast.svelte.ts`);
+  errors the user must fix stay next to the control.
+- **Status bar** (`StatusBar.svelte`): the version chip checks for app updates. When an update
+  is found, the chip opens release notes with Install now / Later and then shows real download
+  progress, which `install_update` streams over a Tauri `Channel`. The bar and Settings share one
+  update state (`updates.svelte.ts`), so they always agree.
 
 ## State database
 

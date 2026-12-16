@@ -2,7 +2,9 @@
   import LauncherOrder from './LauncherOrder.svelte'
   import PreferenceSettings from './PreferenceSettings.svelte'
   import SourceSetup from './SourceSetup.svelte'
-  import { checkForUpdate, installUpdate, type AppInfo, type UpdateInfo } from './api'
+  import LoaderCircle from '@lucide/svelte/icons/loader-circle'
+  import type { AppInfo } from './api'
+  import { checkForUpdates, installAvailableUpdate, updates } from './updates.svelte'
 
   interface Props {
     info: AppInfo | null
@@ -13,38 +15,7 @@
 
   let { info, upcoming, onRunSetup }: Props = $props()
 
-  type UpdateState =
-    | { kind: 'idle' }
-    | { kind: 'checking' }
-    | { kind: 'current' }
-    | { kind: 'available'; update: UpdateInfo }
-    | { kind: 'installing'; update: UpdateInfo }
-    | { kind: 'error'; message: string }
-
-  let state = $state<UpdateState>({ kind: 'idle' })
-
-  // Only ever runs because the user clicked (hard rule 8; automatic checks arrive with #46).
-  async function check() {
-    state = { kind: 'checking' }
-    try {
-      const update = await checkForUpdate()
-      state = update ? { kind: 'available', update } : { kind: 'current' }
-    } catch {
-      state = {
-        kind: 'error',
-        message: "Couldn't reach addonium.app. Check your connection and try again.",
-      }
-    }
-  }
-
-  async function install(update: UpdateInfo) {
-    state = { kind: 'installing', update }
-    try {
-      await installUpdate() // restarts the app on success
-    } catch {
-      state = { kind: 'error', message: 'The update could not be installed. Try again later.' }
-    }
-  }
+  const upd = $derived(updates.state)
 </script>
 
 <section class="group">
@@ -52,33 +23,43 @@
   <div class="row">
     <div>
       <div class="label">Addonium {info?.version ?? ''}</div>
-      <div class="status" role="status">
-        {#if state.kind === 'checking'}
+      <div class="status">
+        {#if upd.kind === 'checking'}
           Checking for updates…
-        {:else if state.kind === 'current'}
-          You're up to date.
-        {:else if state.kind === 'available'}
-          Version {state.update.version} is available.
-        {:else if state.kind === 'installing'}
-          Installing version {state.update.version}. Addonium will restart.
-        {:else if state.kind === 'error'}
-          {state.message}
+        {:else if upd.kind === 'current'}
+          You’re up to date.
+        {:else if upd.kind === 'available'}
+          Version {upd.update.version} is available.
+        {:else if upd.kind === 'installing'}
+          Installing version {upd.update.version}{upd.percent === null
+            ? '…'
+            : ` (${String(upd.percent)}%)`}. Addonium will restart.
+        {:else if upd.kind === 'error'}
+          {upd.message}
         {:else}
           Check for a new version at any time.
         {/if}
       </div>
     </div>
-    {#if state.kind === 'available'}
-      {@const update = state.update}
-      <button class="primary" onclick={() => install(update)}>Install and restart</button>
+    {#if upd.kind === 'available'}
+      <button class="primary" onclick={() => installAvailableUpdate()}>Install and restart</button>
     {:else}
-      <button onclick={check} disabled={state.kind === 'checking' || state.kind === 'installing'}>
-        Check for updates
+      <button
+        onclick={() => checkForUpdates()}
+        disabled={upd.kind === 'checking' || upd.kind === 'installing'}
+        aria-busy={upd.kind === 'checking'}
+      >
+        {#if upd.kind === 'checking'}
+          <span class="spin" aria-hidden="true"><LoaderCircle size={14} /></span>
+          Checking…
+        {:else}
+          Check for updates
+        {/if}
       </button>
     {/if}
   </div>
-  {#if state.kind === 'available' && state.update.notes}
-    <p class="notes">{state.update.notes}</p>
+  {#if upd.kind === 'available' && upd.update.notes}
+    <p class="notes">{upd.update.notes}</p>
   {/if}
 </section>
 
@@ -174,6 +155,24 @@
   button:disabled {
     opacity: 0.6;
     cursor: default;
+  }
+
+  .spin {
+    display: inline-flex;
+    vertical-align: -2px;
+    animation: spin 0.9s linear infinite;
+  }
+
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .spin {
+      animation-duration: 2.4s;
+    }
   }
 
   button.primary {

@@ -1,7 +1,7 @@
 // Typed wrappers around Tauri commands. Each wrapper mirrors one #[tauri::command] in
 // src-tauri. The data types come from ./bindings, generated from the Rust structs by ts-rs
 // (`cargo test`), so their shapes can't drift; CI fails if the bindings are stale.
-import { invoke } from '@tauri-apps/api/core'
+import { Channel, invoke } from '@tauri-apps/api/core'
 import type { AddonFolder } from './bindings/AddonFolder'
 import type { AddonScan } from './bindings/AddonScan'
 import type { AddonStatus } from './bindings/AddonStatus'
@@ -79,9 +79,14 @@ export function checkForUpdate(): Promise<UpdateInfo | null> {
   return invoke<UpdateInfo | null>('check_for_update')
 }
 
-/** Downloads, verifies and installs the update, then restarts the app. */
-export function installUpdate(): Promise<void> {
-  return invoke('install_update')
+/**
+ * Downloads, verifies and installs the update, then restarts the app. `onProgress` receives the
+ * download percentage as it goes.
+ */
+export function installUpdate(onProgress: (percent: number) => void): Promise<void> {
+  const progress = new Channel<number>()
+  progress.onmessage = onProgress
+  return invoke('install_update', { progress })
 }
 
 /** Every source in the user's order and its state. Keys never come back from the backend. */

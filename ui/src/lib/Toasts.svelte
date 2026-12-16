@@ -1,4 +1,5 @@
 <script lang="ts">
+  import CircleAlert from '@lucide/svelte/icons/circle-alert'
   import CircleCheck from '@lucide/svelte/icons/circle-check'
   import X from '@lucide/svelte/icons/x'
   import { dismissToast, toasts } from './toast.svelte'
@@ -7,8 +8,10 @@
 <!-- Always present, so screen readers announce toasts as they're added. -->
 <div class="toasts" role="status" aria-live="polite">
   {#each toasts as t (t.id)}
-    <div class="toast">
-      <span class="icon" aria-hidden="true"><CircleCheck size={18} /></span>
+    <div class="toast" class:error={t.kind === 'error'}>
+      <span class="icon" aria-hidden="true">
+        {#if t.kind === 'error'}<CircleAlert size={18} />{:else}<CircleCheck size={18} />{/if}
+      </span>
       <span class="text">{t.text}</span>
       <button
         aria-label="Dismiss"
@@ -53,6 +56,10 @@
   .icon {
     display: inline-flex;
     color: var(--accent-2);
+  }
+
+  .error .icon {
+    color: #ff6b5e;
   }
 
   button {

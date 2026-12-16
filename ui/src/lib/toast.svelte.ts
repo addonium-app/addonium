@@ -1,9 +1,13 @@
-// App-wide toasts: short confirmations after an action ("Key verified…"). Errors the user has to
-// act on stay next to the control they concern; toasts are for things that went right.
+// App-wide toasts: short messages after an action ("Key verified…", "Addonium is up to date").
+// Errors the user has to fix in place stay next to the control they concern; a toast is for
+// outcomes, good or bad, that need no further action there.
+
+export type ToastKind = 'success' | 'error'
 
 export interface Toast {
   id: number
   text: string
+  kind: ToastKind
 }
 
 /** How long a toast stays, in milliseconds. */
@@ -18,10 +22,10 @@ export function dismissToast(id: number) {
   if (index >= 0) toasts.splice(index, 1)
 }
 
-/** Shows a confirmation for a few seconds. */
-export function toast(text: string) {
+/** Shows a message for a few seconds. */
+export function toast(text: string, kind: ToastKind = 'success') {
   const id = nextId++
-  toasts.push({ id, text })
+  toasts.push({ id, text, kind })
   setTimeout(() => {
     dismissToast(id)
   }, DURATION)

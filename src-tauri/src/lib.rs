@@ -14,6 +14,7 @@ use addonium_sources::SecretStore;
 use addonium_sources::setup;
 use addonium_toc::ScanCache;
 use base64::Engine as _;
+use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_updater::{Error as UpdaterError, UpdaterExt};
 
@@ -373,18 +374,39 @@ async fn check_for_update(app: AppHandle) -> Result<Option<UpdateInfo>, String> 
 }
 
 /// Downloads, verifies (against the bundled public key) and installs the update, then restarts.
+/// Download progress is reported as a percentage on `progress`, so the UI can show it without
+/// blocking anything.
 ///
 /// Only runs after the user clicks Install (spec §9: installing is never automatic).
 #[tauri::command]
-async fn install_update(app: AppHandle) -> Result<(), String> {
+async fn install_update(app: AppHandle, progress: Channel<u8>) -> Result<(), String> {
     let updater = app.updater().map_err(|e| e.to_string())?;
     let update = updater
         .check()
         .await
         .map_err(|e| e.to_string())?
         .ok_or_else(|| "No update is available any more.".to_string())?;
+    let finished = progress.clone();
+    let mut downloaded: u64 = 0;
+    let mut last_sent: Option<u8> = None;
     update
-        .download_and_install(|_, _| {}, || {})
+        .download_and_install(
+            move |chunk, total| {
+                downloaded = downloaded.saturating_add(chunk as u64);
+                if let Some(total) = total.filter(|t| *t > 0) {
+                    let percent = u8::try_from((downloaded.saturating_mul(100) / total).min(100))
+                        .unwrap_or(100);
+                    // Only send when the whole percentage changes.
+                    if last_sent != Some(percent) {
+                        last_sent = Some(percent);
+                        let _ = progress.send(percent);
+                    }
+                }
+            },
+            move || {
+                let _ = finished.send(100);
+            },
+        )
         .await
         .map_err(|e| e.to_string())?;
     app.restart()

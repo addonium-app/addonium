@@ -13,7 +13,11 @@ Addonium reads one small file from addonium.app to see if there's a new version.
 sent. When there is one, you see what's new and choose **Install now** or **Later**. Addonium
 never installs anything by itself.
 
-You can always check yourself in **Settings → Software update**.
+You can always check yourself: click **Addonium** and its version at the bottom right of the
+window, or use **Settings → Software update**. While it checks you see a spinner. If there's a
+new version, the bottom bar shows **Update to …**. Click it to read what's new and choose
+**Install now** or **Later**. While it installs, the bar shows how far along it is, and you can
+keep using Addonium until it restarts.
 
 ## Addon updates
 
