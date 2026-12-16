@@ -32,7 +32,8 @@ CurseForge gives you a free personal key.
 
 ## Getting a Wago Addons key
 
-Wago gives API keys to people who support it on Patreon. The key is shown on one page only.
+Wago gives API keys to people who support it on Patreon, at the **Addon Supporter** tier or
+higher. The cheaper **Supporter** tier doesn't include a key. The key is shown on one page only.
 
 1. Open the [Wago Patreon page](https://addons.wago.io/patreon).
 2. Sign in with your **Patreon** account. If Wago asks you to create a Wago account first, do

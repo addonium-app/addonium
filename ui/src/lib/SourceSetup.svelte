@@ -57,7 +57,8 @@
     },
     wago: {
       name: 'Wago Addons',
-      intro: 'Wago Addons gives keys to people who support it on Patreon. Here’s how to get yours:',
+      intro:
+        'Wago Addons gives keys to people who support it on Patreon, at the Addon Supporter tier or higher. The cheaper Supporter tier doesn’t include a key. Here’s how to get yours:',
       steps: [
         ['Open the ', { link: 'wago-patreon', text: 'Wago Patreon page' }, '.'],
         [
