@@ -109,6 +109,16 @@ async fn remove_source_key(app: AppHandle, source: Source) -> Result<Vec<SourceS
     .await
 }
 
+/// Turns off sources that can't work (a needed key isn't recorded) and returns them, so the UI
+/// can say so. Run at launch. Compares settings only; never reads the keychain.
+#[tauri::command]
+async fn reconcile_sources(app: AppHandle) -> Result<Vec<Source>, String> {
+    with_store(&app, |store, _| {
+        setup::reconcile(store).map_err(|e| e.to_string())
+    })
+    .await
+}
+
 /// Turns a source on or off (one that requires a key needs it first). No network call.
 #[tauri::command]
 async fn set_source_enabled(
@@ -637,6 +647,7 @@ pub fn run() {
             set_addon_ignored,
             install_update,
             source_setup,
+            reconcile_sources,
             save_source_key,
             remove_source_key,
             set_source_enabled,

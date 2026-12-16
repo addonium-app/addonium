@@ -228,6 +228,10 @@ item holding every source's key (account `source-keys`).
   Addonium, `key_for` finds it missing and corrects the record.
 - Saving or removing a key rewrites the shared item, so it can prompt. That only happens when the
   user clicks Verify or Remove key.
+- **Healing at launch:** `setup::reconcile` turns off any source that needs a key but has none
+  recorded (left by an older version, or after a failed save). The UI shows a toast per source.
+  It compares settings only, without reading the Keychain. A key deleted *outside* Addonium is
+  noticed by `key_for` the next time the key is needed.
 - **Permission prompts in development:** "Always Allow" is tied to the app's code signature. Each
   rebuild of the unsigned dev binary counts as a new app, so the prompt returns after rebuilds.
   Release builds are signed and keep their identity across updates.

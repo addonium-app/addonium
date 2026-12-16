@@ -12,7 +12,15 @@
   import StatusBar from './lib/StatusBar.svelte'
   import Toasts from './lib/Toasts.svelte'
   import markUrl from './lib/brand/mark-symbol.svg'
-  import { getAppInfo, onboardingState, setOnboardingCompleted, type AppInfo } from './lib/api'
+  import {
+    getAppInfo,
+    onboardingState,
+    reconcileSources,
+    setOnboardingCompleted,
+    type AppInfo,
+  } from './lib/api'
+  import { sourceName } from './lib/sources'
+  import { toast } from './lib/toast.svelte'
   import { startUpdateChecks } from './lib/updates.svelte'
 
   type Pane = 'launcher' | 'addons' | 'news' | 'settings'
@@ -96,6 +104,13 @@
   onMount(async () => {
     try {
       info = await getAppInfo()
+      // Heal sources left on without their key, and say so (settings only; no keychain read).
+      for (const source of await reconcileSources()) {
+        toast(
+          `${sourceName[source]} was turned off because its key is missing. Add it again in Settings → Sources.`,
+          'error',
+        )
+      }
       view = (await onboardingState()).completed ? 'app' : 'setup'
     } catch {
       // Running in a plain browser (vite dev without Tauri): no backend to ask.

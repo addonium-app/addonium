@@ -112,6 +112,11 @@ export function sourceSetup(): Promise<SourceState[]> {
   return invoke<SourceState[]>('source_setup')
 }
 
+/** Turns off sources whose needed key is missing; returns them. Run at launch. */
+export function reconcileSources(): Promise<Source[]> {
+  return invoke<Source[]>('reconcile_sources')
+}
+
 /**
  * Verifies a pasted key with its source (one request, because the user clicked Verify), then
  * stores it in the Keychain and turns the source on. Rejects with a message to show the user.
