@@ -55,6 +55,17 @@ folder. Before Addonium installs, updates or removes addons, it copies that fold
 go back if something goes wrong. Choose how many backups to keep for each game version (3, 5,
 10 or 20). Older ones are removed.
 
+**Where backups go.** By default, in Addonium's own data folder:
+`~/Library/Application Support/app.addonium.addonium/backups/`, one folder per game version.
+Under the backups option you see the current location, with:
+
+- **Change…** to keep them somewhere else (another drive, for example);
+- **Show in Finder** to open the folder;
+- **Use default** to go back to the default location.
+
+Each backup holds only your addon *settings* (the `WTF` folder), usually a few megabytes. Addon
+files aren't copied, so large addons such as voice packs don't fill your disk.
+
 ## Addon details
 
 **Show advanced addon information** (off unless you turn it on, in **Settings → General**). Shows

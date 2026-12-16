@@ -187,11 +187,63 @@ async fn set_preferences(app: AppHandle, preferences: Preferences) -> Result<(),
 /// system access: it only receives the chosen path (or `None` if cancelled).
 #[tauri::command]
 async fn choose_sync_folder(app: AppHandle) -> Result<Option<String>, String> {
+    pick_folder(&app, "Choose a sync folder").await
+}
+
+/// Lets the user pick where backups go, in the system's own folder dialog.
+#[tauri::command]
+async fn choose_backup_folder(app: AppHandle) -> Result<Option<String>, String> {
+    pick_folder(&app, "Choose where to keep backups").await
+}
+
+/// The default backup folder: `backups` in the app's data folder.
+fn default_backup_folder(app: &AppHandle) -> Result<std::path::PathBuf, String> {
+    Ok(app
+        .path()
+        .app_data_dir()
+        .map_err(|e| e.to_string())?
+        .join("backups"))
+}
+
+/// Where backups go: the user's chosen folder, or the default.
+#[tauri::command]
+async fn backup_location(app: AppHandle) -> Result<String, String> {
+    let chosen = with_store(&app, |store, _| {
+        store
+            .preferences()
+            .map(|p| p.backup_folder)
+            .map_err(|e| e.to_string())
+    })
+    .await?;
+    match chosen {
+        Some(folder) => Ok(folder),
+        None => Ok(default_backup_folder(&app)?.display().to_string()),
+    }
+}
+
+/// Opens the backup folder in Finder, creating the default one if it doesn't exist yet.
+#[tauri::command]
+async fn reveal_backup_folder(app: AppHandle) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let folder = std::path::PathBuf::from(backup_location(app.clone()).await?);
+    if folder == default_backup_folder(&app)? {
+        std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+    }
+    if !folder.is_dir() {
+        return Err("The backup folder doesn't exist any more. Choose another one.".to_owned());
+    }
+    app.opener()
+        .open_path(folder.display().to_string(), None::<&str>)
+        .map_err(|e| e.to_string())
+}
+
+/// Shows the system folder picker and returns the chosen folder, if any.
+async fn pick_folder(app: &AppHandle, title: &str) -> Result<Option<String>, String> {
     use tauri_plugin_dialog::DialogExt;
     let (tx, rx) = std::sync::mpsc::channel();
     app.dialog()
         .file()
-        .set_title("Choose a sync folder")
+        .set_title(title)
         .pick_folder(move |folder| {
             let _ = tx.send(folder);
         });
@@ -535,6 +587,9 @@ pub fn run() {
             preferences,
             set_preferences,
             choose_sync_folder,
+            choose_backup_folder,
+            backup_location,
+            reveal_backup_folder,
             open_help
         ])
         .run(tauri::generate_context!())

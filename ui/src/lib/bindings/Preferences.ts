@@ -22,6 +22,10 @@ backups: boolean,
  */
 backupsKeep: number, 
 /**
+ * Where backups go; `None` means the default (in the app's data folder).
+ */
+backupFolder: string | null, 
+/**
  * Where to keep a syncable export of the setup (spec §10), if anywhere.
  */
 syncFolder: string | null, 

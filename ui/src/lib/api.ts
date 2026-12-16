@@ -165,6 +165,21 @@ export function chooseSyncFolder(): Promise<string | null> {
   return invoke<string | null>('choose_sync_folder')
 }
 
+/** Opens the system's folder picker for the backup folder; null if cancelled. */
+export function chooseBackupFolder(): Promise<string | null> {
+  return invoke<string | null>('choose_backup_folder')
+}
+
+/** Where backups go: the chosen folder, or the default in the app's data folder. */
+export function backupLocation(): Promise<string> {
+  return invoke<string>('backup_location')
+}
+
+/** Opens the backup folder in Finder (creating the default one if needed). */
+export function revealBackupFolder(): Promise<void> {
+  return invoke('reveal_backup_folder')
+}
+
 /** Help pages the app may open (the backend only accepts these). */
 export type HelpTopic = 'curseforge-console' | 'curseforge-api-keys' | 'wago-patreon'
 

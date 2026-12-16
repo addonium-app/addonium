@@ -79,6 +79,8 @@ pub struct Preferences {
     pub backups: bool,
     /// How many backups to keep per game version.
     pub backups_keep: u8,
+    /// Where backups go; `None` means the default (in the app's data folder).
+    pub backup_folder: Option<String>,
     /// Where to keep a syncable export of the setup (spec §10), if anywhere.
     pub sync_folder: Option<String>,
     /// Show folder-level detail in the Addons pane (folder counts and how folders were grouped).
@@ -96,6 +98,7 @@ impl Default for Preferences {
             check_addons_on_start: false,
             backups: true,
             backups_keep: 5,
+            backup_folder: None,
             sync_folder: None,
             show_advanced_addon_info: false,
             check_addons_before_launch: false,
@@ -117,12 +120,17 @@ impl Preferences {
                 BACKUPS_KEEP.end()
             ));
         }
-        if let Some(folder) = &self.sync_folder {
-            let path = Path::new(folder);
-            if !path.is_absolute() || !path.is_dir() {
-                return Err(
-                    "The sync folder doesn't exist any more. Choose another one.".to_owned(),
-                );
+        for (folder, what) in [
+            (&self.sync_folder, "sync folder"),
+            (&self.backup_folder, "backup folder"),
+        ] {
+            if let Some(folder) = folder {
+                let path = Path::new(folder);
+                if !path.is_absolute() || !path.is_dir() {
+                    return Err(format!(
+                        "The {what} doesn't exist any more. Choose another one."
+                    ));
+                }
             }
         }
         Ok(())
@@ -164,6 +172,14 @@ mod tests {
                 ..Preferences::default()
             };
             assert!(p.validate().is_err(), "{bad}");
+            let b = Preferences {
+                backup_folder: Some(bad.to_owned()),
+                ..Preferences::default()
+            };
+            assert_eq!(
+                b.validate(),
+                Err("The backup folder doesn't exist any more. Choose another one.".to_owned())
+            );
         }
     }
 }

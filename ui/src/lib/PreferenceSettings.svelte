@@ -6,7 +6,15 @@
   import Rocket from '@lucide/svelte/icons/rocket'
   import RefreshCw from '@lucide/svelte/icons/refresh-cw'
   import Sparkles from '@lucide/svelte/icons/sparkles'
-  import { chooseSyncFolder, preferences, setPreferences, type Preferences } from './api'
+  import {
+    backupLocation,
+    chooseBackupFolder,
+    chooseSyncFolder,
+    preferences,
+    revealBackupFolder,
+    setPreferences,
+    type Preferences,
+  } from './api'
 
   /** The groups of choices; Settings shows some per tab, setup shows all. */
   type Section = 'appUpdates' | 'addonUpdates' | 'beforeLaunch' | 'backups' | 'sync' | 'advanced'
@@ -24,13 +32,54 @@
   let error = $state<string | null>(null)
   let busy = $state(false)
 
+  /** Where backups go right now (the chosen folder or the default). */
+  let backupsAt = $state<string | null>(null)
+
+  async function refreshBackupLocation() {
+    try {
+      backupsAt = await backupLocation()
+    } catch {
+      backupsAt = null
+    }
+  }
+
   onMount(async () => {
     try {
       prefs = await preferences()
+      await refreshBackupLocation()
     } catch {
       error = 'Couldn’t read your preferences.'
     }
   })
+
+  async function pickBackupFolder() {
+    if (!prefs) return
+    const current = prefs
+    try {
+      const folder = await chooseBackupFolder()
+      if (folder) {
+        await save({ ...current, backupFolder: folder })
+        await refreshBackupLocation()
+      }
+    } catch {
+      error = 'Couldn’t open the folder picker.'
+    }
+  }
+
+  async function useDefaultBackupFolder() {
+    if (!prefs) return
+    await save({ ...prefs, backupFolder: null })
+    await refreshBackupLocation()
+  }
+
+  async function showBackups() {
+    error = null
+    try {
+      await revealBackupFolder()
+    } catch (e) {
+      error = typeof e === 'string' ? e : 'Couldn’t open the backup folder.'
+    }
+  }
 
   /** Saves a change right away; on failure, shows why and keeps the previous value. */
   async function save(next: Preferences) {
@@ -185,6 +234,23 @@
               </select>
               backups
             </label>
+            {#if backupsAt}
+              <p class="folder location">
+                Stored in <strong title={backupsAt}>{shortPath(backupsAt)}</strong>
+                {#if !p.backupFolder}<span class="note">(the default)</span>{/if}
+              </p>
+            {/if}
+            <div class="actions">
+              <button onclick={pickBackupFolder} disabled={busy}>Change…</button>
+              <button onclick={showBackups} disabled={busy}>Show in Finder</button>
+              {#if p.backupFolder}
+                <button onclick={useDefaultBackupFolder} disabled={busy}>Use default</button>
+              {/if}
+            </div>
+            <p class="note">
+              Each backup is a copy of the game’s <code>WTF</code> folder (your addon settings), usually
+              a few megabytes. Addon files themselves aren’t copied.
+            </p>
           {/if}
         </div>
       </section>
@@ -307,6 +373,10 @@
   .folder {
     margin: 0 0 8px;
     word-break: break-all;
+  }
+
+  .folder.location {
+    margin: 10px 0 8px;
   }
 
   .actions {
