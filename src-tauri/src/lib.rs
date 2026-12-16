@@ -738,9 +738,16 @@ async fn check_addons(app: AppHandle, folder: String) -> Result<AddonCheck, Stri
     // Driven from a blocking thread: the pipeline's future isn't `Send` as far as rustc can
     // prove (closures over borrowed IDs in `buffer_unordered`, rust-lang/rust#102211), so it
     // can't be awaited inside a Tauri command directly.
+    let check_folder = folder.clone();
     let run = blocking(move || {
         Ok(tauri::async_runtime::block_on(addonium_matching::check(
-            &clients, family, &addons, &imported, &order, &mappings,
+            &check_folder,
+            &clients,
+            family,
+            &addons,
+            &imported,
+            &order,
+            &mappings,
         )))
     })
     .await?;

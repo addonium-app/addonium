@@ -100,9 +100,14 @@ pub struct AddonReview {
     pub withheld_above: Vec<Source>,
     pub local: LocalStatus,
     pub confirmed: Option<ConfirmedSource>,
-    /// The update check for the confirmed source, from this session's last check. Dropped when
-    /// the user confirms another source, until the next check.
+    /// The update check for the confirmed source, from this session's last check.
     pub update: Option<UpdateCheck>,
+    /// Update checks this session's last check prepared: for the confirmed source and for the
+    /// preselected one, so confirming the preselected source shows its update at once. Kept
+    /// in the backend only.
+    #[serde(skip)]
+    #[cfg_attr(test, ts(skip))]
+    pub prepared_updates: Vec<UpdateCheck>,
     /// Source repositories listed by projects that withhold the addon: where the same addon may
     /// be available elsewhere (GitHub, #92).
     pub source_code_hints: Vec<String>,
@@ -182,6 +187,7 @@ mod tests {
             local: LocalStatus::Unknown,
             confirmed: None,
             update: None,
+            prepared_updates: vec![],
             source_code_hints: vec![],
         }
     }

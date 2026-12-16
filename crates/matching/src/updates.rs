@@ -130,23 +130,29 @@ pub fn assess(
     }
 }
 
-/// Recent releases for each confirmed mapping whose source has a client, by addon. Sources that
-/// failed are reported once each; the others' results still count.
+/// Recent releases for each mapping whose source has a client, by source and project (each
+/// project is asked once). Sources that failed are reported once each; the others' results
+/// still count.
 pub async fn fetch_releases(
     clients: &Clients,
     family: ClientFamily,
     mappings: &[Mapping],
-) -> (HashMap<String, Vec<Release>>, Vec<(Source, SourceError)>) {
+) -> (
+    HashMap<(Source, String), Vec<Release>>,
+    Vec<(Source, SourceError)>,
+) {
     use futures_util::stream::{self, StreamExt};
 
     // Owned items: closures over borrowed ones trip rustc's `Send` inference (#102211).
-    let wanted: Vec<(String, Source, String)> = mappings
-        .iter()
-        .filter(|m| m.confirmed)
-        .map(|m| (m.addon.clone(), m.source, m.project_id.clone()))
-        .collect();
-    let results: Vec<(String, Source, Option<ReleasesResult>)> = stream::iter(wanted)
-        .map(|(addon, source, project)| async move {
+    let mut wanted: Vec<(Source, String)> = Vec::new();
+    for m in mappings {
+        let key = (m.source, m.project_id.clone());
+        if !wanted.contains(&key) {
+            wanted.push(key);
+        }
+    }
+    let results: Vec<(Source, String, Option<ReleasesResult>)> = stream::iter(wanted)
+        .map(|(source, project)| async move {
             let outcome = match source {
                 Source::Curseforge => match &clients.curseforge {
                     Some(c) => Some(c.releases(&project, family).await),
@@ -163,7 +169,7 @@ pub async fn fetch_releases(
                 // No GitHub client yet (#92).
                 Source::Github => None,
             };
-            (addon, source, outcome)
+            (source, project, outcome)
         })
         .buffer_unordered(CONCURRENCY)
         .collect()
@@ -171,10 +177,10 @@ pub async fn fetch_releases(
 
     let mut found = HashMap::new();
     let mut failures: Vec<(Source, SourceError)> = Vec::new();
-    for (addon, source, outcome) in results {
+    for (source, project, outcome) in results {
         match outcome {
             Some(Ok(releases)) => {
-                found.insert(addon, releases);
+                found.insert((source, project), releases);
             }
             Some(Err(e)) if !failures.iter().any(|(s, _)| *s == source) => {
                 failures.push((source, e));

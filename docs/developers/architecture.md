@@ -213,8 +213,10 @@ The app's commands:
   CurseForge page, whose address can't be built from an ID.
 
 **Update availability** (`addonium_matching::updates`, #20 slice 2): `addonium_matching::check`
-runs matching and then, for every confirmed mapping among the checked addons, fetches the
-source's recent releases (`SourceClient::releases`, up to 8 at once).
+runs matching and then fetches recent releases (`SourceClient::releases`, up to 8 at once, each
+project once) for every confirmed mapping among the checked addons and, for unconfirmed ones,
+for the preselected source. Confirming the preselected source (one by one or with Confirm all)
+then shows its update check at once, without another round of requests.
 
 `assess` picks the newest release on the addon's channel: stable takes only stable releases,
 beta also betas, alpha everything. It compares that release with what's installed:
@@ -227,8 +229,9 @@ beta also betas, alpha everything. It compares that release with what's installe
   `1.2` doesn't match `1.2.3`.
 - Files modified locally are `Unknown`.
 
-The result is an `UpdateCheck` on the review. It belongs to the source and project it was made
-for: confirming another source drops it until the next check. The Addons pane derives the row
+The results are kept with the review (`prepared_updates`, backend only). `update`, the one the
+UI sees, is the one for the confirmed source and project: confirming a source that wasn't
+prepared shows none until the next check. The Addons pane derives the row
 icon and "updated at source" from it. Like everything else from sources, it's kept in memory
 only (ADR-0010).
 

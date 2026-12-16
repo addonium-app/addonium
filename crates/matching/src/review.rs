@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 
 use addonium_core::{
-    AddonReview, Confidence, ConfirmedSource, LocalStatus, Mapping, Proposal, Source,
+    AddonReview, Channel, Confidence, ConfirmedSource, LocalStatus, Mapping, Proposal, Source,
 };
 use addonium_sources::Secret;
 use addonium_sources::curseforge::Curseforge;
@@ -104,6 +104,7 @@ pub fn review(found: &AddonMatch, mapping: Option<&Mapping>, order: &[Source]) -
         local: local_status(&found.local),
         confirmed: confirmed_source(mapping),
         update: None,
+        prepared_updates: vec![],
         source_code_hints: found.source_code_hints.clone(),
     }
 }
@@ -133,10 +134,11 @@ pub fn current_reviews(checked: Option<&[AddonReview]>, mappings: &[Mapping]) ->
         .map(|r| {
             let confirmed = confirmed(&r.addon);
             // An update check belongs to the source and project it was made for.
-            let update = r.update.clone().filter(|u| {
-                confirmed
-                    .as_ref()
-                    .is_some_and(|c| c.source == u.source && c.project_id == u.project_id)
+            let update = confirmed.as_ref().and_then(|c| {
+                r.prepared_updates
+                    .iter()
+                    .find(|u| c.source == u.source && c.project_id == u.project_id)
+                    .cloned()
             });
             AddonReview {
                 confirmed,
@@ -155,6 +157,7 @@ pub fn current_reviews(checked: Option<&[AddonReview]>, mappings: &[Mapping]) ->
                 local: LocalStatus::Unknown,
                 confirmed: confirmed_source(Some(mapping)),
                 update: None,
+                prepared_updates: vec![],
                 source_code_hints: vec![],
             });
         }
@@ -162,31 +165,62 @@ pub fn current_reviews(checked: Option<&[AddonReview]>, mappings: &[Mapping]) ->
     out
 }
 
-/// Adds an update check to the review of every confirmed addon whose releases were fetched.
-/// `versions` holds each addon's TOC version, by main folder.
+/// The mappings to prepare update checks for: every confirmed one, and for unconfirmed addons
+/// the mapping that confirming the preselected source would create (stable channel).
+#[must_use]
+pub fn prospective_mappings(
+    game_folder: &str,
+    reviews: &[AddonReview],
+    mappings: &[Mapping],
+) -> Vec<Mapping> {
+    let mut out: Vec<Mapping> = mappings.iter().filter(|m| m.confirmed).cloned().collect();
+    for review in reviews.iter().filter(|r| r.confirmed.is_none()) {
+        if let Some(p) = review.preselected_proposal() {
+            out.push(Mapping {
+                game_folder: game_folder.to_owned(),
+                addon: review.addon.clone(),
+                source: p.source,
+                project_id: p.project_id.clone(),
+                channel: Channel::Stable,
+                matched_by: p.matched_by,
+                confirmed: true,
+            });
+        }
+    }
+    out
+}
+
+/// Prepares an update check for each of `prospective` whose releases were fetched (keyed by
+/// source and project), and shows the confirmed source's. `versions` holds each addon's TOC
+/// version, by main folder.
 pub fn attach_updates(
     reviews: &mut [AddonReview],
     matches: &[AddonMatch],
-    mappings: &[Mapping],
+    prospective: &[Mapping],
     versions: &HashMap<String, Option<String>>,
-    releases: &HashMap<String, Vec<Release>>,
+    releases: &HashMap<(Source, String), Vec<Release>>,
 ) {
     for review in reviews {
-        let Some(mapping) = mappings
-            .iter()
-            .find(|m| m.addon == review.addon && m.confirmed)
-        else {
-            continue;
-        };
-        let Some(found) = releases.get(&review.addon) else {
-            continue;
-        };
         let local = matches
             .iter()
             .find(|m| m.addon == review.addon)
             .map_or(&LocalState::Unknown, |m| &m.local);
         let version = versions.get(&review.addon).and_then(Option::as_deref);
-        review.update = Some(crate::updates::assess(mapping, version, local, found));
+        review.prepared_updates = prospective
+            .iter()
+            .filter(|m| m.addon == review.addon)
+            .filter_map(|m| {
+                let found = releases.get(&(m.source, m.project_id.clone()))?;
+                Some(crate::updates::assess(m, version, local, found))
+            })
+            .collect();
+        review.update = review.confirmed.as_ref().and_then(|c| {
+            review
+                .prepared_updates
+                .iter()
+                .find(|u| u.source == c.source && u.project_id == c.project_id)
+                .cloned()
+        });
     }
 }
 
@@ -198,9 +232,11 @@ pub struct CheckRun {
 }
 
 /// Checks a game version's addons: matches them, then fetches the releases of the confirmed
-/// ones and compares them with what's installed. `addons` are the addons to check (ignored ones
-/// left out) with their TOC versions; `mappings` are the game version's stored mappings.
+/// and preselected sources and compares them with what's installed. `addons` are the addons to
+/// check (ignored ones left out) with their TOC versions; `mappings` are the game version's
+/// stored mappings.
 pub async fn check(
+    game_folder: &str,
     clients: &Clients,
     family: ClientFamily,
     addons: &[(AddonInput, Option<String>)],
@@ -216,17 +252,16 @@ pub async fn check(
     let report = crate::match_addons(clients, family, &inputs, imported, order).await;
     let mut reviews = reviews(&report.matches, mappings, order);
     // Only addons that were checked: ignored ones keep no update information.
-    let checked: Vec<Mapping> = mappings
-        .iter()
+    let prospective: Vec<Mapping> = prospective_mappings(game_folder, &reviews, mappings)
+        .into_iter()
         .filter(|m| versions.contains_key(&m.addon))
-        .cloned()
         .collect();
     let (releases, release_failures) =
-        crate::updates::fetch_releases(clients, family, &checked).await;
+        crate::updates::fetch_releases(clients, family, &prospective).await;
     attach_updates(
         &mut reviews,
         &report.matches,
-        mappings,
+        &prospective,
         &versions,
         &releases,
     );
@@ -482,6 +517,24 @@ mod tests {
         assert!(unchecked.iter().all(|r| r.confirmed.is_some()));
     }
 
+    fn release_list(project: &str) -> Vec<Release> {
+        vec![Release {
+            project_id: project.to_owned(),
+            id: "10".to_owned(),
+            version: "1.2.3".to_owned(),
+            file_name: "a.zip".to_owned(),
+            channel: Channel::Stable,
+            released_ms: Some(1.0),
+            download_url: Some("https://example.invalid/a.zip".to_owned()),
+            game_versions: vec![],
+            modules: vec![],
+        }]
+    }
+
+    fn versions() -> HashMap<String, Option<String>> {
+        HashMap::from([("Addon".to_owned(), Some("1.2.2".to_owned()))])
+    }
+
     #[test]
     fn update_checks_follow_the_confirmed_source() {
         use addonium_core::{UpdateCheck, UpdateStatus};
@@ -495,28 +548,9 @@ mod tests {
         cf.project_id = "c".to_owned();
         let mut checked = reviews(std::slice::from_ref(&m), std::slice::from_ref(&cf), &ORDER);
 
-        let releases = HashMap::from([(
-            "Addon".to_owned(),
-            vec![Release {
-                project_id: "c".to_owned(),
-                id: "10".to_owned(),
-                version: "1.2.3".to_owned(),
-                file_name: "a.zip".to_owned(),
-                channel: Channel::Stable,
-                released_ms: Some(1.0),
-                download_url: Some("https://example.invalid/a.zip".to_owned()),
-                game_versions: vec![],
-                modules: vec![],
-            }],
-        )]);
-        let versions = HashMap::from([("Addon".to_owned(), Some("1.2.2".to_owned()))]);
-        attach_updates(
-            &mut checked,
-            &[m],
-            std::slice::from_ref(&cf),
-            &versions,
-            &releases,
-        );
+        let prospective = prospective_mappings("_retail_", &checked, std::slice::from_ref(&cf));
+        let releases = HashMap::from([((Source::Curseforge, "c".to_owned()), release_list("c"))]);
+        attach_updates(&mut checked, &[m], &prospective, &versions(), &releases);
         assert_eq!(
             checked[0].update.as_ref().map(|u| u.status),
             Some(UpdateStatus::UpdateAvailable)
@@ -529,6 +563,31 @@ mod tests {
         let wago = mapping(Source::Wago, true);
         let other = current_reviews(Some(&checked), &[wago]);
         assert_eq!(other[0].update, None::<UpdateCheck>);
+    }
+
+    #[test]
+    fn confirming_the_preselected_source_shows_its_update_at_once() {
+        use addonium_core::UpdateStatus;
+        let m = found(vec![candidate(
+            Source::Curseforge,
+            "c",
+            Confidence::High,
+            false,
+        )]);
+        let mut checked = reviews(std::slice::from_ref(&m), &[], &ORDER);
+        let prospective = prospective_mappings("_retail_", &checked, &[]);
+        assert_eq!(prospective.len(), 1, "the preselected source is prepared");
+        let releases = HashMap::from([((Source::Curseforge, "c".to_owned()), release_list("c"))]);
+        attach_updates(&mut checked, &[m], &prospective, &versions(), &releases);
+        assert_eq!(checked[0].update, None, "nothing shown before confirming");
+
+        let mut cf = mapping(Source::Curseforge, true);
+        cf.project_id = "c".to_owned();
+        let after = current_reviews(Some(&checked), &[cf]);
+        assert_eq!(
+            after[0].update.as_ref().map(|u| u.status),
+            Some(UpdateStatus::UpdateAvailable)
+        );
     }
 
     #[test]

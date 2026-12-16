@@ -28,8 +28,7 @@ preselected: Source | null,
  */
 withheldAbove: Array<Source>, local: LocalStatus, confirmed: ConfirmedSource | null, 
 /**
- * The update check for the confirmed source, from this session's last check. Dropped when
- * the user confirms another source, until the next check.
+ * The update check for the confirmed source, from this session's last check.
  */
 update: UpdateCheck | null, 
 /**

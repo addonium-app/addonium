@@ -49,8 +49,8 @@ made of, with the reason each folder was grouped.
 
 Click **Not checked for updates yet** (or **Last checked for updates …**) on the right, above
 the list. Addonium then asks each source you turned on which project every addon belongs to.
-For addons you've confirmed, it also looks up the latest release, and the line above the list
-counts the updates available, for example *3 updates available*.
+It also looks up the latest release of each addon. Once an addon's source is confirmed, the line
+above the list counts the updates available, for example *3 updates available*.
 While it works, the text reads *Checking for updates…* and the arrow turns into a spinner. When
 it's done, a message sums up what it found, for example *Checked 45 addons: 3 updates available,
 2 ready to confirm, 1 not found*.
