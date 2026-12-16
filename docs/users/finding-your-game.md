@@ -10,8 +10,11 @@ Addonium looks in the folder Battle.net uses by default:
 /Applications/World of Warcraft
 ```
 
-If you installed the game somewhere else, you'll be able to add that folder yourself in a later
-update.
+If you installed the game somewhere else, for example on another drive, add it yourself. During
+setup, the **Your games** step has an **Add another install…** button. Choose the World of
+Warcraft folder: the one that holds `_retail_`, `_classic_` and so on. Choosing one of those
+folders, or the game app itself, works too. Addonium only reads it, and you can remove it again
+from the same place. Nothing on disk changes.
 
 ## What you'll see
 

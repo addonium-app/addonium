@@ -243,8 +243,15 @@ item holding every source's key (account `source-keys`).
 First-run setup (spec §5) is `ui/src/lib/Onboarding.svelte`. `App.svelte` shows it until
 `onboarding.completed` is set, and **Settings → Run setup again** clears that.
 
+- **Steps:** Welcome, Sources, Games (`GamesStep`), Import (`ImportStep`, only when another
+  manager's data is found), Preferences, Finish. Matching and confirmation join with #20.
 - **Progress:** the current step's ID is saved (`onboarding.step`), so quitting mid-way resumes
   there.
+- **Added installs:** install roots outside the default location are stored in `installs.extra`.
+  `add_install` accepts the root, a game-version folder or an app inside it
+  (`addonium_launcher::install_root_for`), and discovery includes them from then on.
+- **Import:** `import_summary` reads only other managers' addon lists and install locations, and
+  `import.useRecords` stores the user's choice for matching.
 - **Sources step:** `SourceSetup.svelte`, also used in Settings. It calls the source commands, whose
   logic is in `addonium_sources::setup`:
     - **Save key:** validate, verify with one request, then store in the Keychain and enable.

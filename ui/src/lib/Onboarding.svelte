@@ -7,13 +7,17 @@
   import ShieldCheck from '@lucide/svelte/icons/shield-check'
   import lockupDark from './brand/lockup-dark.svg'
   import lockupLight from './brand/lockup-light.svg'
+  import GamesStep from './GamesStep.svelte'
+  import ImportStep from './ImportStep.svelte'
   import PreferenceSettings from './PreferenceSettings.svelte'
   import SourceSetup from './SourceSetup.svelte'
   import markUrl from './brand/mark-symbol.svg'
   import {
+    importSummary,
     onboardingState,
     setOnboardingCompleted,
     setOnboardingStep,
+    type ManagerSummary,
     type SourceState,
   } from './api'
 
@@ -25,14 +29,14 @@
   let { onDone }: Props = $props()
 
   // Steps from spec §5. Games, import, adoption and updates join as they're built (#93, #20, #46).
-  type StepId = 'welcome' | 'sources' | 'preferences' | 'done'
+  type StepId = 'welcome' | 'sources' | 'games' | 'import' | 'preferences' | 'done'
   interface Step {
     id: StepId
     title: string
     heading: string
     lead: string
   }
-  const steps: Step[] = [
+  const allSteps: Step[] = [
     {
       id: 'welcome',
       title: 'Welcome',
@@ -44,6 +48,18 @@
       title: 'Sources',
       heading: 'Choose your sources',
       lead: 'Turn on the sites you get addons from. You need at least one. If an addon is on several, Addonium uses the one highest in your list.',
+    },
+    {
+      id: 'games',
+      title: 'Games',
+      heading: 'Your games',
+      lead: 'These are the World of Warcraft installs and game versions Addonium found. Each game version has its own addons.',
+    },
+    {
+      id: 'import',
+      title: 'Import',
+      heading: 'Use what your other app knows',
+      lead: 'Another addon manager on this Mac has a record of where your addons came from.',
     },
     {
       id: 'preferences',
@@ -66,6 +82,10 @@
     github: 'GitHub',
   }
 
+  /** Other addon managers found on this Mac; the import step only shows when there are any. */
+  let managers = $state<ManagerSummary[]>([])
+  const steps = $derived(allSteps.filter((s) => s.id !== 'import' || managers.length > 0))
+
   let index = $state(0)
   let sources = $state<SourceState[]>([])
   let heading = $state<HTMLHeadingElement | null>(null)
@@ -83,6 +103,11 @@
   const canContinue = $derived(step.id !== 'sources' || enabledNames.length > 0)
 
   onMount(async () => {
+    try {
+      managers = await importSummary()
+    } catch {
+      managers = []
+    }
     try {
       const saved = await onboardingState()
       const resume = steps.findIndex((s) => s.id === saved.step)
@@ -214,6 +239,10 @@
         </div>
       {:else if step.id === 'sources'}
         <SourceSetup onchange={sourcesChanged} />
+      {:else if step.id === 'games'}
+        <GamesStep />
+      {:else if step.id === 'import'}
+        <ImportStep {managers} />
       {:else if step.id === 'preferences'}
         <PreferenceSettings />
       {:else}

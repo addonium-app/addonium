@@ -24,7 +24,9 @@ pub use addon::{
 };
 pub use game::{GameVersion, InstallState, WowInstall, launcher_games};
 pub use mapping::{Channel, Confidence, DEFAULT_SOURCE_ORDER, Mapping, MatchedBy};
-pub use setup::{BACKUPS_KEEP, KeyRequirement, OnboardingState, Preferences, SourceState};
+pub use setup::{
+    BACKUPS_KEEP, KeyRequirement, ManagerSummary, OnboardingState, Preferences, SourceState,
+};
 pub use store::{SOURCE_ORDER, SOURCES_ENABLED, Store, StoreError};
 pub use sync::{remove_sync_file, sync_file_name};
 

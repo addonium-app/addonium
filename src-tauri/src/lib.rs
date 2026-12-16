@@ -351,15 +351,160 @@ fn store(app: &AppHandle) -> SharedStore {
     app.state::<SharedStore>().inner().clone()
 }
 
-/// Discovers installs in the default locations (read-only); missing locations are skipped.
+/// Install roots the user added, loaded from the settings at startup and kept in step by
+/// `add_install` / `remove_install`, so every discovery includes them.
+static EXTRA_ROOTS: Mutex<Vec<std::path::PathBuf>> = Mutex::new(Vec::new());
+
+fn extra_roots() -> Vec<std::path::PathBuf> {
+    EXTRA_ROOTS.lock().map(|r| r.clone()).unwrap_or_default()
+}
+
+/// Discovers installs in the default locations and the ones the user added (read-only);
+/// missing locations are skipped.
 fn discover_all() -> Result<Vec<WowInstall>, String> {
+    let mut roots = addonium_launcher::default_locator().candidate_roots();
+    for extra in extra_roots() {
+        if !roots.contains(&extra) {
+            roots.push(extra);
+        }
+    }
     let mut found = Vec::new();
-    for root in addonium_launcher::default_locator().candidate_roots() {
+    for root in roots {
         if root.exists() {
             found.push(addonium_launcher::discover(&root).map_err(|e| e.to_string())?);
         }
     }
     Ok(found)
+}
+
+/// Lets the user pick a World of Warcraft folder outside the default location.
+#[tauri::command]
+async fn choose_install_folder(app: AppHandle) -> Result<Option<String>, String> {
+    pick_folder(&app, "Choose your World of Warcraft folder").await
+}
+
+/// Install roots the user added (removable; the default location isn't listed).
+#[tauri::command]
+fn extra_installs() -> Vec<String> {
+    extra_roots()
+        .into_iter()
+        .map(|p| p.display().to_string())
+        .collect()
+}
+
+/// Adds a World of Warcraft install from a folder the user picked: the install folder, or a
+/// game version folder or app inside it. Read-only on the install (hard rule 2).
+#[tauri::command]
+async fn add_install(app: AppHandle, path: String) -> Result<Vec<WowInstall>, String> {
+    let store = store(&app);
+    blocking(move || {
+        let root =
+            addonium_launcher::install_root_for(std::path::Path::new(&path)).ok_or_else(|| {
+                "That folder isn't part of a World of Warcraft install. Choose the folder that \
+                 holds _retail_, _classic_ and so on."
+                    .to_owned()
+            })?;
+        let install = addonium_launcher::discover(&root).map_err(|e| e.to_string())?;
+        if install.game_versions.is_empty() {
+            return Err("No game versions were found in that folder.".to_owned());
+        }
+        let defaults = addonium_launcher::default_locator().candidate_roots();
+        let mut extras = extra_roots();
+        if !defaults.contains(&root) && !extras.contains(&root) {
+            extras.push(root);
+            let saved: Vec<String> = extras.iter().map(|p| p.display().to_string()).collect();
+            store
+                .lock()
+                .map_err(|_| "the state database is unavailable".to_owned())?
+                .set_extra_installs(&saved)
+                .map_err(|e| e.to_string())?;
+            *EXTRA_ROOTS
+                .lock()
+                .map_err(|_| "the install list is unavailable".to_owned())? = extras;
+        }
+        discover_all()
+    })
+    .await
+}
+
+/// Forgets an install the user added (nothing on disk changes).
+#[tauri::command]
+async fn remove_install(app: AppHandle, root: String) -> Result<Vec<WowInstall>, String> {
+    let store = store(&app);
+    blocking(move || {
+        let mut extras = extra_roots();
+        extras.retain(|p| p.display().to_string() != root);
+        let saved: Vec<String> = extras.iter().map(|p| p.display().to_string()).collect();
+        store
+            .lock()
+            .map_err(|_| "the state database is unavailable".to_owned())?
+            .set_extra_installs(&saved)
+            .map_err(|e| e.to_string())?;
+        *EXTRA_ROOTS
+            .lock()
+            .map_err(|_| "the install list is unavailable".to_owned())? = extras;
+        discover_all()
+    })
+    .await
+}
+
+/// What other addon managers on this Mac know (read-only; only their addon lists and install
+/// locations are read, never their other settings).
+#[tauri::command]
+async fn import_summary(app: AppHandle) -> Result<Vec<addonium_core::ManagerSummary>, String> {
+    let home = app.path().home_dir().map_err(|e| e.to_string())?;
+    blocking(move || {
+        let mut out = Vec::new();
+        for found in addonium_matching::import::detect(&home) {
+            let Ok(records) = addonium_matching::import::read_wowup(&found) else {
+                continue;
+            };
+            let count = |s: Source| {
+                u32::try_from(
+                    records
+                        .iter()
+                        .filter(|r| r.ids.first().is_some_and(|(src, _)| *src == s))
+                        .count(),
+                )
+                .unwrap_or(u32::MAX)
+            };
+            let mut versions: Vec<&std::path::PathBuf> =
+                records.iter().filter_map(|r| r.game_dir.as_ref()).collect();
+            versions.sort();
+            versions.dedup();
+            if records.is_empty() {
+                continue;
+            }
+            out.push(addonium_core::ManagerSummary {
+                name: found.manager.display_name().to_owned(),
+                addons: u32::try_from(records.len()).unwrap_or(u32::MAX),
+                game_versions: u32::try_from(versions.len()).unwrap_or(u32::MAX),
+                curseforge: count(Source::Curseforge),
+                wago: count(Source::Wago),
+                wowinterface: count(Source::Wowinterface),
+            });
+        }
+        Ok(out)
+    })
+    .await
+}
+
+/// Whether matching may use other managers' records (`None` until the user chooses).
+#[tauri::command]
+async fn use_imports(app: AppHandle) -> Result<Option<bool>, String> {
+    with_store(&app, |store, _| {
+        store.use_imports().map_err(|e| e.to_string())
+    })
+    .await
+}
+
+/// Records whether matching may use other managers' records.
+#[tauri::command]
+async fn set_use_imports(app: AppHandle, on: bool) -> Result<(), String> {
+    with_store(&app, move |store, _| {
+        store.set_use_imports(on).map_err(|e| e.to_string())
+    })
+    .await
 }
 
 /// Runs blocking work (filesystem, SQLite) off the async runtime threads.
@@ -628,6 +773,15 @@ pub fn run() {
             // off the async runtime threads.
             let path = app.path().app_data_dir()?.join("state.db");
             let store = Store::open(&path)?;
+            // Installs the user added join every discovery.
+            if let Ok(mut extras) = EXTRA_ROOTS.lock() {
+                *extras = store
+                    .extra_installs()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(std::path::PathBuf::from)
+                    .collect();
+            }
             app.manage(Arc::new(Mutex::new(store)));
             app.manage(Arc::new(Mutex::new(ScanCache::default())));
             app.manage(open_secrets()?);
@@ -648,6 +802,13 @@ pub fn run() {
             install_update,
             source_setup,
             reconcile_sources,
+            choose_install_folder,
+            extra_installs,
+            add_install,
+            remove_install,
+            import_summary,
+            use_imports,
+            set_use_imports,
             save_source_key,
             remove_source_key,
             set_source_enabled,

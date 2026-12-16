@@ -107,6 +107,12 @@ const ADDON_CHECKS: &str = "addons.lastChecked";
 /// Setting key: this machine's random ID (spec §10), created on first use.
 const MACHINE_ID: &str = "machine.id";
 
+/// Setting key: World of Warcraft installs the user added (absolute paths of install roots).
+const EXTRA_INSTALLS: &str = "installs.extra";
+
+/// Setting key: whether to use other addon managers' records when matching (#105).
+const USE_IMPORTS: &str = "import.useRecords";
+
 /// Setting key: the user's preferences (see [`crate::Preferences`]).
 const PREFERENCES: &str = "preferences";
 
@@ -451,6 +457,42 @@ impl Store {
         let id = uuid::Uuid::new_v4().to_string();
         self.set_setting(MACHINE_ID, &id)?;
         Ok(id)
+    }
+
+    /// Install roots the user added (besides the platform's default location).
+    ///
+    /// # Errors
+    ///
+    /// Fails on a database error or unreadable setting.
+    pub fn extra_installs(&self) -> Result<Vec<String>, StoreError> {
+        Ok(self.setting(EXTRA_INSTALLS)?.unwrap_or_default())
+    }
+
+    /// Saves the install roots the user added.
+    ///
+    /// # Errors
+    ///
+    /// Fails on a database error.
+    pub fn set_extra_installs(&self, roots: &[String]) -> Result<(), StoreError> {
+        self.set_setting(EXTRA_INSTALLS, roots)
+    }
+
+    /// Whether matching may use other managers' records (`None` until the user chooses).
+    ///
+    /// # Errors
+    ///
+    /// Fails on a database error or unreadable setting.
+    pub fn use_imports(&self) -> Result<Option<bool>, StoreError> {
+        self.setting(USE_IMPORTS)
+    }
+
+    /// Records whether matching may use other managers' records.
+    ///
+    /// # Errors
+    ///
+    /// Fails on a database error.
+    pub fn set_use_imports(&self, on: bool) -> Result<(), StoreError> {
+        self.set_setting(USE_IMPORTS, &on)
     }
 
     /// The user's preferences; the defaults setup proposes until they're saved.
