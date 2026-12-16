@@ -74,20 +74,25 @@ with your own key: nothing goes through anyone else.
 
 ### Confirming where an addon comes from
 
-Addonium only manages an addon once you've confirmed where it comes from. Open a row to see
-**Where it comes from**:
+Addonium only manages an addon once you've confirmed where it comes from. After a check, a
+banner above the list says how many addons are waiting. Open a row to see **Where it comes
+from**: what Addonium found on the left, and the controls on the right.
+
+<!-- screenshot: the confirm banner above the addon list, and an open row's "Where it comes from" panel -->
+
 
 - The menu lists every site the addon was found on. The suggested one is picked for you: the
   first site in your order (Settings → Sources) that's **allowed to deliver it**. Some authors
   don't let other apps download their addon from a site. Addonium respects that, picks the next
   site in your order, and tells you why.
-- Under the menu, Addonium says how sure it is. *Your files are exactly a release from this
+- Next to the menu, Addonium says how sure it is. *Your files are exactly a release from this
   project* is the surest. *A likely match* means you should check it's the right addon.
 - Click **Confirm**. To switch to another site later, pick it and click **Use this source**.
   **Forget** removes the confirmation.
 
-If many addons are sure matches, click **Confirm all** in the line above the list instead. It
-confirms only the sure ones; check the likely ones yourself, one by one.
+If many addons are sure matches, click **Confirm all** in the banner instead. It confirms only
+the sure ones; the banner counts the likely ones, which you check yourself, one by one. Their
+source label in the list is dashed.
 
 If none of your sources has an addon, the row says so. Searching for it by hand comes in a
 later update.

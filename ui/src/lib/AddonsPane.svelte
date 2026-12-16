@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import ChevronRight from '@lucide/svelte/icons/chevron-right'
+  import CircleHelp from '@lucide/svelte/icons/circle-help'
   import ExternalLink from '@lucide/svelte/icons/external-link'
   import LoaderCircle from '@lucide/svelte/icons/loader-circle'
   import Package from '@lucide/svelte/icons/package'
@@ -99,6 +100,20 @@
     (scan?.addons ?? []).filter((a) => {
       const r = reviews[a.id]
       return !a.ignored && r !== undefined && bulkReady(r)
+    }).length,
+  )
+
+  /** Unconfirmed matches that need the user to look at them: not sure enough for Confirm all. */
+  const toReview = $derived(
+    (scan?.addons ?? []).filter((a) => {
+      const r = reviews[a.id]
+      return (
+        !a.ignored &&
+        r !== undefined &&
+        r.confirmed === null &&
+        r.preselected !== null &&
+        !bulkReady(r)
+      )
     }).length,
   )
 
@@ -409,10 +424,6 @@
       {#if updateCount > 0}
         · {plural(updateCount, 'update')} available
       {/if}
-      {#if toConfirm > 0}
-        · {plural(toConfirm, 'sure match', 'sure matches')} to confirm
-        <button class="inline" disabled={saving !== null} onclick={confirmAll}>Confirm all</button>
-      {/if}
       <button class="check" disabled={checking} onclick={check} aria-live="polite">
         {#if checking}
           Checking for updates…
@@ -427,6 +438,36 @@
         {/if}
       </button>
     </p>
+    {#if toConfirm > 0 || toReview > 0}
+      <div class="confirm-banner" role="status">
+        <CircleHelp size={18} aria-hidden="true" />
+        <div class="banner-text">
+          <strong>
+            {#if toConfirm > 0}
+              Addonium found where {plural(toConfirm, 'addon')}
+              {toConfirm === 1 ? 'comes' : 'come'} from.
+            {:else}
+              Some addons need you to choose where they come from.
+            {/if}
+          </strong>
+          <span>
+            Confirm sources so Addonium can tell you about updates.
+            {#if toReview > 0}
+              {plural(toReview, 'addon')}
+              {toReview === 1 ? 'needs' : 'need'} a look: open
+              {toReview === 1 ? 'it' : 'one'} (dashed source) to choose.
+            {:else}
+              To check one first, open it in the list.
+            {/if}
+          </span>
+        </div>
+        {#if toConfirm > 0}
+          <button class="primary" disabled={saving !== null} onclick={confirmAll}>
+            Confirm {toConfirm === 1 ? 'it' : `all ${String(toConfirm)}`}
+          </button>
+        {/if}
+      </div>
+    {/if}
     {#if linkError}<p class="error" role="alert">{linkError}</p>{/if}
     {#if ignoreError}<p class="error" role="alert">{ignoreError}</p>{/if}
     <div class="list">
@@ -494,7 +535,88 @@
                 {/if}
                 {#if !a.ignored}
                   <div class="origin">
-                    <h3>Where it comes from</h3>
+                    <div class="origin-text">
+                      <h3>Where it comes from</h3>
+                      {#if r && r.proposals.length}
+                        {@const shown = shownProposal(r)}
+                        {#if shown}
+                          <p class="hint">
+                            {#if r.confirmed && proposalKey(r.confirmed) === proposalKey(shown)}
+                              <strong>Confirmed.</strong>
+                            {/if}
+                            {confidenceText[shown.confidence]}
+                            {#if shown.withheld}
+                              Its author doesn’t let other apps download it from {sourceName[
+                                shown.source
+                              ]}, so Addonium can’t update it from there.
+                            {/if}
+                          </p>
+                        {/if}
+                        {#if r.withheldAbove.length && r.preselected}
+                          <p class="muted hint">
+                            {r.withheldAbove.map((s) => sourceName[s]).join(' and ')}
+                            {r.withheldAbove.length === 1 ? 'isn’t' : 'aren’t'} suggested first: the author
+                            doesn’t let other apps download it there.
+                          </p>
+                        {:else if !r.preselected}
+                          <p class="muted hint">
+                            None of your sources can deliver it: its author only allows downloads on
+                            the site itself.
+                          </p>
+                        {/if}
+                      {:else if r?.confirmed}
+                        <p class="hint">
+                          <strong>Confirmed:</strong>
+                          {sourceName[r.confirmed.source]}
+                          <span class="muted">(project {r.confirmed.projectId})</span>.
+                          <span class="muted">Check for updates to see its latest release.</span>
+                        </p>
+                      {:else if checkedNow}
+                        <p class="muted hint">
+                          None of your sources has it. Searching for it by hand comes in a later
+                          update.
+                        </p>
+                      {:else}
+                        <p class="muted hint">
+                          Check for updates (top right) to find where it comes from.
+                        </p>
+                      {/if}
+                      {#if r?.update}
+                        {@const u = r.update}
+                        {@const when =
+                          u.latest?.releasedMs != null ? ` (${date(u.latest.releasedMs)})` : ''}
+                        <p class="hint">
+                          {#if !u.latest}
+                            {sourceName[u.source]} has no release for this game version on this addon’s
+                            channel.
+                          {:else if u.status === 'upToDate'}
+                            Up to date with the latest {channelName[u.latest.channel]}release,
+                            <strong>{u.latest.version}</strong>{when}.
+                          {:else if u.status === 'updateAvailable'}
+                            <span class="update">Update available:</span>
+                            <strong>{u.latest.version}</strong>{when}. Installing it comes in a
+                            later update.
+                          {:else}
+                            Latest {channelName[u.latest.channel]}release:
+                            <strong>{u.latest.version}</strong>{when}. Addonium can’t tell whether
+                            you have it.
+                          {/if}
+                          {#if u.latest?.withheld}
+                            Its author doesn’t let other apps download it from {sourceName[
+                              u.source
+                            ]}.
+                          {/if}
+                        </p>
+                      {:else if r?.confirmed && r.proposals.length}
+                        <p class="muted hint">Check again to see its latest release.</p>
+                      {/if}
+                      {#if r?.local.kind === 'modifiedLocally'}
+                        <p class="hint warn">
+                          These files don’t match any release on your sources: they were edited, or
+                          come from somewhere else. Addonium won’t replace them without asking you.
+                        </p>
+                      {/if}
+                    </div>
                     {#if r && r.proposals.length}
                       {@const shown = shownProposal(r)}
                       <div class="pick">
@@ -529,91 +651,12 @@
                           </button>
                         {/if}
                       </div>
-                      {#if shown}
-                        <p class="muted hint">
-                          {#if r.confirmed && proposalKey(r.confirmed) === proposalKey(shown)}
-                            Confirmed.
-                          {/if}
-                          {confidenceText[shown.confidence]}
-                          {#if shown.withheld}
-                            Its author doesn’t let other apps download it from {sourceName[
-                              shown.source
-                            ]}, so Addonium can’t update it from there.
-                          {/if}
-                        </p>
-                      {/if}
-                      {#if r.withheldAbove.length && r.preselected}
-                        <p class="muted hint">
-                          {r.withheldAbove.map((s) => sourceName[s]).join(' and ')}
-                          {r.withheldAbove.length === 1 ? 'isn’t' : 'aren’t'} suggested first: the author
-                          doesn’t let other apps download it there.
-                        </p>
-                      {:else if !r.preselected}
-                        <p class="muted hint">
-                          None of your sources can deliver it: its author only allows downloads on
-                          the site itself.
-                        </p>
-                      {/if}
                     {:else if r?.confirmed}
                       <div class="pick">
-                        <span>
-                          {sourceName[r.confirmed.source]}
-                          <span class="muted">(project {r.confirmed.projectId})</span>
-                        </span>
                         <button disabled={saving !== null} onclick={() => forget(a.id)}>
                           Forget
                         </button>
                       </div>
-                      <p class="muted hint">
-                        Confirmed. Check for updates to see its latest release.
-                      </p>
-                    {:else if checkedNow}
-                      <p class="muted hint">
-                        None of your sources has it. Searching for it by hand comes in a later
-                        update.
-                      </p>
-                    {:else}
-                      <p class="muted hint">
-                        Check for updates (top right) to find where it comes from.
-                      </p>
-                    {/if}
-                    {#if r?.update}
-                      {@const u = r.update}
-                      <p class="hint latest">
-                        {#if u.latest}
-                          Latest {channelName[u.latest.channel]}release:
-                          <strong>{u.latest.version}</strong>{#if u.latest.releasedMs !== null}, {date(
-                              u.latest.releasedMs,
-                            )}{/if}.
-                          {#if u.status === 'upToDate'}
-                            You have it.
-                          {:else if u.status === 'updateAvailable'}
-                            An update is available. Installing it comes in a later update.
-                          {:else}
-                            Addonium can’t tell whether you have it.
-                          {/if}
-                          {#if u.latest.withheld}
-                            Its author doesn’t let other apps download it from {sourceName[
-                              u.source
-                            ]}.
-                          {/if}
-                        {:else}
-                          {sourceName[u.source]} has no release for this game version on this addon’s
-                          channel.
-                        {/if}
-                      </p>
-                    {:else if r?.confirmed && r.proposals.length}
-                      <p class="muted hint">Check again to see its latest release.</p>
-                    {/if}
-                    {#if r?.local.kind === 'modifiedLocally'}
-                      <p class="hint warn">
-                        These files don’t match any release on your sources: they were edited, or
-                        come from somewhere else. Addonium won’t replace them without asking you.
-                      </p>
-                    {:else if r?.local.kind === 'release'}
-                      <p class="muted hint">
-                        Installed: {r.local.version} from {sourceName[r.local.source]}.
-                      </p>
                     {/if}
                   </div>
                 {/if}
@@ -758,16 +801,6 @@
     cursor: progress;
   }
 
-  .inline {
-    font: inherit;
-    color: var(--accent);
-    background: none;
-    border: 0;
-    padding: 0 2px;
-    cursor: pointer;
-    text-decoration: underline;
-  }
-
   .spin {
     display: inline-flex;
     animation: spin 0.9s linear infinite;
@@ -785,8 +818,77 @@
     }
   }
 
+  /* Text on the left, the source controls on the right; they stack when the pane is narrow. */
   .origin {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px 24px;
     margin: 12px 0 4px;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+  }
+
+  .origin-text {
+    flex: 1 1 320px;
+    min-width: 0;
+  }
+
+  .origin-text > :first-child + .hint {
+    margin-top: 0;
+  }
+
+  .origin .update {
+    color: #b9770e;
+    font-weight: 600;
+  }
+
+  .confirm-banner {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 0 0 10px;
+    padding: 10px 12px;
+    border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--accent) 9%, transparent);
+    font-size: 13px;
+  }
+
+  .confirm-banner > :global(svg) {
+    flex: none;
+    color: var(--accent);
+  }
+
+  .banner-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .banner-text span {
+    color: var(--muted);
+  }
+
+  .confirm-banner button {
+    flex: none;
+    font: inherit;
+    font-weight: 600;
+    padding: 6px 14px;
+    border-radius: 7px;
+    border: 1px solid var(--accent);
+    background: var(--accent);
+    color: white;
+    cursor: pointer;
+  }
+
+  .confirm-banner button:disabled {
+    opacity: 0.6;
+    cursor: default;
   }
 
   .origin h3 {
@@ -833,10 +935,6 @@
   .origin .hint {
     margin: 6px 0 0;
     font-size: 12px;
-  }
-
-  .origin .hint.latest {
-    color: var(--fg);
   }
 
   .hint.warn,
