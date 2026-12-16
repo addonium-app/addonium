@@ -4,7 +4,12 @@
   import SourceSetup from './SourceSetup.svelte'
   import LoaderCircle from '@lucide/svelte/icons/loader-circle'
   import type { AppInfo } from './api'
-  import { checkForUpdates, installAvailableUpdate, updates } from './updates.svelte'
+  import {
+    checkForUpdates,
+    describeLastChecked,
+    installAvailableUpdate,
+    updates,
+  } from './updates.svelte'
 
   interface Props {
     info: AppInfo | null
@@ -27,7 +32,7 @@
         {#if upd.kind === 'checking'}
           Checking for updates…
         {:else if upd.kind === 'current'}
-          You’re up to date.
+          You’re up to date. Last checked {describeLastChecked(updates.lastChecked)}.
         {:else if upd.kind === 'available'}
           Version {upd.update.version} is available.
         {:else if upd.kind === 'installing'}
@@ -37,7 +42,7 @@
         {:else if upd.kind === 'error'}
           {upd.message}
         {:else}
-          Check for a new version at any time.
+          Last checked: {describeLastChecked(updates.lastChecked)}.
         {/if}
       </div>
     </div>

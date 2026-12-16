@@ -64,6 +64,8 @@ body {
 }
 
 .sidebar {
+  /* Full height: the status bar sits under the main pane only. */
+  grid-row: 1 / -1;
   display: flex;
   flex-direction: column;
   gap: 2px;
