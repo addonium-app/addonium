@@ -10,8 +10,8 @@
 
 ## Planned pages
 
-- [ ] CI: Codemagic macOS builds (the [CI page](ci.md) covers the GitHub Actions jobs, the
-  ruleset and docs publishing)
+- [ ] CI: the macOS release workflow on GitHub Actions (#7; the [CI page](ci.md) covers the
+  checks, the ruleset and docs publishing)
 - [ ] Signing and notarization: Developer ID, certificate expiry and renewal, secrets by name (the
   [updates](signing.md) part is written)
 - [ ] Release process (GitHub Releases, website deploy for the updater manifest)
