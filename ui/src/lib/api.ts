@@ -2,7 +2,9 @@
 // src-tauri. The data types come from ./bindings, generated from the Rust structs by ts-rs
 // (`cargo test`), so their shapes can't drift; CI fails if the bindings are stale.
 import { Channel, invoke } from '@tauri-apps/api/core'
+import type { AddonCheck } from './bindings/AddonCheck'
 import type { AddonFolder } from './bindings/AddonFolder'
+import type { AddonReview } from './bindings/AddonReview'
 import type { AddonScan } from './bindings/AddonScan'
 import type { AddonStatus } from './bindings/AddonStatus'
 import type { AppInfo } from './bindings/AppInfo'
@@ -11,10 +13,12 @@ import type { GroupReason } from './bindings/GroupReason'
 import type { InstalledAddon } from './bindings/InstalledAddon'
 import type { InstallState } from './bindings/InstallState'
 import type { InterfaceStatus } from './bindings/InterfaceStatus'
+import type { LocalStatus } from './bindings/LocalStatus'
 import type { KeyRequirement } from './bindings/KeyRequirement'
 import type { ManagerSummary } from './bindings/ManagerSummary'
 import type { OnboardingState } from './bindings/OnboardingState'
 import type { Preferences } from './bindings/Preferences'
+import type { Proposal } from './bindings/Proposal'
 import type { Source } from './bindings/Source'
 import type { SourceLink } from './bindings/SourceLink'
 import type { SourceState } from './bindings/SourceState'
@@ -22,7 +26,9 @@ import type { UpdateInfo } from './bindings/UpdateInfo'
 import type { WowInstall } from './bindings/WowInstall'
 
 export type {
+  AddonCheck,
   AddonFolder,
+  AddonReview,
   AddonScan,
   AddonStatus,
   AppInfo,
@@ -32,9 +38,11 @@ export type {
   InstallState,
   InterfaceStatus,
   KeyRequirement,
+  LocalStatus,
   ManagerSummary,
   OnboardingState,
   Preferences,
+  Proposal,
   Source,
   SourceLink,
   SourceState,
@@ -71,7 +79,40 @@ export function setAddonIgnored(folder: string, addon: string, ignored: boolean)
   return invoke('set_addon_ignored', { folder, addon, ignored })
 }
 
-/** Opens a source page in the browser (only links the scan generated are accepted). */
+/**
+ * Matches the game version's addons (ignored ones skipped) to source projects, asking each
+ * enabled source directly. Only call it because the user asked (hard rule 8).
+ */
+export function checkAddons(folder: string): Promise<AddonCheck> {
+  return invoke<AddonCheck>('check_addons', { folder })
+}
+
+/** This session's last check for the game version plus every confirmed mapping. No network. */
+export function addonReviews(folder: string): Promise<AddonReview[]> {
+  return invoke<AddonReview[]>('addon_reviews', { folder })
+}
+
+/** Confirms one of the proposals from this session's check; returns the updated reviews. */
+export function confirmAddonSource(
+  folder: string,
+  addon: string,
+  source: Source,
+  projectId: string,
+): Promise<AddonReview[]> {
+  return invoke<AddonReview[]>('confirm_addon_source', { folder, addon, source, projectId })
+}
+
+/** Confirms every sure (High or Certain) preselected match not yet confirmed. */
+export function confirmAllAddonSources(folder: string): Promise<AddonReview[]> {
+  return invoke<AddonReview[]>('confirm_all_addon_sources', { folder })
+}
+
+/** Forgets where an addon comes from. */
+export function forgetAddonSource(folder: string, addon: string): Promise<AddonReview[]> {
+  return invoke<AddonReview[]>('forget_addon_source', { folder, addon })
+}
+
+/** Opens a source page in the browser (only links the scan or a check produced are accepted). */
 export function openSourceLink(url: string): Promise<void> {
   return invoke('open_source_link', { url })
 }

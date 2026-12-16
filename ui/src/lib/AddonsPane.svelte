@@ -2,23 +2,36 @@
   import { onMount } from 'svelte'
   import ChevronRight from '@lucide/svelte/icons/chevron-right'
   import ExternalLink from '@lucide/svelte/icons/external-link'
+  import LoaderCircle from '@lucide/svelte/icons/loader-circle'
   import Package from '@lucide/svelte/icons/package'
+  import RefreshCw from '@lucide/svelte/icons/refresh-cw'
   import Search from '@lucide/svelte/icons/search'
   import EmptyState from './EmptyState.svelte'
   import GameIcon from './GameIcon.svelte'
   import StatusIcon from './StatusIcon.svelte'
   import {
+    addonReviews,
     addonScan,
     addonsLastChecked,
+    checkAddons,
+    confirmAddonSource,
+    confirmAllAddonSources,
+    forgetAddonSource,
     preferences,
     setAddonIgnored,
     launcherGames,
     openSourceLink,
+    type AddonCheck,
+    type AddonReview,
     type AddonScan,
     type GameVersion,
     type GroupReason,
+    type InstalledAddon,
+    type Proposal,
     type Source,
+    type SourceLink,
   } from './api'
+  import { toast } from './toast.svelte'
   import { describeCheckedOn } from './updates.svelte'
 
   interface Props {
@@ -37,6 +50,142 @@
   let ignoreError = $state<string | null>(null)
 
   const ignoredCount = $derived((scan?.addons ?? []).filter((a) => a.ignored).length)
+
+  /** What matching found per addon (by main folder): this session's check and confirmations. */
+  let reviews = $state<Record<string, AddonReview>>({})
+  /** Whether this game version was checked this session, so an empty review means "not found". */
+  let checkedNow = $state(false)
+  let checking = $state(false)
+  /** An addon whose source is being confirmed or forgotten. */
+  let saving = $state<string | null>(null)
+  /** The proposal picked in each addon's source menu (`source:projectId`), when changed. */
+  let picked = $state<Record<string, string>>({})
+
+  const proposalKey = (p: { source: Source; projectId: string }) => `${p.source}:${p.projectId}`
+  const sure = (p: Proposal | undefined) =>
+    p !== undefined && (p.confidence === 'high' || p.confidence === 'certain')
+
+  function setReviews(list: AddonReview[]) {
+    reviews = Object.fromEntries(list.map((r) => [r.addon, r]))
+  }
+
+  /** The proposal the source menu shows: the user's pick, else the confirmed one, else the preselected one. */
+  function shownProposal(r: AddonReview): Proposal | undefined {
+    const key = picked[r.addon] ?? (r.confirmed ? proposalKey(r.confirmed) : null)
+    return (
+      r.proposals.find((p) => proposalKey(p) === key) ??
+      r.proposals.find((p) => p.source === r.preselected) ??
+      r.proposals[0]
+    )
+  }
+
+  /** The project an addon is known as: its confirmed one, or a sure preselected match. */
+  function matchedProject(r: AddonReview | undefined): Proposal | undefined {
+    if (!r) return undefined
+    if (r.confirmed) {
+      const c = r.confirmed
+      return r.proposals.find((p) => p.source === c.source && p.projectId === c.projectId)
+    }
+    const best = r.proposals.find((p) => p.source === r.preselected)
+    return sure(best) ? best : undefined
+  }
+
+  /** Not confirmed yet, and sure enough for "Confirm all" (mirrors `AddonReview::confirmable_in_bulk`). */
+  const bulkReady = (r: AddonReview) =>
+    r.confirmed === null && sure(r.proposals.find((p) => p.source === r.preselected))
+
+  const toConfirm = $derived(
+    (scan?.addons ?? []).filter((a) => {
+      const r = reviews[a.id]
+      return !a.ignored && r !== undefined && bulkReady(r)
+    }).length,
+  )
+
+  const displayTitle = (a: InstalledAddon) => matchedProject(reviews[a.id])?.name ?? a.title
+
+  function outcome(result: AddonCheck): string {
+    const n = result.reviews.length
+    if (n === 0) return 'There are no addons to check.'
+    const unconfirmed = result.reviews.filter((r) => r.confirmed === null)
+    if (unconfirmed.length === 0) return `Checked ${plural(n, 'addon')}. All of them are confirmed.`
+    const ready = unconfirmed.filter(bulkReady).length
+    const unsure = unconfirmed.filter((r) => r.preselected !== null && !bulkReady(r)).length
+    const missing = unconfirmed.filter((r) => r.preselected === null).length
+    const parts = [
+      ready ? `${String(ready)} ready to confirm` : '',
+      unsure ? `${String(unsure)} to look at` : '',
+      missing ? `${String(missing)} not found` : '',
+    ].filter(Boolean)
+    return `Checked ${plural(n, 'addon')}: ${parts.join(', ')}.`
+  }
+
+  /** Matches this game version's addons to their sources; the user clicked the check button. */
+  async function check() {
+    const folder = selected
+    if (!folder || checking) return
+    checking = true
+    try {
+      const result = await checkAddons(folder)
+      const list = await addonReviews(folder)
+      if (selected !== folder) return
+      lastChecked = result.checkedMs
+      checkedNow = true
+      picked = {}
+      setReviews(list)
+      toast(outcome(result))
+      for (const f of result.failures) {
+        toast(
+          `Couldn’t reach ${sourceName[f.source]}, so its matches are missing. Try again later.`,
+          'error',
+        )
+      }
+    } catch (e) {
+      toast(typeof e === 'string' ? e : 'Couldn’t check the addons. Try again.', 'error')
+    } finally {
+      checking = false
+    }
+  }
+
+  /** Saves a confirmation change; returns the updated reviews, or null if it failed. */
+  async function changeSource(
+    addon: string,
+    run: (folder: string) => Promise<AddonReview[]>,
+  ): Promise<AddonReview[] | null> {
+    const folder = selected
+    if (!folder || saving) return null
+    saving = addon
+    try {
+      const list = await run(folder)
+      if (selected !== folder) return null
+      picked = Object.fromEntries(Object.entries(picked).filter(([k]) => k !== addon))
+      setReviews(list)
+      return list
+    } catch (e) {
+      toast(typeof e === 'string' ? e : 'Couldn’t save that change. Try again.', 'error')
+      return null
+    } finally {
+      saving = null
+    }
+  }
+
+  const confirm = (addon: string, p: Proposal) =>
+    changeSource(addon, (folder) => confirmAddonSource(folder, addon, p.source, p.projectId))
+  const forget = (addon: string) =>
+    changeSource(addon, (folder) => forgetAddonSource(folder, addon))
+
+  async function confirmAll() {
+    const confirmed = (list: AddonReview[]) => list.filter((r) => r.confirmed !== null).length
+    const before = confirmed(Object.values(reviews))
+    const list = await changeSource('*', confirmAllAddonSources)
+    if (list) toast(`Confirmed ${plural(confirmed(list) - before, 'addon')}.`)
+  }
+
+  const confidenceText: Record<Proposal['confidence'], string> = {
+    certain: 'Your files are exactly a release from this project.',
+    high: 'A sure match.',
+    medium: 'A likely match. Check it’s the right addon before confirming.',
+    low: 'A guess from its name.',
+  }
 
   onMount(() => {
     preferences()
@@ -100,6 +249,7 @@
     return addons.filter(
       (a) =>
         a.title.toLowerCase().includes(q) ||
+        displayTitle(a).toLowerCase().includes(q) ||
         a.folders.some((f) => f.name.toLowerCase().includes(q)),
     )
   })
@@ -127,6 +277,19 @@
     scan = null
     error = null
     lastChecked = null
+    reviews = {}
+    picked = {}
+    checkedNow = false
+    addonReviews(folder)
+      .then((list) => {
+        if (!current) return
+        setReviews(list)
+        // Proposals only exist after a check this session.
+        checkedNow = list.some((r) => r.proposals.length > 0)
+      })
+      .catch(() => {
+        // Shown as not matched; a check fetches them again.
+      })
     addonsLastChecked(folder)
       .then((at) => {
         if (current) lastChecked = at
@@ -153,6 +316,17 @@
   })
   const date = (ms: number | null) => (ms === null ? '—' : dateFormat.format(new Date(ms)))
 
+  /** Pages on source sites: the TOC's links, plus project pages a check found. */
+  function pageLinks(a: InstalledAddon, r: AddonReview | undefined): SourceLink[] {
+    const links = [...a.links]
+    for (const p of r?.proposals ?? []) {
+      if (p.url && !links.some((l) => l.source === p.source)) {
+        links.push({ source: p.source, url: p.url })
+      }
+    }
+    return links
+  }
+
   async function open(url: string) {
     try {
       await openSourceLink(url)
@@ -162,7 +336,8 @@
     }
   }
 
-  const plural = (n: number, word: string) => `${String(n)} ${word}${n === 1 ? '' : 's'}`
+  const plural = (n: number, word: string, many = `${word}s`) =>
+    `${String(n)} ${n === 1 ? word : many}`
 </script>
 
 {#if games !== null && games.length === 0}
@@ -213,13 +388,23 @@
       {plural(scan.addons.length, 'addon')}{#if ignoredCount > 0}&nbsp;({ignoredCount} ignored){/if}{#if showAdvanced}
         · {plural(folderCount, 'folder')}{/if}
       {#if query && filtered.length !== scan.addons.length}· {filtered.length} shown{/if}
-      <span class="checked">
-        {#if lastChecked === null}
-          Not checked for updates yet
+      {#if toConfirm > 0}
+        · {plural(toConfirm, 'sure match', 'sure matches')} to confirm
+        <button class="inline" disabled={saving !== null} onclick={confirmAll}>Confirm all</button>
+      {/if}
+      <button class="check" disabled={checking} onclick={check} aria-live="polite">
+        {#if checking}
+          Checking for updates…
+          <span class="spin" aria-hidden="true"><LoaderCircle size={14} /></span>
         {:else}
-          Last checked for updates {describeCheckedOn(lastChecked)}
+          {#if lastChecked === null}
+            Not checked for updates yet
+          {:else}
+            Last checked for updates {describeCheckedOn(lastChecked)}
+          {/if}
+          <RefreshCw size={14} aria-hidden="true" />
         {/if}
-      </span>
+      </button>
     </p>
     {#if linkError}<p class="error" role="alert">{linkError}</p>{/if}
     {#if ignoreError}<p class="error" role="alert">{ignoreError}</p>{/if}
@@ -234,37 +419,148 @@
       </div>
       <ul>
         {#each filtered as a (a.id)}
+          {@const r = reviews[a.id]}
+          {@const links = pageLinks(a, r)}
           <li class:ignored={a.ignored}>
             <details ontoggle={revealDetails}>
               <summary class="row">
                 <StatusIcon status={a.status} />
                 <span class="title">
                   <span class="disclosure" aria-hidden="true"><ChevronRight size={14} /></span>
-                  {a.title}
+                  {displayTitle(a)}
                   {#if a.ignored}<span class="tag">Ignored</span>{/if}
+                  {#if !a.ignored && r?.local.kind === 'modifiedLocally'}
+                    <span class="tag warn">Modified locally</span>
+                  {/if}
                 </span>
                 <span class="cell">{a.version ?? '—'}</span>
                 <span class="cell">{date(a.updatedAtSourceMs)}</span>
                 <span class="cell">{date(a.updatedLocallyMs)}</span>
                 <span class="cell">
-                  {#if a.managedFrom}<span class="pill">{sourceName[a.managedFrom]}</span>{/if}
+                  {#if r?.confirmed}
+                    <span class="pill">{sourceName[r.confirmed.source]}</span>
+                  {:else if !a.ignored && r?.preselected}
+                    <span class="pill pending" title="Found here, not confirmed yet">
+                      {sourceName[r.preselected]}?
+                    </span>
+                  {:else if a.managedFrom}
+                    <span class="pill">{sourceName[a.managedFrom]}</span>
+                  {/if}
                 </span>
               </summary>
               <div class="detail">
                 {#if a.author}<p><span class="muted">By</span> {a.author}</p>{/if}
                 {#if a.notes}<p class="muted">{a.notes}</p>{/if}
-                {#if a.links.length || a.sourceIds.curseforge}
+                {#if links.length || a.sourceIds.curseforge}
                   <div class="links">
-                    {#each a.links as link (link.url)}
+                    {#each links as link (link.url)}
                       <button onclick={() => open(link.url)}>
                         Open on {sourceName[link.source]}
                         <ExternalLink size={13} aria-hidden="true" />
                       </button>
                     {/each}
-                    {#if a.sourceIds.curseforge}
+                    {#if a.sourceIds.curseforge && !links.some((l) => l.source === 'curseforge')}
                       <span class="muted hint">
                         The CurseForge link appears once Addonium matches this addon.
                       </span>
+                    {/if}
+                  </div>
+                {/if}
+                {#if matchedProject(r) && matchedProject(r)?.name !== a.title}
+                  <p><span class="muted">In the game:</span> {a.title}</p>
+                {/if}
+                {#if !a.ignored}
+                  <div class="origin">
+                    <h3>Where it comes from</h3>
+                    {#if r && r.proposals.length}
+                      {@const shown = shownProposal(r)}
+                      <div class="pick">
+                        <label>
+                          <span class="visually-hidden">Source</span>
+                          <select
+                            value={shown ? proposalKey(shown) : ''}
+                            disabled={saving !== null}
+                            onchange={(e) => (picked[a.id] = e.currentTarget.value)}
+                          >
+                            {#each r.proposals as p (proposalKey(p))}
+                              <option value={proposalKey(p)}>
+                                {sourceName[p.source]}: {p.name}{p.withheld
+                                  ? ' (downloads withheld)'
+                                  : ''}
+                              </option>
+                            {/each}
+                          </select>
+                        </label>
+                        {#if shown && !(r.confirmed && proposalKey(r.confirmed) === proposalKey(shown))}
+                          <button
+                            class="primary"
+                            disabled={saving !== null}
+                            onclick={() => confirm(a.id, shown)}
+                          >
+                            {r.confirmed ? 'Use this source' : 'Confirm'}
+                          </button>
+                        {/if}
+                        {#if r.confirmed}
+                          <button disabled={saving !== null} onclick={() => forget(a.id)}>
+                            Forget
+                          </button>
+                        {/if}
+                      </div>
+                      {#if shown}
+                        <p class="muted hint">
+                          {#if r.confirmed && proposalKey(r.confirmed) === proposalKey(shown)}
+                            Confirmed.
+                          {/if}
+                          {confidenceText[shown.confidence]}
+                          {#if shown.withheld}
+                            Its author doesn’t let other apps download it from {sourceName[
+                              shown.source
+                            ]}, so Addonium can’t update it from there.
+                          {/if}
+                        </p>
+                      {/if}
+                      {#if r.withheldAbove.length && r.preselected}
+                        <p class="muted hint">
+                          {r.withheldAbove.map((s) => sourceName[s]).join(' and ')}
+                          {r.withheldAbove.length === 1 ? 'isn’t' : 'aren’t'} suggested first: the author
+                          doesn’t let other apps download it there.
+                        </p>
+                      {:else if !r.preselected}
+                        <p class="muted hint">
+                          None of your sources can deliver it: its author only allows downloads on
+                          the site itself.
+                        </p>
+                      {/if}
+                    {:else if r?.confirmed}
+                      <div class="pick">
+                        <span>
+                          {sourceName[r.confirmed.source]}
+                          <span class="muted">(project {r.confirmed.projectId})</span>
+                        </span>
+                        <button disabled={saving !== null} onclick={() => forget(a.id)}>
+                          Forget
+                        </button>
+                      </div>
+                      <p class="muted hint">Confirmed. Check for updates to see more.</p>
+                    {:else if checkedNow}
+                      <p class="muted hint">
+                        None of your sources has it. Searching for it by hand comes in a later
+                        update.
+                      </p>
+                    {:else}
+                      <p class="muted hint">
+                        Check for updates (top right) to find where it comes from.
+                      </p>
+                    {/if}
+                    {#if r?.local.kind === 'modifiedLocally'}
+                      <p class="hint warn">
+                        These files don’t match any release on your sources: they were edited, or
+                        come from somewhere else. Addonium won’t replace them without asking you.
+                      </p>
+                    {:else if r?.local.kind === 'release'}
+                      <p class="muted hint">
+                        Installed: {r.local.version} from {sourceName[r.local.source]}.
+                      </p>
                     {/if}
                   </div>
                 {/if}
@@ -381,8 +677,123 @@
     margin: 8px 0;
   }
 
-  .status-line .checked {
+  .status-line {
+    align-items: center;
+  }
+
+  /* The right end of the line checks this game version's addons (#20). */
+  .check {
     margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font: inherit;
+    color: var(--muted);
+    background: none;
+    border: 0;
+    padding: 2px 4px;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+
+  .check:hover:not(:disabled) {
+    color: var(--fg);
+    background: color-mix(in srgb, var(--fg) 6%, transparent);
+  }
+
+  .check:disabled {
+    cursor: progress;
+  }
+
+  .inline {
+    font: inherit;
+    color: var(--accent);
+    background: none;
+    border: 0;
+    padding: 0 2px;
+    cursor: pointer;
+    text-decoration: underline;
+  }
+
+  .spin {
+    display: inline-flex;
+    animation: spin 0.9s linear infinite;
+  }
+
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .spin {
+      animation-duration: 2.4s;
+    }
+  }
+
+  .origin {
+    margin: 12px 0 4px;
+  }
+
+  .origin h3 {
+    margin: 0 0 6px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+
+  .pick {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .pick select,
+  .pick button {
+    font: inherit;
+    padding: 4px 10px;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--fg);
+  }
+
+  .pick select {
+    max-width: 100%;
+  }
+
+  .pick button {
+    cursor: pointer;
+  }
+
+  .pick button.primary {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: white;
+    font-weight: 600;
+  }
+
+  .origin .hint {
+    margin: 6px 0 0;
+    font-size: 12px;
+  }
+
+  .hint.warn,
+  .tag.warn {
+    color: #b9770e;
+  }
+
+  .tag.warn {
+    background: color-mix(in srgb, #b9770e 14%, transparent);
+  }
+
+  .pill.pending {
+    background: transparent;
+    border: 1px dashed color-mix(in srgb, var(--accent) 60%, transparent);
   }
 
   /* The list scrolls inside the pane, its column header staying in view; the game tabs and
