@@ -37,6 +37,7 @@ nav:
       - users/index.md
       - Finding your game: users/finding-your-game.md
       - Connecting your sources: users/sources.md
+      - Your preferences: users/preferences.md
       - Your addons: users/your-addons.md
   - Integrators:
       - integrators/index.md

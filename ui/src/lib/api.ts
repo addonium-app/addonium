@@ -13,6 +13,7 @@ import type { InstallState } from './bindings/InstallState'
 import type { InterfaceStatus } from './bindings/InterfaceStatus'
 import type { KeyRequirement } from './bindings/KeyRequirement'
 import type { OnboardingState } from './bindings/OnboardingState'
+import type { Preferences } from './bindings/Preferences'
 import type { Source } from './bindings/Source'
 import type { SourceLink } from './bindings/SourceLink'
 import type { SourceState } from './bindings/SourceState'
@@ -31,6 +32,7 @@ export type {
   InterfaceStatus,
   KeyRequirement,
   OnboardingState,
+  Preferences,
   Source,
   SourceLink,
   SourceState,
@@ -123,6 +125,21 @@ export function setOnboardingStep(step: string): Promise<void> {
 /** Marks onboarding finished, or not (to run it again). */
 export function setOnboardingCompleted(completed: boolean): Promise<void> {
   return invoke('set_onboarding_completed', { completed })
+}
+
+/** The user's preferences (the defaults setup proposes until saved). */
+export function preferences(): Promise<Preferences> {
+  return invoke<Preferences>('preferences')
+}
+
+/** Saves the preferences. Rejects with a message to show the user. */
+export function setPreferences(preferences: Preferences): Promise<void> {
+  return invoke('set_preferences', { preferences })
+}
+
+/** Opens the system's folder picker; resolves to the chosen folder, or null if cancelled. */
+export function chooseSyncFolder(): Promise<string | null> {
+  return invoke<string | null>('choose_sync_folder')
 }
 
 /** Help pages the app may open (the backend only accepts these). */

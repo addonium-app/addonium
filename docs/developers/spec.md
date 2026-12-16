@@ -52,7 +52,11 @@ non-functional" and has to be killed by hand.
 7. **Mapping confirmation:** if an addon is available on several sources, show a dropdown with the highest-ordered source **that can deliver it** preselected (see §4, "Availability comes before order"). Mappings are **per game version**.
 8. **Manual mapping:** unmatched addons get a search flow. The app downloads the chosen release and verifies the fingerprint against the installed files. If they differ, offer "replace with source version" or "keep local".
 9. **Locally modified:** if the fingerprint matches no release, mark the addon "modified locally" and never overwrite it without confirmation.
-10. **Updates:** ask whether Addonium may check for app updates automatically (pre-selected on; changeable later in Settings, see §9). Installing an update always needs the user's confirmation.
+10. **Preferences:** one step, everything changeable later in Settings:
+    - **App updates:** whether Addonium may check for app updates automatically (pre-selected on, see §9). Installing an update always needs the user's confirmation.
+    - **Addon updates:** whether to check for addon updates when Addonium starts (pre-selected on). Off means checks only on request; installing always needs the user's action.
+    - **Backups:** whether to back up `WTF` before changing addons (pre-selected on), and how many to keep (default 5).
+    - **Sync folder:** optionally choose a folder for per-machine snapshots (§10).
 11. Build the local state DB and enter the main UI.
 
 ## 6. Main UI: three panes

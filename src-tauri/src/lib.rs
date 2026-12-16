@@ -7,8 +7,8 @@
 use std::sync::{Arc, Mutex};
 
 use addonium_core::{
-    AddonScan, AppInfo, GameVersion, OnboardingState, Source, SourceState, Store, UpdateInfo,
-    WowInstall,
+    AddonScan, AppInfo, GameVersion, OnboardingState, Preferences, Source, SourceState, Store,
+    UpdateInfo, WowInstall,
 };
 use addonium_sources::SecretStore;
 use addonium_sources::setup;
@@ -156,6 +156,49 @@ async fn set_onboarding_completed(app: AppHandle, completed: bool) -> Result<(),
     with_store(&app, move |store, _| {
         store
             .set_onboarding_completed(completed)
+            .map_err(|e| e.to_string())
+    })
+    .await
+}
+
+/// The user's preferences (defaults until saved).
+#[tauri::command]
+async fn preferences(app: AppHandle) -> Result<Preferences, String> {
+    with_store(&app, |store, _| {
+        store.preferences().map_err(|e| e.to_string())
+    })
+    .await
+}
+
+/// Saves the user's preferences after checking them (validated IPC input).
+#[tauri::command]
+async fn set_preferences(app: AppHandle, preferences: Preferences) -> Result<(), String> {
+    preferences.validate()?;
+    with_store(&app, move |store, _| {
+        store
+            .set_preferences(&preferences)
+            .map_err(|e| e.to_string())
+    })
+    .await
+}
+
+/// Lets the user pick the sync folder in the system's own folder dialog. The UI gets no file
+/// system access: it only receives the chosen path (or `None` if cancelled).
+#[tauri::command]
+async fn choose_sync_folder(app: AppHandle) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.dialog()
+        .file()
+        .set_title("Choose a sync folder")
+        .pick_folder(move |folder| {
+            let _ = tx.send(folder);
+        });
+    blocking(move || {
+        let picked = rx.recv().map_err(|e| e.to_string())?;
+        picked
+            .map(|f| f.into_path().map(|p| p.display().to_string()))
+            .transpose()
             .map_err(|e| e.to_string())
     })
     .await
@@ -356,6 +399,8 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
+        // Only the backend opens dialogs (the sync folder picker); the UI has no dialog permission.
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             // The state database (ADR-0009), opened once and shared with commands, which use it
             // off the async runtime threads.
@@ -384,6 +429,9 @@ pub fn run() {
             onboarding_state,
             set_onboarding_step,
             set_onboarding_completed,
+            preferences,
+            set_preferences,
+            choose_sync_folder,
             open_help
         ])
         .run(tauri::generate_context!())

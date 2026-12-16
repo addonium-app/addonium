@@ -1,5 +1,6 @@
 <script lang="ts">
   import LauncherOrder from './LauncherOrder.svelte'
+  import PreferenceSettings from './PreferenceSettings.svelte'
   import SourceSetup from './SourceSetup.svelte'
   import { checkForUpdate, installUpdate, type AppInfo, type UpdateInfo } from './api'
 
@@ -63,7 +64,7 @@
         {:else if state.kind === 'error'}
           {state.message}
         {:else}
-          Addonium only checks when you ask.
+          Check for a new version at any time.
         {/if}
       </div>
     </div>
@@ -87,6 +88,11 @@
   <SourceSetup />
 </section>
 
+<section class="group wide">
+  <h2>Preferences</h2>
+  <PreferenceSettings />
+</section>
+
 <section class="group">
   <h2>Setup</h2>
   <div class="row">
@@ -104,14 +110,16 @@
   <LauncherOrder />
 </section>
 
-<section class="group">
-  <h2>Coming later</h2>
-  <ul class="upcoming">
-    {#each upcoming as item (item)}
-      <li>{item}</li>
-    {/each}
-  </ul>
-</section>
+{#if upcoming.length > 0}
+  <section class="group">
+    <h2>Coming later</h2>
+    <ul class="upcoming">
+      {#each upcoming as item (item)}
+        <li>{item}</li>
+      {/each}
+    </ul>
+  </section>
+{/if}
 
 <style>
   .group {

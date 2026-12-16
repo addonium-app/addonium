@@ -7,6 +7,7 @@
   import ShieldCheck from '@lucide/svelte/icons/shield-check'
   import lockupDark from './brand/lockup-dark.svg'
   import lockupLight from './brand/lockup-light.svg'
+  import PreferenceSettings from './PreferenceSettings.svelte'
   import SourceSetup from './SourceSetup.svelte'
   import markUrl from './brand/mark-symbol.svg'
   import {
@@ -24,7 +25,7 @@
   let { onDone }: Props = $props()
 
   // Steps from spec §5. Games, import, adoption and updates join as they're built (#93, #20, #46).
-  type StepId = 'welcome' | 'sources' | 'done'
+  type StepId = 'welcome' | 'sources' | 'preferences' | 'done'
   interface Step {
     id: StepId
     title: string
@@ -43,6 +44,12 @@
       title: 'Sources',
       heading: 'Choose your sources',
       lead: 'Turn on the sites you get addons from. You need at least one. If an addon is on several, Addonium uses the one highest in your list.',
+    },
+    {
+      id: 'preferences',
+      title: 'Preferences',
+      heading: 'A few choices',
+      lead: 'How much Addonium does on its own. You can change all of this later in Settings.',
     },
     {
       id: 'done',
@@ -207,6 +214,8 @@
         </div>
       {:else if step.id === 'sources'}
         <SourceSetup onchange={sourcesChanged} />
+      {:else if step.id === 'preferences'}
+        <PreferenceSettings />
       {:else}
         <p>
           {#if enabledNames.length > 0}

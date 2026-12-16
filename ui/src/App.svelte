@@ -47,11 +47,7 @@
     label: 'Settings',
     blurb: 'How Addonium works for you.',
     icon: Settings,
-    upcoming: [
-      'Updates: whether Addonium checks for new versions automatically',
-      'Sync folder: export and import your setup between Macs',
-      'Backups: how many WTF backups to keep',
-    ],
+    upcoming: [],
   }
   const allPanes = [...mainPanes, settingsPane]
 

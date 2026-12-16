@@ -84,6 +84,9 @@ const ONBOARDING_COMPLETED: &str = "onboarding.completed";
 /// Setting key: the onboarding step to resume at.
 const ONBOARDING_STEP: &str = "onboarding.step";
 
+/// Setting key: the user's preferences (see [`crate::Preferences`]).
+const PREFERENCES: &str = "preferences";
+
 /// Longest onboarding step ID accepted (they're short identifiers chosen by the UI).
 const MAX_STEP_LEN: usize = 64;
 
@@ -306,6 +309,24 @@ impl Store {
     /// Fails on a database error.
     pub fn set_onboarding_completed(&self, completed: bool) -> Result<(), StoreError> {
         self.set_setting(ONBOARDING_COMPLETED, &completed)
+    }
+
+    /// The user's preferences; the defaults setup proposes until they're saved.
+    ///
+    /// # Errors
+    ///
+    /// Fails on a database error or unreadable setting.
+    pub fn preferences(&self) -> Result<crate::Preferences, StoreError> {
+        Ok(self.setting(PREFERENCES)?.unwrap_or_default())
+    }
+
+    /// Saves the user's preferences (validate them first).
+    ///
+    /// # Errors
+    ///
+    /// Fails on a database error.
+    pub fn set_preferences(&self, preferences: &crate::Preferences) -> Result<(), StoreError> {
+        self.set_setting(PREFERENCES, preferences)
     }
 
     /// Every mapping for a game version, ordered by addon and source.
@@ -694,6 +715,22 @@ mod tests {
         for bad in ["", "two words", "../x", &"x".repeat(65)] {
             assert!(store.set_onboarding_step(bad).is_err(), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn preferences_default_until_saved() {
+        let store = Store::open_in_memory().expect("opens");
+        assert_eq!(
+            store.preferences().expect("read"),
+            crate::Preferences::default()
+        );
+        let chosen = crate::Preferences {
+            check_app_updates: false,
+            backups_keep: 10,
+            ..crate::Preferences::default()
+        };
+        store.set_preferences(&chosen).expect("save");
+        assert_eq!(store.preferences().expect("read"), chosen);
     }
 
     #[test]
