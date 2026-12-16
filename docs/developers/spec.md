@@ -102,7 +102,7 @@ non-functional" and has to be killed by hand.
 - Tauri updater, with bundles signed by our own updater key (see ADR-0004 for distribution).
 - **Automatic checks are a user setting**, chosen in onboarding (§5, step 10; **opt-in**, unchecked by default) and changeable in Settings. When on, the app checks at most once a day and fetches only `https://addonium.app/updates/latest.json`; nothing else is sent. **Check for updates…** is always available manually.
 - **Installing is never automatic or in the background.** When an update is found, the user sees the new version and its release notes and chooses to install now or later. Download and install start only on that click.
-- macOS builds are produced, signed and notarized on Codemagic. Release artifacts (`.dmg`, updater bundles and their `.sig` files) are published on GitHub Releases (ADR-0007).
+- macOS builds are produced, signed and notarized on GitHub Actions' macOS runner (ADR-0011). Release artifacts (`.dmg`, updater bundles and their `.sig` files) are published on GitHub Releases (ADR-0007).
 - The updater endpoint is **`https://addonium.app/updates/latest.json`**, compiled into the app (ADR-0008). The website build (`addonium-app/website`) generates it from the latest published GitHub Release. Publishing a release must trigger a website deploy; until then, updaters don't see the release. No release means no manifest (404), which the app treats as "no update".
 
 ## 10. Sync folder: per-machine snapshots

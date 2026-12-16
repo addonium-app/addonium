@@ -1,6 +1,7 @@
 # CI and publishing
 
-This page grows with M0. The Codemagic macOS builds (#7) are added here when they land.
+This page grows with M0. The macOS release workflow on GitHub Actions (#7, ADR-0011) is added here
+when it lands.
 
 ## Branch protection (`main-protection` ruleset)
 

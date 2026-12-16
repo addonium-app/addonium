@@ -65,4 +65,5 @@ nav:
           - "0008 Updater endpoint on our own domain": developers/adr/0008-updater-endpoint-own-domain.md
           - "0009 SQLite through rusqlite": developers/adr/0009-sqlite-library.md
           - "0010 Source clients": developers/adr/0010-source-clients.md
+          - "0011 macOS builds on GitHub Actions": developers/adr/0011-macos-builds-on-github-actions.md
           - Template: developers/adr/template.md

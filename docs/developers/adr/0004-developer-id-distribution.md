@@ -1,6 +1,6 @@
 # ADR-0004: Developer ID distribution, not Mac App Store
 
-- **Status:** Accepted
+- **Status:** Accepted (build platform superseded by ADR-0011)
 - **Date:** 2026-12-15
 
 ## Context
@@ -12,7 +12,7 @@ unpredictable for a tool that drives another vendor's launcher.
 - Distribute a signed and notarized `.dmg` outside the App Store.
 - Sign with a **Developer ID Application** certificate under the organisation's Apple Developer account (D-U-N-S already available). Use hardened runtime, `notarytool` with an App Store Connect API key, and staple the ticket.
 - Self-update through the Tauri updater, verified with our own updater keypair (`tauri signer generate`). The private key and its password live in CI secrets with an offline backup.
-- Build, sign and notarize on Codemagic (cloud macOS).
+- ~~Build, sign and notarize on Codemagic (cloud macOS).~~ Superseded by ADR-0011: releases build on GitHub Actions' free macOS runners.
 
 ## Consequences
 - No App Store discovery.
