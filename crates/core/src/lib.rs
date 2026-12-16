@@ -14,6 +14,7 @@ use serde::Serialize;
 mod addon;
 mod game;
 mod mapping;
+mod review;
 mod setup;
 mod store;
 mod sync;
@@ -24,6 +25,7 @@ pub use addon::{
 };
 pub use game::{GameVersion, InstallState, WowInstall, launcher_games};
 pub use mapping::{Channel, Confidence, DEFAULT_SOURCE_ORDER, Mapping, MatchedBy};
+pub use review::{AddonCheck, AddonReview, ConfirmedSource, LocalStatus, Proposal, SourceFailure};
 pub use setup::{
     BACKUPS_KEEP, KeyRequirement, KnownManager, ManagerSummary, OnboardingState, Preferences,
     SourceState,

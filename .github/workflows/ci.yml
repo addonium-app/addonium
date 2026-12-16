@@ -2,7 +2,7 @@ name: CI
 
 # Lint, test and docs checks on Linux. Job names are referenced by the
 # main-protection ruleset's required status checks: rename with care.
-# macOS build, signing and notarization run on Codemagic (ADR-0004).
+# macOS release builds, signing and notarization run in a separate release workflow (ADR-0011).
 on:
   pull_request:
   push:

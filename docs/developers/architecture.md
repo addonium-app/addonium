@@ -185,6 +185,37 @@ only withheld projects), and decides again. A source that fails is reported in
 candidate per source at Medium or above: what the UI offers for confirmation. Only confirmed
 mappings are stored.
 
+**Confirmation** (`addonium_matching::review`, #20) turns a run into one `AddonReview` per addon
+for the UI:
+
+- The proposals, in the user's source order.
+- The source to **preselect**: availability before order (spec §4). Among sources that don't
+  withhold the addon, the highest-ordered one with a High or Certain match wins. A Medium one is
+  preselected only when no source is that sure. `withheld_above` lists the withholding sources
+  passed over, so the UI can say why.
+- The local state: a known release, modified locally, or unknown.
+- The confirmed mapping, if there is one.
+
+The app's commands:
+
+- `check_addons` hashes the game version's addons, skipping ignored ones, and runs
+  `match_addons` with the enabled sources' clients and, if the user chose them, imported
+  records. It records the check time and keeps the reviews **in memory for the session**
+  (ADR-0010).
+- `confirm_addon_source` accepts only a project that session's check proposed for that addon.
+  `Store::confirm_mapping` makes it the addon's **only** mapping, so the user's pick wins over
+  the source order, and keeps the addon's channel.
+- `confirm_all_addon_sources` confirms every unconfirmed addon whose preselected match is High
+  or Certain. `forget_addon_source` removes an addon's mappings.
+- `addon_reviews` returns the session's reviews merged with the stored confirmations. After a
+  restart only the confirmed source is known, until the next check.
+- `open_source_link` also opens a project page that session's check returned, such as a
+  CurseForge page, whose address can't be built from an ID.
+
+The match runs on a blocking thread with `block_on`. rustc can't prove the pipeline's future is
+`Send`, because its closures take borrowed IDs inside `buffer_unordered`
+(rust-lang/rust#102211).
+
 **Importing from other managers** (`addonium_matching::import`, #105): users switching from
 WowUp or WowUp-CF already have an exact record of where each addon came from. `detect` finds
 their data folders under the home folder, and `read_wowup` reads `addons.json` plus **only** the

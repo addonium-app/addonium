@@ -6,9 +6,10 @@
 
 use std::sync::{Arc, Mutex};
 
+use addonium_core::SourceFailure;
 use addonium_core::{
-    AddonScan, AppInfo, GameVersion, OnboardingState, Preferences, Source, SourceState, Store,
-    UpdateInfo, WowInstall,
+    AddonCheck, AddonReview, AddonScan, AppInfo, GameVersion, OnboardingState, Preferences, Source,
+    SourceState, Store, UpdateInfo, WowInstall,
 };
 use addonium_sources::SecretStore;
 use addonium_sources::setup;
@@ -646,12 +647,259 @@ async fn set_addon_ignored(
     .await
 }
 
-/// Opens a source page (Wago, WoWInterface) in the default browser. Only URLs in the exact
-/// formats the scan generates are accepted (validated IPC input); a user click triggers it.
+/// This session's last check per game version folder. Held in memory only: source API data is
+/// never persisted (ADR-0010).
+type CheckedReviews = Arc<Mutex<std::collections::HashMap<String, Vec<AddonReview>>>>;
+
+fn checked_reviews(app: &AppHandle) -> CheckedReviews {
+    app.state::<CheckedReviews>().inner().clone()
+}
+
+/// The game version discovery finds for `folder`, and its folder's path (validated IPC input).
+fn find_game(folder: &str) -> Result<(GameVersion, std::path::PathBuf), String> {
+    discover_all()?
+        .into_iter()
+        .find_map(|install| {
+            install
+                .game_versions
+                .into_iter()
+                .find(|g| g.folder == folder)
+                .map(|g| {
+                    let dir = std::path::Path::new(&install.root).join(&g.folder);
+                    (g, dir)
+                })
+        })
+        .ok_or_else(|| format!("unknown game version: {folder}"))
+}
+
+/// Matches a game version's addons to source projects (spec §5.6), skipping ignored ones, and
+/// records when it ran. Only called because the user asked (hard rule 8). Each enabled source
+/// is asked directly with the user's own key (hard rule 4); one failing doesn't stop the others.
+#[tauri::command]
+async fn check_addons(app: AppHandle, folder: String) -> Result<AddonCheck, String> {
+    use addonium_matching::{AddonInput, Clients};
+    use addonium_toc::{ClientFamily, interface_from_version};
+
+    let cache = app.state::<Arc<Mutex<ScanCache>>>().inner().clone();
+    let store = store(&app);
+    let secrets = secrets(&app);
+    let home = app.path().home_dir().map_err(|e| e.to_string())?;
+    let prep_folder = folder.clone();
+    let prep_store = store.clone();
+    let (inputs, family, order, clients, imported) = blocking(move || {
+        let (game, game_dir) = find_game(&prep_folder)?;
+        let family = game
+            .version
+            .as_deref()
+            .and_then(interface_from_version)
+            .and_then(ClientFamily::for_interface)
+            .ok_or_else(|| "Addonium doesn't know this game version's version yet".to_owned())?;
+        let addons_dir = game
+            .addons_dir
+            .ok_or_else(|| "this game version has no addons folder".to_owned())?;
+        let mut scan = cache
+            .lock()
+            .map_err(|_| "the addon cache is unavailable".to_owned())?
+            .scan(std::path::Path::new(&addons_dir), game.version.as_deref())
+            .map_err(|e| e.to_string())?;
+        let (order, clients, use_imports) = {
+            let store = prep_store
+                .lock()
+                .map_err(|_| "the state database is unavailable".to_owned())?;
+            scan.apply_ignore_choices(
+                &store
+                    .ignore_choices(&prep_folder)
+                    .map_err(|e| e.to_string())?,
+            );
+            let enabled = store.enabled_sources().map_err(|e| e.to_string())?;
+            let key = |source: Source| -> Result<Option<addonium_sources::Secret>, String> {
+                if enabled.contains(&source) {
+                    setup::key_for(&store, secrets.as_ref(), source).map_err(|e| e.to_string())
+                } else {
+                    Ok(None)
+                }
+            };
+            let clients = Clients::for_sources(
+                &enabled,
+                key(Source::Curseforge)?,
+                key(Source::Wago)?.as_ref(),
+            )
+            .map_err(|e| e.to_string())?;
+            (
+                store.source_order().map_err(|e| e.to_string())?,
+                clients,
+                store.use_imports().map_err(|e| e.to_string())? == Some(true),
+            )
+        };
+        let wanted: Vec<_> = scan.addons.into_iter().filter(|a| !a.ignored).collect();
+        let imported = if use_imports {
+            addonium_matching::import::records_for(&home, &game_dir).0
+        } else {
+            Vec::new()
+        };
+        let inputs = AddonInput::from_installed_all(std::path::Path::new(&addons_dir), &wanted);
+        Ok((inputs, family, order, clients, imported))
+    })
+    .await?;
+
+    // Driven from a blocking thread: the pipeline's future isn't `Send` as far as rustc can
+    // prove (closures over borrowed IDs in `buffer_unordered`, rust-lang/rust#102211), so it
+    // can't be awaited inside a Tauri command directly.
+    let match_order = order.clone();
+    let report = blocking(move || {
+        Ok(tauri::async_runtime::block_on(
+            addonium_matching::match_addons(&clients, family, &inputs, &imported, &match_order),
+        ))
+    })
+    .await?;
+
+    let checked = checked_reviews(&app);
+    blocking(move || {
+        let store = store
+            .lock()
+            .map_err(|_| "the state database is unavailable".to_owned())?;
+        let mappings = store.mappings(&folder).map_err(|e| e.to_string())?;
+        let reviews = addonium_matching::reviews(&report.matches, &mappings, &order);
+        let checked_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0.0, |d| d.as_secs_f64() * 1000.0);
+        store
+            .set_addons_last_checked(&folder, checked_ms)
+            .map_err(|e| e.to_string())?;
+        checked
+            .lock()
+            .map_err(|_| "the check results are unavailable".to_owned())?
+            .insert(folder, reviews.clone());
+        Ok(AddonCheck {
+            reviews,
+            failures: report
+                .failures
+                .into_iter()
+                .map(|(source, e)| SourceFailure {
+                    source,
+                    message: e.to_string(),
+                })
+                .collect(),
+            checked_ms,
+        })
+    })
+    .await
+}
+
+/// The reviews to show for a game version: this session's last check, if any, and every
+/// confirmed mapping. Reads the state database only; never calls a source.
+#[tauri::command]
+async fn addon_reviews(app: AppHandle, folder: String) -> Result<Vec<AddonReview>, String> {
+    let checked = checked_reviews(&app);
+    with_store(&app, move |store, _| {
+        current_reviews_for(store, &checked, &folder)
+    })
+    .await
+}
+
+fn current_reviews_for(
+    store: &Store,
+    checked: &CheckedReviews,
+    folder: &str,
+) -> Result<Vec<AddonReview>, String> {
+    let mappings = store.mappings(folder).map_err(|e| e.to_string())?;
+    let checked = checked
+        .lock()
+        .map_err(|_| "the check results are unavailable".to_owned())?;
+    Ok(addonium_matching::current_reviews(
+        checked.get(folder).map(Vec::as_slice),
+        &mappings,
+    ))
+}
+
+/// Confirms where an addon comes from: one of the projects this session's check proposed for it
+/// (validated IPC input). Returns the game version's updated reviews.
+#[tauri::command]
+async fn confirm_addon_source(
+    app: AppHandle,
+    folder: String,
+    addon: String,
+    source: Source,
+    project_id: String,
+) -> Result<Vec<AddonReview>, String> {
+    let checked = checked_reviews(&app);
+    with_store(&app, move |store, _| {
+        let matched_by = checked
+            .lock()
+            .map_err(|_| "the check results are unavailable".to_owned())?
+            .get(&folder)
+            .and_then(|reviews| reviews.iter().find(|r| r.addon == addon))
+            .and_then(|r| r.proposal(source, &project_id))
+            .map(|p| p.matched_by)
+            .ok_or_else(|| "check this game version's addons again first".to_owned())?;
+        store
+            .confirm_mapping(&folder, &addon, source, &project_id, matched_by)
+            .map_err(|e| e.to_string())?;
+        current_reviews_for(store, &checked, &folder)
+    })
+    .await
+}
+
+/// Confirms the preselected source of every addon matched at High or Certain and not yet
+/// confirmed. Medium matches are left for the user to look at one by one.
+#[tauri::command]
+async fn confirm_all_addon_sources(
+    app: AppHandle,
+    folder: String,
+) -> Result<Vec<AddonReview>, String> {
+    let checked = checked_reviews(&app);
+    with_store(&app, move |store, _| {
+        let picks: Vec<(String, addonium_core::Proposal)> =
+            current_reviews_for(store, &checked, &folder)?
+                .into_iter()
+                .filter(AddonReview::confirmable_in_bulk)
+                .filter_map(|r| r.preselected_proposal().cloned().map(|p| (r.addon, p)))
+                .collect();
+        for (addon, p) in picks {
+            store
+                .confirm_mapping(&folder, &addon, p.source, &p.project_id, p.matched_by)
+                .map_err(|e| e.to_string())?;
+        }
+        current_reviews_for(store, &checked, &folder)
+    })
+    .await
+}
+
+/// Forgets where an addon comes from: its mappings are removed, and it's no longer managed.
+#[tauri::command]
+async fn forget_addon_source(
+    app: AppHandle,
+    folder: String,
+    addon: String,
+) -> Result<Vec<AddonReview>, String> {
+    let checked = checked_reviews(&app);
+    with_store(&app, move |store, _| {
+        store
+            .forget_mappings(&folder, &addon)
+            .map_err(|e| e.to_string())?;
+        current_reviews_for(store, &checked, &folder)
+    })
+    .await
+}
+
+/// Opens a source page in the default browser; a user click triggers it. Only two kinds of URL
+/// are accepted (validated IPC input): the exact formats the scan generates from TOC IDs (Wago,
+/// WoWInterface), and an `https` project page exactly as a source returned it in this session's
+/// check (CurseForge, whose page addresses aren't derivable from an ID).
 #[tauri::command]
 fn open_source_link(app: AppHandle, url: String) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
-    if !addonium_toc::is_source_url(&url) {
+    let from_check = || {
+        url.starts_with("https://")
+            && checked_reviews(&app).lock().is_ok_and(|checked| {
+                checked
+                    .values()
+                    .flatten()
+                    .flat_map(|r| &r.proposals)
+                    .any(|p| p.url.as_deref() == Some(url.as_str()))
+            })
+    };
+    if !addonium_toc::is_source_url(&url) && !from_check() {
         return Err("not a source page link".to_owned());
     }
     app.opener()
@@ -798,6 +1046,7 @@ pub fn run() {
             }
             app.manage(Arc::new(Mutex::new(store)));
             app.manage(Arc::new(Mutex::new(ScanCache::default())));
+            app.manage(CheckedReviews::default());
             app.manage(open_secrets()?);
             Ok(())
         })
@@ -813,6 +1062,11 @@ pub fn run() {
             last_update_check,
             addons_last_checked,
             set_addon_ignored,
+            check_addons,
+            addon_reviews,
+            confirm_addon_source,
+            confirm_all_addon_sources,
+            forget_addon_source,
             install_update,
             source_setup,
             reconcile_sources,

@@ -6,10 +6,12 @@
 ## Planned pages
 
 - [ ] Installing the app on macOS
-- [ ] First launch: connecting your addon sources
-    - [ ] Getting a CurseForge API key
-    - [ ] Getting a Wago Addons API key
+- [x] [First launch: connecting your addon sources](sources.md)
+    - [x] Getting a CurseForge API key
+    - [x] Getting a Wago Addons API key
     - [ ] Optional: a GitHub token for higher rate limits
+- [x] [Your preferences](preferences.md): update checks, backups, sync folder
+- [x] [Switching from WowUp](switching-from-wowup.md)
 - [x] [Finding your WoW installation](finding-your-game.md)
 - [x] [Your existing addons](your-addons.md)
 - [ ] Adopting addons you already have

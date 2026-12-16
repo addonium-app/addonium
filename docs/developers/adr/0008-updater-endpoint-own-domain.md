@@ -25,7 +25,8 @@ render its download page.
   same data.
 - Release binaries stay on GitHub Releases (ADR-0007). Only the manifest moves.
 - The website redeploys when a release is published. The release process triggers its deploy
-  workflow: `gh workflow run` in the interim local process, and a dispatch from Codemagic later.
+  workflow: `gh workflow run` in the interim local process, and a dispatch from the release workflow
+  on GitHub Actions (ADR-0011).
   A daily scheduled build and manual runs are safety nets.
 - If there is no release, or a release lacks valid updater assets, **no manifest is published**
   (HTTP 404). The app treats a failed check as "no update" and stays quiet.

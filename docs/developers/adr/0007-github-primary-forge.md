@@ -1,6 +1,6 @@
 # ADR-0007: GitHub as primary forge
 
-- **Status:** Accepted; the updater-manifest location is superseded by [ADR-0008](0008-updater-endpoint-own-domain.md)
+- **Status:** Accepted (the Codemagic notes are superseded by ADR-0011); the updater-manifest location is superseded by [ADR-0008](0008-updater-endpoint-own-domain.md)
 - **Date:** 2026-12-15
 
 ## Context
@@ -27,6 +27,7 @@ towards a public home:
   milestones, pull requests and releases. Tracking is driven with the `gh` CLI.
 - Lint, test and docs CI runs on GitHub Actions (Linux). macOS build, signing and notarization stay
   on Codemagic; ADR-0004 is unchanged.
+  *Superseded by ADR-0011: macOS release builds also run on GitHub Actions.*
 - Releases are published on GitHub Releases: the `.dmg`, the updater bundles and signatures, and a
   `latest.json` manifest in the format the Tauri updater and `tauri-action` use. A Homebrew cask can
   point at the same URLs.
