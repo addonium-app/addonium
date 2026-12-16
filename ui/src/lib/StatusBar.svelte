@@ -182,7 +182,7 @@
     aria-describedby="update-notes"
   >
     <h2 id="update-title">Addonium {upd.update.version} is available</h2>
-    <p class="current">You have {version}.</p>
+    <p class="installed">You have {version}.</p>
     <div class="notes" id="update-notes">
       {upd.update.notes ?? 'No release notes were published for this version.'}
     </div>
@@ -239,14 +239,6 @@
     height: 20px;
     line-height: 1;
     white-space: nowrap;
-  }
-
-  /* Optical alignment: the text is mostly lowercase, so its visual centre sits about 1px
-     below its box's centre; an exactly centred icon looks too high (measured in WebKit, #133).
-     `top`, not a transform: the spinner animates its transform. */
-  .chip-body > [aria-hidden='true'] {
-    position: relative;
-    top: 1px;
   }
 
   button.chip:hover:not(:disabled) {
@@ -353,7 +345,8 @@
     font-size: 15px;
   }
 
-  .current,
+  /* Not `.current`: that's also the up-to-date icon's state class, which this margin lifted. */
+  .installed,
   .hint {
     margin: 0 0 8px;
     font-size: 12px;
