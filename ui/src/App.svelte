@@ -9,6 +9,7 @@
   import LauncherPane from './lib/LauncherPane.svelte'
   import Onboarding from './lib/Onboarding.svelte'
   import SettingsPane from './lib/SettingsPane.svelte'
+  import Toasts from './lib/Toasts.svelte'
   import markUrl from './lib/brand/mark-symbol.svg'
   import { getAppInfo, onboardingState, setOnboardingCompleted, type AppInfo } from './lib/api'
 
@@ -160,3 +161,5 @@
     </main>
   </div>
 {/if}
+
+<Toasts />

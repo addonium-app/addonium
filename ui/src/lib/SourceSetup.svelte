@@ -14,6 +14,7 @@
     type Source,
     type SourceState,
   } from './api'
+  import { toast } from './toast.svelte'
 
   interface Props {
     /** Called whenever the sources change (for example, to enable Continue). */
@@ -81,7 +82,8 @@
   let keyInput = $state('')
   let replacing = $state(false)
   let busy = $state(false)
-  let message = $state<{ kind: 'ok' | 'error'; text: string } | null>(null)
+  /** An error to show next to the controls; confirmations are toasts. */
+  let error = $state<string | null>(null)
 
   const current = $derived(states.find((s) => s.source === selected))
 
@@ -101,7 +103,7 @@
     selected = source
     keyInput = ''
     replacing = false
-    message = null
+    error = null
   }
 
   onMount(async () => {
@@ -110,19 +112,19 @@
       const first = states.find((s) => s.available)
       if (first) selected = first.source
     } catch {
-      message = { kind: 'error', text: 'Couldn’t read your sources.' }
+      error = 'Couldn’t read your sources.'
     }
   })
 
   async function run(action: () => Promise<SourceState[]>, ok?: string) {
     busy = true
-    message = null
+    error = null
     try {
       update(await action())
-      if (ok) message = { kind: 'ok', text: ok }
+      if (ok) toast(ok)
       return true
     } catch (e) {
-      message = { kind: 'error', text: typeof e === 'string' ? e : 'Something went wrong.' }
+      error = typeof e === 'string' ? e : 'Something went wrong.'
       return false
     } finally {
       busy = false
@@ -278,11 +280,10 @@
         {/if}
       {/if}
 
-      {#if message}
-        <p class={message.kind} role={message.kind === 'error' ? 'alert' : 'status'}>
-          {message.text}
-        </p>
-      {:else if current.hasKey && !replacing && current.key !== 'none'}
+      {#if error}
+        <p class="error" role="alert">{error}</p>
+      {/if}
+      {#if current.hasKey && !replacing && current.key !== 'none'}
         <p class="saved">A key is stored securely on this computer.</p>
       {/if}
       {#if current.available && current.hasKey && !replacing && current.key !== 'none'}
@@ -494,14 +495,9 @@
     margin-top: 6px;
   }
 
-  /* Same place as the success message it replaces. */
+  /* The stored key's state, under the on/off switch. */
   .saved {
     color: var(--muted);
-    margin-top: 12px;
-  }
-
-  .ok {
-    color: var(--accent);
     margin-top: 12px;
   }
 
