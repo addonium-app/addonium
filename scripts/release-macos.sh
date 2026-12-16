@@ -96,6 +96,10 @@ ci_keychain() {
   security import "$p12" -k "$KEYCHAIN" -f pkcs12 -P "$APPLE_CERTIFICATE_PASSWORD" \
     -T /usr/bin/codesign >/dev/null
   rm -f "$p12"
+  # Exported without its private key (for example from the System keychain, where only the
+  # certificate is), it can't sign; say so instead of failing later in the key access list.
+  [[ "$(security find-identity -p codesigning "$KEYCHAIN")" =~ [1-9][0-9]*\ identit ]] ||
+    die "APPLE_CERTIFICATE has no private key: export the identity (certificate + key) from the login keychain's My Certificates (signing.md)"
   # A .p12 exported from Keychain Access may already include the intermediate; importing it
   # again fails ("already exists"), so only add it when it's missing.
   local present
