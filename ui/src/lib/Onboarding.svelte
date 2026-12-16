@@ -4,6 +4,7 @@
   import Globe from '@lucide/svelte/icons/globe'
   import KeyRound from '@lucide/svelte/icons/key-round'
   import PackageCheck from '@lucide/svelte/icons/package-check'
+  import ShieldCheck from '@lucide/svelte/icons/shield-check'
   import lockupDark from './brand/lockup-dark.svg'
   import lockupLight from './brand/lockup-light.svg'
   import SourceSetup from './SourceSetup.svelte'
@@ -186,10 +187,21 @@
                 Some sources need a free <strong>key</strong> from your account there, so Addonium can
                 ask on your behalf. You’ll set that up next; it takes a minute.
               </p>
+              <p>Your keys are stored securely on this computer, in your system’s keychain.</p>
+            </div>
+          </section>
+          <section class="feature flip">
+            <span class="art amber" aria-hidden="true">
+              <ShieldCheck size={44} strokeWidth={1.6} />
+            </span>
+            <div>
+              <h2>Nothing sent behind your back</h2>
               <p>
-                Your keys are stored securely on this computer, in your system’s keychain. Addonium
-                only contacts these sites when you ask it to, and sends nothing else.
+                Addonium makes no unnecessary network calls. It only goes online when you ask it to,
+                or for something you’ve switched on yourself in Settings, like checking for Addonium
+                updates.
               </p>
+              <p>No tracking, no analytics, nothing sent anywhere else.</p>
             </div>
           </section>
         </div>

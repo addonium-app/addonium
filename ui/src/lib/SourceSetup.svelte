@@ -267,6 +267,7 @@
           <div class="field">
             <input
               id="key-{current.source}"
+              aria-describedby="key-note-{current.source}"
               type="password"
               autocomplete="off"
               spellcheck="false"
@@ -277,7 +278,10 @@
               {busy ? 'Verifying…' : 'Verify'}
             </button>
           </div>
-          <p class="private">This key is tied to your account; keep it private.</p>
+          <p class="private" id="key-note-{current.source}">
+            This key is tied to your account; keep it private. It’s stored securely in your system’s
+            keychain.
+          </p>
         </form>
         {#if replacing}
           <button class="link" onclick={() => (replacing = false)}>Keep the saved key</button>
