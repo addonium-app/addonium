@@ -12,17 +12,20 @@
       <span class="icon" aria-hidden="true">
         {#if t.kind === 'error'}<CircleAlert size={18} />{:else}<CircleCheck size={18} />{/if}
       </span>
-      {#if t.action}
-        {@const action = t.action}
-        <button
-          class="text action"
-          onclick={() => {
-            dismissToast(t.id)
-            action()
-          }}
-        >
-          {t.text}
-        </button>
+      {#if t.link}
+        {@const link = t.link}
+        {@const at = t.text.indexOf(link.phrase)}
+        <span class="text">
+          {t.text.slice(0, at)}<button
+            class="link"
+            onclick={() => {
+              dismissToast(t.id)
+              link.run()
+            }}
+          >
+            {link.phrase}
+          </button>{t.text.slice(at + link.phrase.length)}
+        </span>
       {:else}
         <span class="text">{t.text}</span>
       {/if}
@@ -71,16 +74,20 @@
     white-space: pre-line;
   }
 
-  button.action {
+  /* Only the linked phrase is clickable. */
+  .text button.link {
+    display: inline;
     width: auto;
     height: auto;
     padding: 0;
-    text-align: left;
+    border-radius: 0;
     font: inherit;
+    font-weight: 600;
     opacity: 1;
+    color: inherit;
     text-decoration: underline;
-    text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
     text-underline-offset: 3px;
+    cursor: pointer;
   }
 
   .icon {

@@ -8,8 +8,14 @@ export interface Toast {
   id: number
   text: string
   kind: ToastKind
-  /** Clicking the message does this (and closes the toast). */
-  action?: () => void
+  /** A phrase of `text` shown as a link; clicking it runs `run` and closes the toast. */
+  link?: ToastLink
+}
+
+export interface ToastLink {
+  /** Must appear in the toast's text, for example "Settings → Sources". */
+  phrase: string
+  run: () => void
 }
 
 /** How long a toast stays, in milliseconds. */
@@ -31,10 +37,10 @@ export function dismissToast(id: number) {
 export function toast(
   text: string,
   kind: ToastKind = 'success',
-  { persistent = false, action }: { persistent?: boolean; action?: () => void } = {},
+  { persistent = false, link }: { persistent?: boolean; link?: ToastLink } = {},
 ) {
   const id = nextId++
-  toasts.push({ id, text, kind, ...(action ? { action } : {}) })
+  toasts.push({ id, text, kind, ...(link && text.includes(link.phrase) ? { link } : {}) })
   if (!persistent) {
     setTimeout(() => {
       dismissToast(id)

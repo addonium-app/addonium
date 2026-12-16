@@ -118,7 +118,10 @@
         toast(
           `Source ${sourceName[source]} was turned off because its key is missing.\nAdd it again in Settings → Sources.`,
           'error',
-          { persistent: true, ...(inApp ? { action: openSourcesSettings } : {}) },
+          {
+            persistent: true,
+            ...(inApp ? { link: { phrase: 'Settings → Sources', run: openSourcesSettings } } : {}),
+          },
         )
       }
     } catch {
