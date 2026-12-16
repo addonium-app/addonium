@@ -3,6 +3,7 @@ import type { ConfirmedSource } from "./ConfirmedSource";
 import type { LocalStatus } from "./LocalStatus";
 import type { Proposal } from "./Proposal";
 import type { Source } from "./Source";
+import type { UpdateCheck } from "./UpdateCheck";
 
 /**
  * One installed addon's matching outcome and confirmation state.
@@ -26,6 +27,10 @@ preselected: Source | null,
  * they weren't chosen.
  */
 withheldAbove: Array<Source>, local: LocalStatus, confirmed: ConfirmedSource | null, 
+/**
+ * The update check for the confirmed source, from this session's last check.
+ */
+update: UpdateCheck | null, 
 /**
  * Source repositories listed by projects that withhold the addon: where the same addon may
  * be available elsewhere (GitHub, #92).

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import ChevronRight from '@lucide/svelte/icons/chevron-right'
+  import CircleHelp from '@lucide/svelte/icons/circle-help'
   import ExternalLink from '@lucide/svelte/icons/external-link'
   import LoaderCircle from '@lucide/svelte/icons/loader-circle'
   import Package from '@lucide/svelte/icons/package'
@@ -22,6 +23,7 @@
     launcherGames,
     openSourceLink,
     type AddonCheck,
+    type AddonStatus,
     type AddonReview,
     type AddonScan,
     type GameVersion,
@@ -56,6 +58,8 @@
   /** Whether this game version was checked this session, so an empty review means "not found". */
   let checkedNow = $state(false)
   let checking = $state(false)
+  /** Rows the running check hasn't finished with yet. */
+  let waiting = $state<Record<string, true>>({})
   /** An addon whose source is being confirmed or forgotten. */
   let saving = $state<string | null>(null)
   /** The proposal picked in each addon's source menu (`source:projectId`), when changed. */
@@ -101,31 +105,71 @@
     }).length,
   )
 
+  /** Unconfirmed matches that need the user to look at them: not sure enough for Confirm all. */
+  const toReview = $derived(
+    (scan?.addons ?? []).filter((a) => {
+      const r = reviews[a.id]
+      return (
+        !a.ignored &&
+        r !== undefined &&
+        r.confirmed === null &&
+        r.preselected !== null &&
+        !bulkReady(r)
+      )
+    }).length,
+  )
+
   const displayTitle = (a: InstalledAddon) => matchedProject(reviews[a.id])?.name ?? a.title
 
   function outcome(result: AddonCheck): string {
     const n = result.reviews.length
     if (n === 0) return 'There are no addons to check.'
+    const updates = result.reviews.filter((r) => r.update?.status === 'updateAvailable').length
     const unconfirmed = result.reviews.filter((r) => r.confirmed === null)
-    if (unconfirmed.length === 0) return `Checked ${plural(n, 'addon')}. All of them are confirmed.`
     const ready = unconfirmed.filter(bulkReady).length
     const unsure = unconfirmed.filter((r) => r.preselected !== null && !bulkReady(r)).length
     const missing = unconfirmed.filter((r) => r.preselected === null).length
     const parts = [
+      updates ? `${plural(updates, 'update')} available` : '',
       ready ? `${String(ready)} ready to confirm` : '',
       unsure ? `${String(unsure)} to look at` : '',
       missing ? `${String(missing)} not found` : '',
     ].filter(Boolean)
+    if (parts.length === 0) return `Checked ${plural(n, 'addon')}. Everything is up to date.`
     return `Checked ${plural(n, 'addon')}: ${parts.join(', ')}.`
   }
+
+  /** The row's icon: a confirmed addon's update check, where it says more than the scan. */
+  function rowStatus(a: InstalledAddon, r: AddonReview | undefined): AddonStatus {
+    const update = a.ignored ? undefined : r?.update?.status
+    if (update === 'updateAvailable') return 'updateAvailable'
+    // An out-of-date interface still matters when the latest release is installed.
+    if (update === 'upToDate' && a.status !== 'outOfDate') return 'upToDate'
+    return a.status
+  }
+
+  const updateCount = $derived(
+    (scan?.addons ?? []).filter((a) => rowStatus(a, reviews[a.id]) === 'updateAvailable').length,
+  )
+
+  const channelName = { stable: '', beta: 'beta ', alpha: 'alpha ' } as const
 
   /** Matches this game version's addons to their sources; the user clicked the check button. */
   async function check() {
     const folder = selected
     if (!folder || checking) return
     checking = true
+    waiting = Object.fromEntries(
+      (scan?.addons ?? []).filter((a) => !a.ignored).map((a) => [a.id, true] as const),
+    )
     try {
-      const result = await checkAddons(folder)
+      const result = await checkAddons(folder, ({ review, pending }) => {
+        if (selected !== folder) return
+        reviews[review.addon] = review
+        if (!pending) {
+          waiting = Object.fromEntries(Object.entries(waiting).filter(([k]) => k !== review.addon))
+        }
+      })
       const list = await addonReviews(folder)
       if (selected !== folder) return
       lastChecked = result.checkedMs
@@ -143,6 +187,7 @@
       toast(typeof e === 'string' ? e : 'Couldn’t check the addons. Try again.', 'error')
     } finally {
       checking = false
+      waiting = {}
     }
   }
 
@@ -388,9 +433,8 @@
       {plural(scan.addons.length, 'addon')}{#if ignoredCount > 0}&nbsp;({ignoredCount} ignored){/if}{#if showAdvanced}
         · {plural(folderCount, 'folder')}{/if}
       {#if query && filtered.length !== scan.addons.length}· {filtered.length} shown{/if}
-      {#if toConfirm > 0}
-        · {plural(toConfirm, 'sure match', 'sure matches')} to confirm
-        <button class="inline" disabled={saving !== null} onclick={confirmAll}>Confirm all</button>
+      {#if updateCount > 0}
+        · {plural(updateCount, 'update')} available
       {/if}
       <button class="check" disabled={checking} onclick={check} aria-live="polite">
         {#if checking}
@@ -406,6 +450,41 @@
         {/if}
       </button>
     </p>
+    {#if toConfirm > 0 || toReview > 0}
+      <div class="confirm-banner" role="status">
+        <CircleHelp size={18} aria-hidden="true" />
+        <div class="banner-text">
+          <strong>
+            {#if toConfirm > 0}
+              Addonium found where {plural(toConfirm, 'addon')}
+              {toConfirm === 1 ? 'comes' : 'come'} from.
+            {:else}
+              Some addons need you to choose where they come from.
+            {/if}
+          </strong>
+          <span>
+            Confirm sources so Addonium can tell you about updates.
+            {#if toReview > 0}
+              {plural(toReview, 'addon')}
+              {toReview === 1 ? 'needs' : 'need'} a look: open
+              {toReview === 1 ? 'it' : 'one'} (dashed source) to choose.
+            {:else}
+              To check one first, open it in the list.
+            {/if}
+          </span>
+        </div>
+        {#if toConfirm > 0}
+          <button
+            class="primary"
+            disabled={saving !== null || checking}
+            title={checking ? 'Available when the check finishes' : undefined}
+            onclick={confirmAll}
+          >
+            Confirm {toConfirm === 1 ? 'it' : `all ${String(toConfirm)}`}
+          </button>
+        {/if}
+      </div>
+    {/if}
     {#if linkError}<p class="error" role="alert">{linkError}</p>{/if}
     {#if ignoreError}<p class="error" role="alert">{ignoreError}</p>{/if}
     <div class="list">
@@ -424,7 +503,13 @@
           <li class:ignored={a.ignored}>
             <details ontoggle={revealDetails}>
               <summary class="row">
-                <StatusIcon status={a.status} />
+                {#if checking && waiting[a.id]}
+                  <span class="spin row-spin" title="Checking…">
+                    <LoaderCircle size={18} aria-label="Checking" />
+                  </span>
+                {:else}
+                  <StatusIcon status={rowStatus(a, r)} />
+                {/if}
                 <span class="title">
                   <span class="disclosure" aria-hidden="true"><ChevronRight size={14} /></span>
                   {displayTitle(a)}
@@ -434,7 +519,9 @@
                   {/if}
                 </span>
                 <span class="cell">{a.version ?? '—'}</span>
-                <span class="cell">{date(a.updatedAtSourceMs)}</span>
+                <span class="cell">
+                  {date(r?.update?.latest?.releasedMs ?? a.updatedAtSourceMs)}
+                </span>
                 <span class="cell">{date(a.updatedLocallyMs)}</span>
                 <span class="cell">
                   {#if r?.confirmed}
@@ -471,7 +558,88 @@
                 {/if}
                 {#if !a.ignored}
                   <div class="origin">
-                    <h3>Where it comes from</h3>
+                    <div class="origin-text">
+                      <h3>Where it comes from</h3>
+                      {#if r && r.proposals.length}
+                        {@const shown = shownProposal(r)}
+                        {#if shown}
+                          <p class="hint">
+                            {#if r.confirmed && proposalKey(r.confirmed) === proposalKey(shown)}
+                              <strong>Confirmed.</strong>
+                            {/if}
+                            {confidenceText[shown.confidence]}
+                            {#if shown.withheld}
+                              Its author doesn’t let other apps download it from {sourceName[
+                                shown.source
+                              ]}, so Addonium can’t update it from there.
+                            {/if}
+                          </p>
+                        {/if}
+                        {#if r.withheldAbove.length && r.preselected}
+                          <p class="muted hint">
+                            {r.withheldAbove.map((s) => sourceName[s]).join(' and ')}
+                            {r.withheldAbove.length === 1 ? 'isn’t' : 'aren’t'} suggested first: the author
+                            doesn’t let other apps download it there.
+                          </p>
+                        {:else if !r.preselected}
+                          <p class="muted hint">
+                            None of your sources can deliver it: its author only allows downloads on
+                            the site itself.
+                          </p>
+                        {/if}
+                      {:else if r?.confirmed}
+                        <p class="hint">
+                          <strong>Confirmed:</strong>
+                          {sourceName[r.confirmed.source]}
+                          <span class="muted">(project {r.confirmed.projectId})</span>.
+                          <span class="muted">Check for updates to see its latest release.</span>
+                        </p>
+                      {:else if checkedNow}
+                        <p class="muted hint">
+                          None of your sources has it. Searching for it by hand comes in a later
+                          update.
+                        </p>
+                      {:else}
+                        <p class="muted hint">
+                          Check for updates (top right) to find where it comes from.
+                        </p>
+                      {/if}
+                      {#if r?.update}
+                        {@const u = r.update}
+                        {@const when =
+                          u.latest?.releasedMs != null ? ` (${date(u.latest.releasedMs)})` : ''}
+                        <p class="hint">
+                          {#if !u.latest}
+                            {sourceName[u.source]} has no release for this game version on this addon’s
+                            channel.
+                          {:else if u.status === 'upToDate'}
+                            Up to date with the latest {channelName[u.latest.channel]}release,
+                            <strong>{u.latest.version}</strong>{when}.
+                          {:else if u.status === 'updateAvailable'}
+                            <span class="update">Update available:</span>
+                            <strong>{u.latest.version}</strong>{when}. Installing it comes in a
+                            later update.
+                          {:else}
+                            Latest {channelName[u.latest.channel]}release:
+                            <strong>{u.latest.version}</strong>{when}. Addonium can’t tell whether
+                            you have it.
+                          {/if}
+                          {#if u.latest?.withheld}
+                            Its author doesn’t let other apps download it from {sourceName[
+                              u.source
+                            ]}.
+                          {/if}
+                        </p>
+                      {:else if r?.confirmed && r.proposals.length}
+                        <p class="muted hint">Check again to see its latest release.</p>
+                      {/if}
+                      {#if r?.local.kind === 'modifiedLocally'}
+                        <p class="hint warn">
+                          These files don’t match any release on your sources: they were edited, or
+                          come from somewhere else. Addonium won’t replace them without asking you.
+                        </p>
+                      {/if}
+                    </div>
                     {#if r && r.proposals.length}
                       {@const shown = shownProposal(r)}
                       <div class="pick">
@@ -494,73 +662,27 @@
                         {#if shown && !(r.confirmed && proposalKey(r.confirmed) === proposalKey(shown))}
                           <button
                             class="primary"
-                            disabled={saving !== null}
+                            disabled={saving !== null || checking}
                             onclick={() => confirm(a.id, shown)}
                           >
                             {r.confirmed ? 'Use this source' : 'Confirm'}
                           </button>
                         {/if}
                         {#if r.confirmed}
-                          <button disabled={saving !== null} onclick={() => forget(a.id)}>
+                          <button
+                            disabled={saving !== null || checking}
+                            onclick={() => forget(a.id)}
+                          >
                             Forget
                           </button>
                         {/if}
                       </div>
-                      {#if shown}
-                        <p class="muted hint">
-                          {#if r.confirmed && proposalKey(r.confirmed) === proposalKey(shown)}
-                            Confirmed.
-                          {/if}
-                          {confidenceText[shown.confidence]}
-                          {#if shown.withheld}
-                            Its author doesn’t let other apps download it from {sourceName[
-                              shown.source
-                            ]}, so Addonium can’t update it from there.
-                          {/if}
-                        </p>
-                      {/if}
-                      {#if r.withheldAbove.length && r.preselected}
-                        <p class="muted hint">
-                          {r.withheldAbove.map((s) => sourceName[s]).join(' and ')}
-                          {r.withheldAbove.length === 1 ? 'isn’t' : 'aren’t'} suggested first: the author
-                          doesn’t let other apps download it there.
-                        </p>
-                      {:else if !r.preselected}
-                        <p class="muted hint">
-                          None of your sources can deliver it: its author only allows downloads on
-                          the site itself.
-                        </p>
-                      {/if}
                     {:else if r?.confirmed}
                       <div class="pick">
-                        <span>
-                          {sourceName[r.confirmed.source]}
-                          <span class="muted">(project {r.confirmed.projectId})</span>
-                        </span>
-                        <button disabled={saving !== null} onclick={() => forget(a.id)}>
+                        <button disabled={saving !== null || checking} onclick={() => forget(a.id)}>
                           Forget
                         </button>
                       </div>
-                      <p class="muted hint">Confirmed. Check for updates to see more.</p>
-                    {:else if checkedNow}
-                      <p class="muted hint">
-                        None of your sources has it. Searching for it by hand comes in a later
-                        update.
-                      </p>
-                    {:else}
-                      <p class="muted hint">
-                        Check for updates (top right) to find where it comes from.
-                      </p>
-                    {/if}
-                    {#if r?.local.kind === 'modifiedLocally'}
-                      <p class="hint warn">
-                        These files don’t match any release on your sources: they were edited, or
-                        come from somewhere else. Addonium won’t replace them without asking you.
-                      </p>
-                    {:else if r?.local.kind === 'release'}
-                      <p class="muted hint">
-                        Installed: {r.local.version} from {sourceName[r.local.source]}.
-                      </p>
                     {/if}
                   </div>
                 {/if}
@@ -705,14 +827,9 @@
     cursor: progress;
   }
 
-  .inline {
-    font: inherit;
-    color: var(--accent);
-    background: none;
-    border: 0;
-    padding: 0 2px;
-    cursor: pointer;
-    text-decoration: underline;
+  .row-spin {
+    justify-self: center;
+    color: var(--muted);
   }
 
   .spin {
@@ -732,8 +849,77 @@
     }
   }
 
+  /* Text on the left, the source controls on the right; they stack when the pane is narrow. */
   .origin {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px 24px;
     margin: 12px 0 4px;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+  }
+
+  .origin-text {
+    flex: 1 1 320px;
+    min-width: 0;
+  }
+
+  .origin-text > :first-child + .hint {
+    margin-top: 0;
+  }
+
+  .origin .update {
+    color: #b9770e;
+    font-weight: 600;
+  }
+
+  .confirm-banner {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 0 0 10px;
+    padding: 10px 12px;
+    border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--accent) 9%, transparent);
+    font-size: 13px;
+  }
+
+  .confirm-banner > :global(svg) {
+    flex: none;
+    color: var(--accent);
+  }
+
+  .banner-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .banner-text span {
+    color: var(--muted);
+  }
+
+  .confirm-banner button {
+    flex: none;
+    font: inherit;
+    font-weight: 600;
+    padding: 6px 14px;
+    border-radius: 7px;
+    border: 1px solid var(--accent);
+    background: var(--accent);
+    color: white;
+    cursor: pointer;
+  }
+
+  .confirm-banner button:disabled {
+    opacity: 0.6;
+    cursor: default;
   }
 
   .origin h3 {

@@ -4,7 +4,7 @@
 
 use serde::Serialize;
 
-use crate::{Confidence, MatchedBy, Source};
+use crate::{Channel, Confidence, MatchedBy, Source};
 
 /// A source project matching proposes for an addon: the best candidate on one source.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -46,8 +46,45 @@ pub struct ConfirmedSource {
     pub project_id: String,
 }
 
+/// The newest release on the addon's channel at its confirmed source.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct LatestRelease {
+    pub version: String,
+    /// When it was released, in milliseconds since the Unix epoch.
+    pub released_ms: Option<f64>,
+    pub channel: Channel,
+    /// The author withholds it from third-party downloads on this source (hard rule 6): it can
+    /// be reported, not installed from there.
+    pub withheld: bool,
+}
+
+/// Whether the installed addon is the latest release on its channel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub enum UpdateStatus {
+    UpToDate,
+    UpdateAvailable,
+    /// The installed files can't be compared: modified locally, no version to go by, or no
+    /// release on the channel.
+    Unknown,
+}
+
+/// An update check for one confirmed addon, against the source and project it was checked at.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct UpdateCheck {
+    pub source: Source,
+    pub project_id: String,
+    pub latest: Option<LatestRelease>,
+    pub status: UpdateStatus,
+}
+
 /// One installed addon's matching outcome and confirmation state.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct AddonReview {
@@ -63,6 +100,14 @@ pub struct AddonReview {
     pub withheld_above: Vec<Source>,
     pub local: LocalStatus,
     pub confirmed: Option<ConfirmedSource>,
+    /// The update check for the confirmed source, from this session's last check.
+    pub update: Option<UpdateCheck>,
+    /// Update checks this session's last check prepared: for the confirmed source and for the
+    /// preselected one, so confirming the preselected source shows its update at once. Kept
+    /// in the backend only.
+    #[serde(skip)]
+    #[cfg_attr(test, ts(skip))]
+    pub prepared_updates: Vec<UpdateCheck>,
     /// Source repositories listed by projects that withhold the addon: where the same addon may
     /// be available elsewhere (GitHub, #92).
     pub source_code_hints: Vec<String>,
@@ -105,6 +150,17 @@ pub struct SourceFailure {
     pub message: String,
 }
 
+/// One addon's review, sent while a check runs as soon as it's known, so the list fills in row
+/// by row. The check's final [`AddonCheck`] is authoritative.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct CheckProgress {
+    pub review: AddonReview,
+    /// Its latest release is still being looked up; another message follows when it's found.
+    pub pending: bool,
+}
+
 /// The outcome of checking one game version's addons.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -141,6 +197,8 @@ mod tests {
             withheld_above: vec![],
             local: LocalStatus::Unknown,
             confirmed: None,
+            update: None,
+            prepared_updates: vec![],
             source_code_hints: vec![],
         }
     }

@@ -907,10 +907,26 @@ pub async fn match_addons(
     imported: &[ImportedRecord],
     order: &[Source],
 ) -> MatchReport {
+    match_addons_progressively(clients, family, addons, imported, order, &|_| {}).await
+}
+
+/// [`match_addons`], reporting each addon's match as soon as it's settled: right after
+/// gathering for addons that need no name search, and as each search returns for the others.
+pub async fn match_addons_progressively(
+    clients: &Clients,
+    family: ClientFamily,
+    addons: &[AddonInput],
+    imported: &[ImportedRecord],
+    order: &[Source],
+    on_match: &(dyn Fn(&AddonMatch) + Sync),
+) -> MatchReport {
     use futures_util::stream::{self, StreamExt};
 
     let (mut ev, mut failures) = gather(clients, family, addons, imported).await;
     let first = decide(addons, &ev, order);
+    for settled in first.iter().filter(|m| !m.needs_search()) {
+        on_match(settled);
+    }
 
     // Sources that failed during gathering aren't searched.
     let failed: HashSet<Source> = failures.iter().map(|(s, _)| *s).collect();
@@ -921,7 +937,7 @@ pub async fn match_addons(
         .filter(|(_, result)| result.needs_search())
         .map(|(addon, _)| (addon, search_text(addon)))
         .collect();
-    let searched: Vec<(String, Vec<SearchOutcome>)> = stream::iter(needing)
+    let mut searched = stream::iter(needing)
         .map(|(addon, text)| async move {
             let (cf, wago, wowi) = futures_util::join!(
                 async {
@@ -954,10 +970,9 @@ pub async fn match_addons(
                 [cf, wago, wowi].into_iter().flatten().collect(),
             )
         })
-        .buffer_unordered(CONCURRENCY)
-        .collect()
-        .await;
-    for (addon, outcomes) in searched {
+        .buffer_unordered(CONCURRENCY);
+    while let Some((addon, outcomes)) = searched.next().await {
+        let outcomes: Vec<SearchOutcome> = outcomes;
         let mut found = Vec::new();
         for (source, outcome) in outcomes {
             match outcome {
@@ -969,7 +984,10 @@ pub async fn match_addons(
                 }
             }
         }
-        ev.searched.insert(addon, found);
+        ev.searched.insert(addon.clone(), found);
+        if let Some(input) = addons.iter().find(|a| a.addon == addon) {
+            on_match(&decide_one(input, &ev, order));
+        }
     }
 
     MatchReport {
@@ -1668,6 +1686,78 @@ mod flow {
         assert!(
             matches!(&m.local, LocalState::Release { project_id, .. } if project_id == "900101")
         );
+    }
+
+    #[tokio::test]
+    async fn a_check_reports_each_addon_as_it_goes() {
+        let cf_server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/v1/fingerprints/1"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "data": { "exactMatches": [], "partialMatches": [] }
+            })))
+            .mount(&cf_server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/v1/mods"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(fixture("curseforge", "mods.json")),
+            )
+            .mount(&cf_server)
+            .await;
+        Mock::given(path("/v1/mods/900101/files"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(fixture("curseforge", "files.json")),
+            )
+            .mount(&cf_server)
+            .await;
+        let clients = Clients {
+            curseforge: Some(
+                Curseforge::with_base_url(&cf_server.uri(), Secret::new("synthetic-key-123"))
+                    .expect("cf"),
+            ),
+            wowinterface: None,
+            wago: None,
+        };
+        let addons = [(
+            input(
+                "ExampleBossTimers",
+                &[
+                    ("ExampleBossTimers", Some(111)),
+                    ("ExampleBossTimers_Options", Some(222)),
+                ],
+                SourceIdList {
+                    curseforge: Some("900101".into()),
+                    ..SourceIdList::default()
+                },
+            ),
+            None,
+        )];
+        let seen = std::sync::Mutex::new(Vec::new());
+        let run = crate::check(
+            &clients,
+            crate::CheckScope {
+                game_folder: "_retail_",
+                family: ClientFamily::Forever,
+                addons: &addons,
+                imported: &[],
+                order: &addonium_core::DEFAULT_SOURCE_ORDER,
+                mappings: &[],
+            },
+            &|p| seen.lock().expect("lock").push(p),
+        )
+        .await;
+        let seen = seen.into_inner().expect("lock");
+        // Matched first, its release lookup still under way; then again once it returned.
+        assert_eq!(
+            seen.iter().map(|p| p.pending).collect::<Vec<_>>(),
+            vec![true, false]
+        );
+        assert_eq!(seen[0].review.preselected, Some(Source::Curseforge));
+        assert!(seen[0].review.prepared_updates.is_empty());
+        assert_eq!(seen[1].review.prepared_updates.len(), 1);
+        // The last message matches the final result.
+        assert_eq!(seen[1].review, run.reviews[0]);
     }
 
     #[tokio::test]

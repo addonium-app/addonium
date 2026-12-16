@@ -212,6 +212,35 @@ The app's commands:
 - `open_source_link` also opens a project page that session's check returned, such as a
   CurseForge page, whose address can't be built from an ID.
 
+**Update availability** (`addonium_matching::updates`, #20 slice 2): `addonium_matching::check`
+runs matching and then fetches recent releases (`SourceClient::releases`, up to 8 at once, each
+project once) for every confirmed mapping among the checked addons and, for unconfirmed ones,
+for the preselected source. Confirming the preselected source (one by one or with Confirm all)
+then shows its update check at once, without another round of requests.
+
+`assess` picks the newest release on the addon's channel: stable takes only stable releases,
+beta also betas, alpha everything. It compares that release with what's installed:
+
+- **By release ID** when fingerprints identified the installed files as a release on the same
+  source. Dates break ties: a newer beta installed on the stable channel counts as up to date.
+  An installed release missing from the recent list counts as older.
+- **By version number** otherwise. The installed TOC version's longest run of digits and dots
+  must appear as a whole in the release's version, so `11.2.3` matches `DBM-Core-11.2.3`, but
+  `1.2` doesn't match `1.2.3`.
+- Files modified locally are `Unknown`.
+
+The results are kept with the review (`prepared_updates`, backend only). `update`, the one the
+UI sees, is the one for the confirmed source and project: confirming a source that wasn't
+prepared shows none until the next check. The Addons pane derives the row
+icon and "updated at source" from it. Like everything else from sources, it's kept in memory
+only (ADR-0010).
+
+**Progress:** a check streams `CheckProgress` messages over a Tauri channel (`on_progress`):
+each addon's review once matching settles it (right after gathering, or when its name search
+returns), with `pending` set if a release lookup follows, then again when that lookup returns.
+The pane fills rows in from them; the final `AddonCheck` is authoritative and is what the
+session cache and confirmation commands use, so confirming waits until the check is done.
+
 The match runs on a blocking thread with `block_on`. rustc can't prove the pipeline's future is
 `Send`, because its closures take borrowed IDs inside `buffer_unordered`
 (rust-lang/rust#102211).
