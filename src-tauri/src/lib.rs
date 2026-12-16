@@ -449,8 +449,22 @@ async fn remove_install(app: AppHandle, root: String) -> Result<Vec<WowInstall>,
     .await
 }
 
+/// The addon managers Addonium can import from and where it would look for each. Reads nothing
+/// from disk: setup shows it before the user allows looking (#129).
+#[tauri::command]
+fn known_managers() -> Vec<addonium_core::KnownManager> {
+    addonium_matching::import::Manager::ALL
+        .into_iter()
+        .map(|m| addonium_core::KnownManager {
+            name: m.display_name().to_owned(),
+            location: m.location(),
+        })
+        .collect()
+}
+
 /// What other addon managers on this Mac know (read-only; only their addon lists and install
-/// locations are read, never their other settings).
+/// locations are read, never their other settings). Looks only because the user allowed it in
+/// setup (#129).
 #[tauri::command]
 async fn import_summary(app: AppHandle) -> Result<Vec<addonium_core::ManagerSummary>, String> {
     let home = app.path().home_dir().map_err(|e| e.to_string())?;
@@ -1060,6 +1074,7 @@ pub fn run() {
             extra_installs,
             add_install,
             remove_install,
+            known_managers,
             import_summary,
             use_imports,
             set_use_imports,

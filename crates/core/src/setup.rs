@@ -78,6 +78,19 @@ pub struct ManagerSummary {
     pub wowinterface: u32,
 }
 
+/// An addon manager whose records Addonium can import, and where it would look for them. Shown
+/// before the user allows looking (#129); building it reads nothing from disk.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct KnownManager {
+    /// The manager's name, for example "WowUp".
+    pub name: String,
+    /// Where its data lives, for people to read (for example
+    /// `~/Library/Application Support/WowUp`).
+    pub location: String,
+}
+
 /// How many backups may be kept.
 pub const BACKUPS_KEEP: std::ops::RangeInclusive<u8> = 1..=20;
 

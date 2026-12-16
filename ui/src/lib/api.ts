@@ -15,6 +15,7 @@ import type { InstallState } from './bindings/InstallState'
 import type { InterfaceStatus } from './bindings/InterfaceStatus'
 import type { LocalStatus } from './bindings/LocalStatus'
 import type { KeyRequirement } from './bindings/KeyRequirement'
+import type { KnownManager } from './bindings/KnownManager'
 import type { ManagerSummary } from './bindings/ManagerSummary'
 import type { OnboardingState } from './bindings/OnboardingState'
 import type { Preferences } from './bindings/Preferences'
@@ -38,6 +39,7 @@ export type {
   InstallState,
   InterfaceStatus,
   KeyRequirement,
+  KnownManager,
   LocalStatus,
   ManagerSummary,
   OnboardingState,
@@ -261,7 +263,15 @@ export function removeInstall(root: string): Promise<WowInstall[]> {
   return invoke<WowInstall[]>('remove_install', { root })
 }
 
-/** What other addon managers on this Mac know (empty if none is found). */
+/** The managers Addonium can import from and where it would look. Reads nothing from disk. */
+export function knownManagers(): Promise<KnownManager[]> {
+  return invoke<KnownManager[]>('known_managers')
+}
+
+/**
+ * What other addon managers on this Mac know (empty if none is found). Looks in their data
+ * folders: only call it after the user allowed it.
+ */
 export function importSummary(): Promise<ManagerSummary[]> {
   return invoke<ManagerSummary[]>('import_summary')
 }

@@ -31,6 +31,9 @@ pub enum Manager {
 }
 
 impl Manager {
+    /// Every manager Addonium can import from.
+    pub const ALL: [Self; 2] = [Self::Wowup, Self::WowupCf];
+
     /// Its name as users know it.
     #[must_use]
     pub fn display_name(self) -> &'static str {
@@ -40,14 +43,25 @@ impl Manager {
         }
     }
 
-    /// Where it keeps its data, relative to the home folder.
+    /// Its data folder, relative to the home folder. macOS; Windows (`%APPDATA%`) and Linux
+    /// (`~/.config`) come with those platforms (#106).
+    fn relative_data_dir(self) -> &'static str {
+        match self {
+            Self::Wowup => "Library/Application Support/WowUp",
+            Self::WowupCf => "Library/Application Support/WowUpCf",
+        }
+    }
+
+    /// Where it keeps its data.
     fn data_dir(self, home: &Path) -> PathBuf {
-        let name = match self {
-            Self::Wowup => "WowUp",
-            Self::WowupCf => "WowUpCf",
-        };
-        // macOS. Windows (%APPDATA%) and Linux (~/.config) come with those platforms (#106).
-        home.join("Library/Application Support").join(name)
+        home.join(self.relative_data_dir())
+    }
+
+    /// Where [`detect`] looks for it, for people to read (`~/…`). Reads nothing from disk, so it
+    /// can be shown before the user allows looking (#129).
+    #[must_use]
+    pub fn location(self) -> String {
+        format!("~/{}", self.relative_data_dir())
     }
 }
 
@@ -61,7 +75,7 @@ pub struct FoundManager {
 /// Managers whose records exist under `home`.
 #[must_use]
 pub fn detect(home: &Path) -> Vec<FoundManager> {
-    [Manager::Wowup, Manager::WowupCf]
+    Manager::ALL
         .into_iter()
         .map(|manager| FoundManager {
             manager,
@@ -338,6 +352,20 @@ mod tests {
             }
         }
         (dir, wow)
+    }
+
+    #[test]
+    fn locations_name_the_folders_detect_reads() {
+        let home = Path::new("/Users/someone");
+        for manager in Manager::ALL {
+            let shown = manager.location();
+            let rest = shown.strip_prefix("~/").expect("relative to home");
+            assert_eq!(home.join(rest), manager.data_dir(home));
+        }
+        assert_eq!(
+            Manager::Wowup.location(),
+            "~/Library/Application Support/WowUp"
+        );
     }
 
     #[test]

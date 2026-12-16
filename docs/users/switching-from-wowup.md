@@ -7,11 +7,17 @@ CurseForge).
 
 ## During setup
 
-When Addonium finds WowUp's data on your Mac, setup shows an **Import** step:
+Setup has an **Import** step. Addonium doesn't look through your Mac on its own: the step waits
+for you. Click **Where does Addonium look?** to see the exact places: WowUp's and WowUp-CF's
+folders in `~/Library/Application Support`.
 
-- a summary of what WowUp knows, for example *70 addons in 3 game versions · 55 from Wago · 22
-  from CurseForge*;
-- **Use these records to recognise my addons**, ticked unless you untick it.
+- Click **Allow Addonium to look for other addon managers** to let it check those places, and
+  only those.
+- If it finds WowUp's data, you see a summary of what WowUp knows, for example *70 addons in 3
+  game versions · 55 from Wago · 22 from CurseForge*, and **Use these records to recognise my
+  addons**, ticked unless you untick it.
+- If it finds nothing, it says *No other addon managers found*. Just continue.
+- Never used another manager? Click **Skip**. Addonium doesn't look, and doesn't use any records.
 
 <!-- screenshot: the Import step of setup -->
 
