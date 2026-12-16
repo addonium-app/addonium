@@ -140,6 +140,8 @@ body {
 .pane {
   display: flex;
   flex-direction: column;
+  /* A grid item grows to its content unless allowed to shrink; then it scrolls (#119). */
+  min-height: 0;
   padding: 28px 32px;
   overflow: auto;
 }
