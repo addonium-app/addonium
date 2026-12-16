@@ -108,8 +108,10 @@
           else void openPanel()
         }}
       >
-        <span class="triangle" aria-hidden="true"><Triangle size={11} /></span>
-        Update to {upd.update.version}
+        <span class="chip-body">
+          <span class="triangle" aria-hidden="true"><Triangle size={11} /></span>
+          Update to {upd.update.version}
+        </span>
       </button>
     {:else if upd.kind === 'installing'}
       <span
@@ -117,23 +119,25 @@
         aria-busy="true"
         title="{tooltip}. Addonium restarts when it’s done."
       >
-        {#if upd.percent === null}
-          <span class="spin" aria-hidden="true"><LoaderCircle size={14} /></span>
-          Installing…
-        {:else}
-          <svg class="ring" viewBox="0 0 16 16" aria-hidden="true">
-            <circle cx="8" cy="8" r={RADIUS} class="track" />
-            <circle
-              cx="8"
-              cy="8"
-              r={RADIUS}
-              class="value"
-              stroke-dasharray={CIRCUMFERENCE}
-              stroke-dashoffset={CIRCUMFERENCE * (1 - upd.percent / 100)}
-            />
-          </svg>
-          Installing… {upd.percent}%
-        {/if}
+        <span class="chip-body">
+          {#if upd.percent === null}
+            <span class="spin" aria-hidden="true"><LoaderCircle size={14} /></span>
+            Installing…
+          {:else}
+            <svg class="ring" viewBox="0 0 16 16" aria-hidden="true">
+              <circle cx="8" cy="8" r={RADIUS} class="track" />
+              <circle
+                cx="8"
+                cy="8"
+                r={RADIUS}
+                class="value"
+                stroke-dasharray={CIRCUMFERENCE}
+                stroke-dashoffset={CIRCUMFERENCE * (1 - upd.percent / 100)}
+              />
+            </svg>
+            Installing… {upd.percent}%
+          {/if}
+        </span>
       </span>
     {:else}
       <button
@@ -145,21 +149,23 @@
         title={tooltip}
         onclick={() => checkForUpdates()}
       >
-        {#if upd.kind === 'checking'}
-          <span class="spin" aria-hidden="true"><LoaderCircle size={14} /></span>
-          Checking…
-        {:else}
-          <span class="state {upd.kind}" aria-hidden="true">
-            {#if upd.kind === 'current'}
-              <CircleCheck size={14} />
-            {:else if upd.kind === 'error'}
-              <CircleAlert size={14} />
-            {:else}
-              <CircleDashed size={14} />
-            {/if}
-          </span>
-          Addonium {version}
-        {/if}
+        <span class="chip-body">
+          {#if upd.kind === 'checking'}
+            <span class="spin" aria-hidden="true"><LoaderCircle size={14} /></span>
+            Checking…
+          {:else}
+            <span class="state {upd.kind}" aria-hidden="true">
+              {#if upd.kind === 'current'}
+                <CircleCheck size={14} />
+              {:else if upd.kind === 'error'}
+                <CircleAlert size={14} />
+              {:else}
+                <CircleDashed size={14} />
+              {/if}
+            </span>
+            Addonium {version}
+          {/if}
+        </span>
       </button>
     {/if}
   </div>
@@ -213,10 +219,10 @@
     gap: 8px;
   }
 
+  /* The chip is a fixed-height box; the inner body lays out icon and text. WebKit doesn't
+     reliably centre a <button>'s own flex children (#133). */
   .chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
+    display: inline-block;
     height: 20px;
     padding: 0 8px;
     border: 0;
@@ -225,6 +231,15 @@
     color: inherit;
     font: inherit;
     cursor: pointer;
+  }
+
+  .chip-body {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 20px;
+    line-height: 1;
+    white-space: nowrap;
   }
 
   button.chip:hover:not(:disabled) {
