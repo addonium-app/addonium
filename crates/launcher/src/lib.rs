@@ -22,5 +22,6 @@ pub use bundle::app_short_version;
 pub use discovery::{DiscoveryError, discover};
 pub use flavor_info::parse_flavor_info;
 pub use icon::app_icon_png;
+pub use locator::install_root_for;
 pub use locator::{InstallLocator, MacOsLocator, NoDefaultLocator, default_locator};
 pub use products::{label_from_folder, product_for_folder, product_label};

@@ -12,6 +12,7 @@ import type { InstalledAddon } from './bindings/InstalledAddon'
 import type { InstallState } from './bindings/InstallState'
 import type { InterfaceStatus } from './bindings/InterfaceStatus'
 import type { KeyRequirement } from './bindings/KeyRequirement'
+import type { ManagerSummary } from './bindings/ManagerSummary'
 import type { OnboardingState } from './bindings/OnboardingState'
 import type { Preferences } from './bindings/Preferences'
 import type { Source } from './bindings/Source'
@@ -31,6 +32,7 @@ export type {
   InstallState,
   InterfaceStatus,
   KeyRequirement,
+  ManagerSummary,
   OnboardingState,
   Preferences,
   Source,
@@ -196,6 +198,41 @@ export function syncFileExists(): Promise<boolean> {
  */
 export function removeSyncFile(): Promise<'removed' | 'cancelled' | 'none'> {
   return invoke<'removed' | 'cancelled' | 'none'>('remove_sync_file')
+}
+
+/** Opens the system's folder picker for a World of Warcraft folder; null if cancelled. */
+export function chooseInstallFolder(): Promise<string | null> {
+  return invoke<string | null>('choose_install_folder')
+}
+
+/** Install folders the user added (the default location isn't listed). */
+export function extraInstalls(): Promise<string[]> {
+  return invoke<string[]>('extra_installs')
+}
+
+/** Adds an install from a picked folder; resolves to all installs. Rejects with a message. */
+export function addInstall(path: string): Promise<WowInstall[]> {
+  return invoke<WowInstall[]>('add_install', { path })
+}
+
+/** Forgets an added install (nothing on disk changes); resolves to all installs. */
+export function removeInstall(root: string): Promise<WowInstall[]> {
+  return invoke<WowInstall[]>('remove_install', { root })
+}
+
+/** What other addon managers on this Mac know (empty if none is found). */
+export function importSummary(): Promise<ManagerSummary[]> {
+  return invoke<ManagerSummary[]>('import_summary')
+}
+
+/** Whether matching may use other managers' records (null until chosen). */
+export function useImports(): Promise<boolean | null> {
+  return invoke<boolean | null>('use_imports')
+}
+
+/** Records whether matching may use other managers' records. */
+export function setUseImports(on: boolean): Promise<void> {
+  return invoke('set_use_imports', { on })
 }
 
 /** Help pages the app may open (the backend only accepts these). */

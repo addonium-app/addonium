@@ -62,6 +62,22 @@ pub struct OnboardingState {
     pub step: Option<String>,
 }
 
+/// What another addon manager knows, for the import step of setup (#105).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct ManagerSummary {
+    /// The manager's name, for example "WowUp".
+    pub name: String,
+    /// Addons with a source Addonium supports.
+    pub addons: u32,
+    /// Game versions those addons are installed in (that Addonium can place).
+    pub game_versions: u32,
+    pub curseforge: u32,
+    pub wago: u32,
+    pub wowinterface: u32,
+}
+
 /// How many backups may be kept.
 pub const BACKUPS_KEEP: std::ops::RangeInclusive<u8> = 1..=20;
 

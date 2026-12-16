@@ -13,6 +13,7 @@ publish = false
 [workspace.dependencies]
 addonium-core = { path = "crates/core" }
 addonium-launcher = { path = "crates/launcher" }
+addonium-matching = { path = "crates/matching" }
 addonium-toc = { path = "crates/toc" }
 addonium-sources = { path = "crates/sources" }
 serde = { version = "1", features = ["derive"] }
