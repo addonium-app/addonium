@@ -2,7 +2,8 @@
 
 During setup, after choosing your sources, Addonium asks a few questions about how much it does
 on its own. **Nothing automatic is switched on unless you tick it.** You can change every answer
-later in **Settings → Preferences**.
+later in Settings: update checks are under **General**, backups and the sync folder under
+**Backups & sync**.
 
 <!-- screenshot: the Preferences step of setup -->
 
@@ -14,7 +15,8 @@ sent. When there is one, you see what's new and choose **Install now** or **Late
 never installs anything by itself.
 
 You can always check yourself: click **Addonium** and its version at the bottom right of the
-window, or use **Settings → Software update**. While it checks you see a spinner. If there's a
+window, or use **Settings → General → Software update**. While it checks you see a spinner. If
+there's a
 new version, the bottom bar shows **Update to …**. Click it to read what's new and choose
 **Install now** or **Later**. While it installs, the bar shows how far along it is, and you can
 keep using Addonium until it restarts.

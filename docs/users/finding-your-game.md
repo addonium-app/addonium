@@ -28,7 +28,7 @@ game itself. Click the addon count to see that game version's addons (see
 
 ## Changing the order
 
-Go to **Settings → Launcher order** and use the arrow buttons to move a game up or down. The
+Go to **Settings → Launcher** and use the arrow buttons to move a game up or down. The
 Launcher follows the new order straight away, and Addonium remembers it.
 
 ## Is it safe?

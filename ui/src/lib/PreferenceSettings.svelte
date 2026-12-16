@@ -6,6 +6,15 @@
   import Sparkles from '@lucide/svelte/icons/sparkles'
   import { chooseSyncFolder, preferences, setPreferences, type Preferences } from './api'
 
+  /** The groups of choices; Settings shows some per tab, setup shows all. */
+  type Section = 'appUpdates' | 'addonUpdates' | 'backups' | 'sync'
+
+  interface Props {
+    sections?: Section[]
+  }
+
+  let { sections = ['appUpdates', 'addonUpdates', 'backups', 'sync'] }: Props = $props()
+
   /** Choices for how many backups to keep. */
   const keepOptions = [3, 5, 10, 20]
 
@@ -62,101 +71,111 @@
 {#if prefs}
   {@const p = prefs}
   <div class="prefs">
-    <section class="pref">
-      {@render row(Sparkles, 'violet', 'Addonium updates')}
-      <div class="body">
-        <label class="toggle">
-          <input
-            type="checkbox"
-            checked={p.checkAppUpdates}
-            disabled={busy}
-            onchange={(e) => save({ ...p, checkAppUpdates: e.currentTarget.checked })}
-          />
-          Check for new versions of Addonium automatically
-        </label>
-        <p class="note">
-          Once a day, Addonium reads a small file from addonium.app. Nothing else is sent. You’re
-          always asked before an update is installed.
-        </p>
-      </div>
-    </section>
-
-    <section class="pref">
-      {@render row(RefreshCw, 'amber', 'Addon updates')}
-      <div class="body">
-        <label class="toggle">
-          <input
-            type="checkbox"
-            checked={p.checkAddonsOnStart}
-            disabled={busy}
-            onchange={(e) => save({ ...p, checkAddonsOnStart: e.currentTarget.checked })}
-          />
-          Check for addon updates when Addonium starts
-        </label>
-        <p class="note">
-          Asks your sources about your addons each time you open Addonium. Otherwise, it only checks
-          when you ask. Updates are installed only when you say so.
-        </p>
-      </div>
-    </section>
-
-    <section class="pref">
-      {@render row(ArchiveRestore, 'violet', 'Backups')}
-      <div class="body">
-        <label class="toggle">
-          <input
-            type="checkbox"
-            checked={p.backups}
-            disabled={busy}
-            onchange={(e) => save({ ...p, backups: e.currentTarget.checked })}
-          />
-          Back up addon settings before changing addons
-        </label>
-        <p class="note">
-          Your addon settings live in the game’s <code>WTF</code> folder. A backup lets you go back if
-          an update causes trouble.
-        </p>
-        {#if p.backups}
-          <label class="inline">
-            Keep the last
-            <select
-              value={p.backupsKeep}
+    {#if sections.includes('appUpdates')}
+      <section class="pref">
+        {@render row(Sparkles, 'violet', 'Addonium updates')}
+        <div class="body">
+          <label class="toggle">
+            <input
+              type="checkbox"
+              checked={p.checkAppUpdates}
               disabled={busy}
-              onchange={(e) => save({ ...p, backupsKeep: Number(e.currentTarget.value) })}
-            >
-              {#each keepOptions as n (n)}<option value={n}>{n}</option>{/each}
-            </select>
-            backups
+              onchange={(e) => save({ ...p, checkAppUpdates: e.currentTarget.checked })}
+            />
+            Check for new versions of Addonium automatically
           </label>
-        {/if}
-      </div>
-    </section>
-
-    <section class="pref">
-      {@render row(CloudUpload, 'amber', 'Sync folder')}
-      <div class="body">
-        <p class="lead">
-          Optional: keep a copy of your setup in a folder that Dropbox, OneDrive, iCloud Drive or
-          similar keeps in sync. Another computer can then set itself up the same way.
-        </p>
-        {#if p.syncFolder}
-          <p class="folder">
-            Syncing to <strong title={p.syncFolder}>{shortPath(p.syncFolder)}</strong>
+          <p class="note">
+            Once a day, Addonium reads a small file from addonium.app. Nothing else is sent. You’re
+            always asked before an update is installed.
           </p>
-          <div class="actions">
-            <button onclick={pickFolder} disabled={busy}>Change…</button>
-            <button onclick={() => save({ ...p, syncFolder: null })} disabled={busy}>
-              Don’t sync
-            </button>
-          </div>
-        {:else}
-          <div class="actions">
-            <button onclick={pickFolder} disabled={busy}>Choose a folder…</button>
-          </div>
-        {/if}
-        <p class="note">It holds which addons you use and where they come from. Never your keys.</p>
-      </div>
-    </section>
+        </div>
+      </section>
+    {/if}
+
+    {#if sections.includes('addonUpdates')}
+      <section class="pref">
+        {@render row(RefreshCw, 'amber', 'Addon updates')}
+        <div class="body">
+          <label class="toggle">
+            <input
+              type="checkbox"
+              checked={p.checkAddonsOnStart}
+              disabled={busy}
+              onchange={(e) => save({ ...p, checkAddonsOnStart: e.currentTarget.checked })}
+            />
+            Check for addon updates when Addonium starts
+          </label>
+          <p class="note">
+            Asks your sources about your addons each time you open Addonium. Otherwise, it only
+            checks when you ask. Updates are installed only when you say so.
+          </p>
+        </div>
+      </section>
+    {/if}
+
+    {#if sections.includes('backups')}
+      <section class="pref">
+        {@render row(ArchiveRestore, 'violet', 'Backups')}
+        <div class="body">
+          <label class="toggle">
+            <input
+              type="checkbox"
+              checked={p.backups}
+              disabled={busy}
+              onchange={(e) => save({ ...p, backups: e.currentTarget.checked })}
+            />
+            Back up addon settings before changing addons
+          </label>
+          <p class="note">
+            Your addon settings live in the game’s <code>WTF</code> folder. A backup lets you go back
+            if an update causes trouble.
+          </p>
+          {#if p.backups}
+            <label class="inline">
+              Keep the last
+              <select
+                value={p.backupsKeep}
+                disabled={busy}
+                onchange={(e) => save({ ...p, backupsKeep: Number(e.currentTarget.value) })}
+              >
+                {#each keepOptions as n (n)}<option value={n}>{n}</option>{/each}
+              </select>
+              backups
+            </label>
+          {/if}
+        </div>
+      </section>
+    {/if}
+
+    {#if sections.includes('sync')}
+      <section class="pref">
+        {@render row(CloudUpload, 'amber', 'Sync folder')}
+        <div class="body">
+          <p class="lead">
+            Optional: keep a copy of your setup in a folder that Dropbox, OneDrive, iCloud Drive or
+            similar keeps in sync. Another computer can then set itself up the same way.
+          </p>
+          {#if p.syncFolder}
+            <p class="folder">
+              Syncing to <strong title={p.syncFolder}>{shortPath(p.syncFolder)}</strong>
+            </p>
+            <div class="actions">
+              <button onclick={pickFolder} disabled={busy}>Change…</button>
+              <button onclick={() => save({ ...p, syncFolder: null })} disabled={busy}>
+                Don’t sync
+              </button>
+            </div>
+          {:else}
+            <div class="actions">
+              <button onclick={pickFolder} disabled={busy}>Choose a folder…</button>
+            </div>
+          {/if}
+          <p class="note">
+            It holds which addons you use and where they come from. Never your keys.
+          </p>
+        </div>
+      </section>
+    {/if}
   </div>
 {/if}
 

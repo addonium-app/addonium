@@ -142,7 +142,7 @@
       {:else if current.id === 'addons'}
         <AddonsPane bind:selected={addonsGame} />
       {:else if current.id === 'settings'}
-        <SettingsPane {info} upcoming={current.upcoming ?? []} onRunSetup={runSetupAgain} />
+        <SettingsPane {info} onRunSetup={runSetupAgain} />
       {:else}
         <div class="pane-body">
           <EmptyState
