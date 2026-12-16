@@ -42,7 +42,7 @@ require_tools() {
   xcrun --find notarytool >/dev/null 2>&1 || missing+=("notarytool (Xcode)")
   xcrun --find stapler >/dev/null 2>&1 || missing+=("stapler (Xcode)")
   ((${#missing[@]} == 0)) || die "missing tools: ${missing[*]} (minisign: brew install minisign)"
-  rustup target list --installed | grep -qx "$TARGET" ||
+  grep -qx "$TARGET" <<<"$(rustup target list --installed)" ||
     die "Rust target $TARGET isn't installed (rustup target add $TARGET)"
 }
 
@@ -114,11 +114,13 @@ notarize() {
 }
 
 verify_app() {
-  local app="$1"
+  local app="$1" details
   codesign --verify --deep --strict --verbose=2 "$app"
-  codesign --display --verbose=4 "$app" 2>&1 | grep -q "^TeamIdentifier=$APPLE_TEAM_ID$" ||
+  # Captured first: with pipefail, `codesign | grep -q` fails when grep stops reading early.
+  details="$(codesign --display --verbose=4 "$app" 2>&1)"
+  grep -q "^TeamIdentifier=$APPLE_TEAM_ID$" <<<"$details" ||
     die "$app isn't signed by team $APPLE_TEAM_ID"
-  codesign --display --verbose=4 "$app" 2>&1 | grep -q "flags=.*runtime" ||
+  grep -q "flags=.*runtime" <<<"$details" ||
     die "$app doesn't have the hardened runtime"
   spctl --assess --type execute --verbose=4 "$app"
   xcrun stapler validate "$app"
