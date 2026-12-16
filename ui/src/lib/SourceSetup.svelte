@@ -132,10 +132,9 @@
   async function verify(event: SubmitEvent) {
     event.preventDefault()
     const source = selected
-    const name = info[source].name
     const saved = await run(
       () => saveSourceKey(source, keyInput),
-      `Key verified and stored securely on this computer. ${name} is on.`,
+      'Key verified and stored securely on this computer.',
     )
     if (saved) {
       keyInput = ''
@@ -199,7 +198,9 @@
     {#if current}
       {@const about = info[current.source]}
       <h3>{about.name}</h3>
-      <p>{about.intro}</p>
+      {#if about.steps.length === 0 || !current.hasKey || replacing}
+        <p>{about.intro}</p>
+      {/if}
 
       {#if about.steps.length > 0 && current.available && (!current.hasKey || replacing)}
         <ol class="steps">
@@ -238,7 +239,6 @@
           Use {about.name}
         </label>
       {:else if current.hasKey && !replacing}
-        <p class="saved">A key is stored securely on this computer.</p>
         <label class="toggle">
           <input
             type="checkbox"
@@ -292,6 +292,8 @@
         <p class={message.kind} role={message.kind === 'error' ? 'alert' : 'status'}>
           {message.text}
         </p>
+      {:else if current.hasKey && !replacing && current.key !== 'none'}
+        <p class="saved">A key is stored securely on this computer.</p>
       {/if}
     {/if}
   </section>
@@ -484,11 +486,16 @@
     margin-top: 12px;
   }
 
-  .private,
-  .saved {
+  .private {
     font-size: 13px;
     color: var(--muted);
     margin-top: 6px;
+  }
+
+  /* Same place as the success message it replaces. */
+  .saved {
+    color: var(--muted);
+    margin-top: 12px;
   }
 
   .ok {
