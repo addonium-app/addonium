@@ -251,16 +251,6 @@
           />
           Use {about.name}
         </label>
-        <div class="actions">
-          <button onclick={() => (replacing = true)} disabled={busy}>Replace key</button>
-          <button
-            onclick={() =>
-              run(() => removeSourceKey(current.source), 'Key removed from this computer.')}
-            disabled={busy}
-          >
-            Remove key
-          </button>
-        </div>
       {:else}
         <form onsubmit={verify}>
           <label for="key-{current.source}">{about.name} API key</label>
@@ -294,6 +284,18 @@
         </p>
       {:else if current.hasKey && !replacing && current.key !== 'none'}
         <p class="saved">A key is stored securely on this computer.</p>
+      {/if}
+      {#if current.available && current.hasKey && !replacing && current.key !== 'none'}
+        <div class="actions">
+          <button onclick={() => (replacing = true)} disabled={busy}>Replace key</button>
+          <button
+            onclick={() =>
+              run(() => removeSourceKey(current.source), 'Key removed from this computer.')}
+            disabled={busy}
+          >
+            Remove key
+          </button>
+        </div>
       {/if}
     {/if}
   </section>
