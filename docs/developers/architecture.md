@@ -210,9 +210,17 @@ item holding every source's key (account `source-keys`).
 - Pasted keys are trimmed and validated (not empty, no inner whitespace or control characters,
   bounded length) before they touch the Keychain.
 - **All source keys share one Keychain item** (account `source-keys`, a JSON map from source to
-  key), read once per launch and kept in memory for that session only. One item means at most
-  one permission prompt per launch, not one per source. `BundledStore` holds this logic over a
-  `Vault` (the Keychain item), so it's tested without the real Keychain.
+  key). `BundledStore` holds this logic over a `Vault` (the Keychain item), so it's tested
+  without the real Keychain.
+- **The Keychain is read only when a key is needed** for something the user asked for or
+  switched on (`setup::key_for`, for example when checking sources). It's read once, then kept
+  in memory for the rest of that session.
+- **Listing and toggling sources never touch the Keychain.** Whether a source has a key is
+  recorded in the settings (`sources.keysStored`; the fact only, never the key). `setup::states`
+  and `setup::set_enabled` don't even receive the secret store. If a key was deleted outside
+  Addonium, `key_for` finds it missing and corrects the record.
+- Saving or removing a key rewrites the shared item, so it can prompt. That only happens when the
+  user clicks Verify or Remove key.
 - **Permission prompts in development:** "Always Allow" is tied to the app's code signature. Each
   rebuild of the unsigned dev binary counts as a new app, so the prompt returns after rebuilds.
   Release builds are signed and keep their identity across updates.

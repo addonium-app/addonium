@@ -1,8 +1,12 @@
 //! Setting sources up: keys, enabled sources and their order (onboarding step 1 and Settings).
 //!
 //! The UI only ever learns whether a key is stored (hard rule 5). A pasted key is checked
-//! ([`validate_key`]), verified against its source, and only then stored in the Keychain and the
+//! ([`validate_key`]), verified against its source, and only then stored in the keychain and the
 //! source enabled. Calls happen only because the user clicked Verify (hard rule 8).
+//!
+//! **The keychain is read only when a key is needed** for something the user asked for or
+//! switched on ([`key_for`]). Whether a key is stored is recorded in the settings, so listing and
+//! toggling sources never touch the keychain (no permission prompt, no secret in memory).
 
 use addonium_core::{KeyRequirement, Source, SourceState, Store, StoreError};
 use thiserror::Error;
@@ -64,8 +68,9 @@ fn explain(source: Source, error: &SourceError) -> String {
 /// # Errors
 ///
 /// When the settings or the Keychain can't be read.
-pub fn states(store: &Store, secrets: &dyn SecretStore) -> Result<Vec<SourceState>, SetupError> {
+pub fn states(store: &Store) -> Result<Vec<SourceState>, SetupError> {
     let enabled = store.enabled_sources()?;
+    let with_keys = store.sources_with_keys()?;
     store
         .source_order()?
         .into_iter()
@@ -74,7 +79,8 @@ pub fn states(store: &Store, secrets: &dyn SecretStore) -> Result<Vec<SourceStat
                 source,
                 enabled: enabled.contains(&source) && source.available(),
                 key: source.key_requirement(),
-                has_key: source.key_requirement() != KeyRequirement::None && secrets.has(source)?,
+                has_key: source.key_requirement() != KeyRequirement::None
+                    && with_keys.contains(&source),
                 available: source.available(),
             })
         })
@@ -148,7 +154,8 @@ pub fn save_key(
     key: &Secret,
 ) -> Result<(), SetupError> {
     secrets.set(source, key)?;
-    set_enabled(store, secrets, source, true)
+    store.set_source_has_key(source, true)?;
+    set_enabled(store, source, true)
 }
 
 /// Removes a key; a source that requires one is turned off.
@@ -162,8 +169,9 @@ pub fn remove_key(
     source: Source,
 ) -> Result<(), SetupError> {
     secrets.delete(source)?;
+    store.set_source_has_key(source, false)?;
     if source.key_requirement() == KeyRequirement::Required {
-        set_enabled(store, secrets, source, false)?;
+        set_enabled(store, source, false)?;
     }
     Ok(())
 }
@@ -173,17 +181,14 @@ pub fn remove_key(
 /// # Errors
 ///
 /// When the source isn't available, needs a key, or the settings can't be written.
-pub fn set_enabled(
-    store: &Store,
-    secrets: &dyn SecretStore,
-    source: Source,
-    enabled: bool,
-) -> Result<(), SetupError> {
+pub fn set_enabled(store: &Store, source: Source, enabled: bool) -> Result<(), SetupError> {
     if enabled {
         if !source.available() {
             return Err(SetupError::Unavailable(display_name(source)));
         }
-        if source.key_requirement() == KeyRequirement::Required && !secrets.has(source)? {
+        if source.key_requirement() == KeyRequirement::Required
+            && !store.sources_with_keys()?.contains(&source)
+        {
             return Err(SetupError::NeedsKey(display_name(source)));
         }
     }
@@ -194,6 +199,29 @@ pub fn set_enabled(
     }
     store.set_enabled_sources(&sources)?;
     Ok(())
+}
+
+/// The stored key for a source, read from the keychain now. Call it only when a key is needed
+/// for something the user asked for or switched on: the first call in a session may show the
+/// system's keychain permission prompt. If the key was removed outside Addonium, the record is
+/// corrected and `None` returned.
+///
+/// # Errors
+///
+/// When the keychain or the settings can't be read or written.
+pub fn key_for(
+    store: &Store,
+    secrets: &dyn SecretStore,
+    source: Source,
+) -> Result<Option<Secret>, SetupError> {
+    let key = secrets.get(source)?;
+    if key.is_none() && store.sources_with_keys()?.contains(&source) {
+        store.set_source_has_key(source, false)?;
+        if source.key_requirement() == KeyRequirement::Required {
+            set_enabled(store, source, false)?;
+        }
+    }
+    Ok(key)
 }
 
 /// Saves the user's source order (sources left out keep their relative place at the end).
@@ -221,8 +249,7 @@ mod tests {
     #[test]
     fn fresh_install_has_nothing_enabled() {
         let store = Store::open_in_memory().expect("store");
-        let secrets = MemoryStore::default();
-        let states = states(&store, &secrets).expect("states");
+        let states = states(&store).expect("states");
         assert_eq!(
             summary(&states),
             vec![
@@ -241,11 +268,11 @@ mod tests {
         let store = Store::open_in_memory().expect("store");
         let secrets = MemoryStore::default();
         save_key(&store, &secrets, Source::Wago, &Secret::new("wago-key-123")).expect("save");
-        let s = states(&store, &secrets).expect("states");
+        let s = states(&store).expect("states");
         assert_eq!(summary(&s)[1], (Source::Wago, true, true));
         remove_key(&store, &secrets, Source::Wago).expect("remove");
         assert_eq!(
-            summary(&states(&store, &secrets).expect("states"))[1],
+            summary(&states(&store).expect("states"))[1],
             (Source::Wago, false, false)
         );
     }
@@ -253,32 +280,30 @@ mod tests {
     #[test]
     fn enabling_rules() {
         let store = Store::open_in_memory().expect("store");
-        let secrets = MemoryStore::default();
         assert!(matches!(
-            set_enabled(&store, &secrets, Source::Curseforge, true),
+            set_enabled(&store, Source::Curseforge, true),
             Err(SetupError::NeedsKey("CurseForge"))
         ));
         assert!(matches!(
-            set_enabled(&store, &secrets, Source::Github, true),
+            set_enabled(&store, Source::Github, true),
             Err(SetupError::Unavailable("GitHub"))
         ));
-        set_enabled(&store, &secrets, Source::Wowinterface, true).expect("no key needed");
-        set_enabled(&store, &secrets, Source::Wowinterface, true).expect("twice is fine");
+        set_enabled(&store, Source::Wowinterface, true).expect("no key needed");
+        set_enabled(&store, Source::Wowinterface, true).expect("twice is fine");
         assert_eq!(
             store.enabled_sources().expect("read"),
             vec![Source::Wowinterface]
         );
-        set_enabled(&store, &secrets, Source::Wowinterface, false).expect("off");
+        set_enabled(&store, Source::Wowinterface, false).expect("off");
         assert!(store.enabled_sources().expect("read").is_empty());
     }
 
     #[test]
     fn order_is_saved() {
         let store = Store::open_in_memory().expect("store");
-        let secrets = MemoryStore::default();
         set_order(&store, &[Source::Wowinterface, Source::Wago]).expect("order");
         assert_eq!(
-            states(&store, &secrets)
+            states(&store)
                 .expect("states")
                 .iter()
                 .map(|s| s.source)
@@ -289,6 +314,53 @@ mod tests {
                 Source::Curseforge,
                 Source::Github
             ]
+        );
+    }
+
+    #[test]
+    fn listing_and_toggling_never_touch_the_keychain() {
+        let store = Store::open_in_memory().expect("store");
+        save_key(
+            &store,
+            &MemoryStore::default(),
+            Source::Wago,
+            &Secret::new("wago-key-123"),
+        )
+        .expect("save");
+        // These functions take no secret store at all: they can't read the keychain.
+        let s = states(&store).expect("states");
+        assert_eq!(summary(&s)[1], (Source::Wago, true, true));
+        set_enabled(&store, Source::Wago, false).expect("off");
+        set_enabled(&store, Source::Wago, true).expect("on again: the key is recorded");
+        set_order(&store, &[Source::Wago]).expect("order");
+    }
+
+    #[test]
+    fn key_for_reads_the_keychain_and_corrects_a_missing_key() {
+        let store = Store::open_in_memory().expect("store");
+        let secrets = MemoryStore::default();
+        save_key(
+            &store,
+            &secrets,
+            Source::Curseforge,
+            &Secret::new("cf-key-1234"),
+        )
+        .expect("save");
+        let key = key_for(&store, &secrets, Source::Curseforge)
+            .expect("read")
+            .expect("present");
+        assert_eq!(key.expose(), "cf-key-1234");
+        // Deleted outside Addonium (for example in Keychain Access).
+        secrets.delete(Source::Curseforge).expect("delete");
+        assert_eq!(
+            key_for(&store, &secrets, Source::Curseforge).expect("read"),
+            None
+        );
+        let s = states(&store).expect("states");
+        assert_eq!(
+            summary(&s)[0],
+            (Source::Curseforge, false, false),
+            "record corrected"
         );
     }
 

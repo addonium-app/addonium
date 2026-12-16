@@ -73,8 +73,8 @@ async fn with_store<T: Send + 'static>(
 /// Every source in the user's order: enabled, needs a key, has one. Never the key itself.
 #[tauri::command]
 async fn source_setup(app: AppHandle) -> Result<Vec<SourceState>, String> {
-    with_store(&app, |store, secrets| {
-        setup::states(store, secrets).map_err(|e| e.to_string())
+    with_store(&app, |store, _| {
+        setup::states(store).map_err(|e| e.to_string())
     })
     .await
 }
@@ -93,7 +93,7 @@ async fn save_source_key(
     drop(key);
     with_store(&app, move |store, secrets| {
         setup::save_key(store, secrets, source, &secret).map_err(|e| e.to_string())?;
-        setup::states(store, secrets).map_err(|e| e.to_string())
+        setup::states(store).map_err(|e| e.to_string())
     })
     .await
 }
@@ -103,7 +103,7 @@ async fn save_source_key(
 async fn remove_source_key(app: AppHandle, source: Source) -> Result<Vec<SourceState>, String> {
     with_store(&app, move |store, secrets| {
         setup::remove_key(store, secrets, source).map_err(|e| e.to_string())?;
-        setup::states(store, secrets).map_err(|e| e.to_string())
+        setup::states(store).map_err(|e| e.to_string())
     })
     .await
 }
@@ -115,9 +115,9 @@ async fn set_source_enabled(
     source: Source,
     enabled: bool,
 ) -> Result<Vec<SourceState>, String> {
-    with_store(&app, move |store, secrets| {
-        setup::set_enabled(store, secrets, source, enabled).map_err(|e| e.to_string())?;
-        setup::states(store, secrets).map_err(|e| e.to_string())
+    with_store(&app, move |store, _| {
+        setup::set_enabled(store, source, enabled).map_err(|e| e.to_string())?;
+        setup::states(store).map_err(|e| e.to_string())
     })
     .await
 }
@@ -125,9 +125,9 @@ async fn set_source_enabled(
 /// Saves the source order (preferred first).
 #[tauri::command]
 async fn set_source_order(app: AppHandle, order: Vec<Source>) -> Result<Vec<SourceState>, String> {
-    with_store(&app, move |store, secrets| {
+    with_store(&app, move |store, _| {
         setup::set_order(store, &order).map_err(|e| e.to_string())?;
-        setup::states(store, secrets).map_err(|e| e.to_string())
+        setup::states(store).map_err(|e| e.to_string())
     })
     .await
 }

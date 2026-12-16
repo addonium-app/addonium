@@ -78,6 +78,10 @@ pub const SOURCE_ORDER: &str = "sources.order";
 /// Setting key: the sources the user enabled (a JSON list of sources).
 pub const SOURCES_ENABLED: &str = "sources.enabled";
 
+/// Setting key: the sources that have a key in the system keychain (a JSON list). Only the
+/// fact is recorded, never the key, so listing sources needn't read the keychain.
+pub const SOURCES_WITH_KEYS: &str = "sources.keysStored";
+
 /// Setting key: whether onboarding was finished.
 const ONBOARDING_COMPLETED: &str = "onboarding.completed";
 
@@ -269,6 +273,30 @@ impl Store {
     /// Fails on a database error.
     pub fn set_enabled_sources(&self, sources: &[Source]) -> Result<(), StoreError> {
         self.set_setting(SOURCES_ENABLED, sources)
+    }
+
+    /// The sources recorded as having a key in the system keychain. Reading this never touches
+    /// the keychain.
+    ///
+    /// # Errors
+    ///
+    /// Fails on a database error or unreadable setting.
+    pub fn sources_with_keys(&self) -> Result<Vec<Source>, StoreError> {
+        Ok(self.setting(SOURCES_WITH_KEYS)?.unwrap_or_default())
+    }
+
+    /// Records whether a source has a key in the keychain.
+    ///
+    /// # Errors
+    ///
+    /// Fails on a database error.
+    pub fn set_source_has_key(&self, source: Source, has_key: bool) -> Result<(), StoreError> {
+        let mut sources = self.sources_with_keys()?;
+        sources.retain(|s| *s != source);
+        if has_key {
+            sources.push(source);
+        }
+        self.set_setting(SOURCES_WITH_KEYS, &sources)
     }
 
     /// Onboarding progress: not completed and no step on a fresh install.
