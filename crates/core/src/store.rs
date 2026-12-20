@@ -113,6 +113,14 @@ const MIGRATIONS: &[&str] = &[
         previous_version    TEXT,
         PRIMARY KEY (game_folder, addon)
     ) STRICT;",
+    // 8: addons that ship in one download with another (#159): `member` (a main folder the scan
+    // finds on its own) belongs under `root`. Learned from exact release matches.
+    "CREATE TABLE addon_group (
+        game_folder TEXT NOT NULL,
+        member      TEXT NOT NULL,
+        root        TEXT NOT NULL CHECK (root <> member),
+        PRIMARY KEY (game_folder, member)
+    ) STRICT;",
 ];
 
 /// Setting key: the user's source order (a JSON list of sources).
@@ -749,8 +757,68 @@ impl Store {
         Ok(record)
     }
 
+    /// Which addons belong under another (`member` → `root`, by main folder), as learned from
+    /// exact release matches.
+    ///
+    /// # Errors
+    ///
+    /// Fails on a database error.
+    pub fn addon_groups(&self, game_folder: &str) -> Result<Vec<(String, String)>, StoreError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT member, root FROM addon_group WHERE game_folder = ?1 ORDER BY member",
+        )?;
+        let rows = stmt.query_map(params![game_folder], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Records that `members` ship in one download with `root`, and forgets what was stored for
+    /// the members on their own: mappings (the root's source is the addon's source), installed
+    /// records and ignore choices.
+    ///
+    /// # Errors
+    ///
+    /// Fails on a database error.
+    pub fn remember_group(
+        &self,
+        game_folder: &str,
+        root: &str,
+        members: &[String],
+    ) -> Result<(), StoreError> {
+        let tx = self.conn.unchecked_transaction()?;
+        // A root that is itself a member hands its members to its own root.
+        let root: String = tx
+            .query_row(
+                "SELECT root FROM addon_group WHERE game_folder = ?1 AND member = ?2",
+                params![game_folder, root],
+                |r| r.get(0),
+            )
+            .optional()?
+            .unwrap_or_else(|| root.to_owned());
+        let root = root.as_str();
+        for member in members.iter().filter(|m| m.as_str() != root) {
+            tx.execute(
+                "INSERT INTO addon_group (game_folder, member, root) VALUES (?1, ?2, ?3)
+                 ON CONFLICT (game_folder, member) DO UPDATE SET root = excluded.root",
+                params![game_folder, member, root],
+            )?;
+            // Members that had members of their own hand them on.
+            tx.execute(
+                "UPDATE addon_group SET root = ?3 WHERE game_folder = ?1 AND root = ?2",
+                params![game_folder, member, root],
+            )?;
+            for table in ["mapping", "installed", "addon_setting"] {
+                tx.execute(
+                    &format!("DELETE FROM {table} WHERE game_folder = ?1 AND addon = ?2"),
+                    params![game_folder, member],
+                )?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     /// Forgets everything stored about an addon that was removed: its mappings, installed
-    /// record and ignore choice.
+    /// record, ignore choice and grouping.
     ///
     /// # Errors
     ///
@@ -763,6 +831,10 @@ impl Store {
                 params![game_folder, addon],
             )?;
         }
+        tx.execute(
+            "DELETE FROM addon_group WHERE game_folder = ?1 AND (member = ?2 OR root = ?2)",
+            params![game_folder, addon],
+        )?;
         tx.commit()?;
         Ok(())
     }
@@ -1250,7 +1322,58 @@ mod tests {
                 );
             }
             assert!(store.installed("_retail_").expect("table").is_empty());
+            assert!(store.addon_groups("_retail_").expect("table").is_empty());
         }
+    }
+
+    #[test]
+    fn groups_take_over_their_members() {
+        let store = Store::open_in_memory().expect("opens");
+        for (addon, source) in [
+            ("Questie", Source::Curseforge),
+            ("QuestieDB", Source::Wago),
+            ("QuestieTrace", Source::Curseforge),
+        ] {
+            store
+                .confirm_mapping(
+                    "_classic_era_",
+                    addon,
+                    source,
+                    "1",
+                    crate::MatchedBy::Fingerprint,
+                )
+                .expect("mapping");
+        }
+        store
+            .remember_group("_classic_era_", "QuestieDB", &["QuestieTrace".to_owned()])
+            .expect("first");
+        store
+            .remember_group("_classic_era_", "Questie", &["QuestieDB".to_owned()])
+            .expect("second");
+        assert_eq!(
+            store.addon_groups("_classic_era_").expect("groups"),
+            vec![
+                ("QuestieDB".to_owned(), "Questie".to_owned()),
+                ("QuestieTrace".to_owned(), "Questie".to_owned()),
+            ],
+            "a member's members move to the new root"
+        );
+        let mapped: Vec<_> = store
+            .mappings("_classic_era_")
+            .expect("mappings")
+            .into_iter()
+            .map(|m| (m.addon, m.source))
+            .collect();
+        assert_eq!(mapped, vec![("Questie".to_owned(), Source::Curseforge)]);
+        store
+            .forget_addon("_classic_era_", "Questie")
+            .expect("removed");
+        assert!(
+            store
+                .addon_groups("_classic_era_")
+                .expect("groups")
+                .is_empty()
+        );
     }
 
     #[test]

@@ -13,4 +13,9 @@ reviews: Array<AddonReview>, failures: Array<SourceFailure>,
 /**
  * When the check finished, in milliseconds since the Unix epoch.
  */
-checkedMs: number, };
+checkedMs: number, 
+/**
+ * Whether the check found addons that ship in one download and merged them (#159): the
+ * list must be read again.
+ */
+regrouped: boolean, };

@@ -626,18 +626,16 @@ async fn addon_scan(app: AppHandle, folder: String) -> Result<AddonScan, String>
         let Some(addons_dir) = game.addons_dir else {
             return Ok(AddonScan::default());
         };
-        let mut scan = cache
+        let store = store
             .lock()
-            .map_err(|_| "the addon cache is unavailable".to_owned())?
-            .scan(std::path::Path::new(&addons_dir), game.version.as_deref())
-            .map_err(|e| e.to_string())?;
-        let choices = store
-            .lock()
-            .map_err(|_| "the state database is unavailable".to_owned())?
-            .ignore_choices(&folder)
-            .map_err(|e| e.to_string())?;
-        scan.apply_ignore_choices(&choices);
-        Ok(scan)
+            .map_err(|_| "the state database is unavailable".to_owned())?;
+        grouped_scan(
+            &cache,
+            &store,
+            &folder,
+            std::path::Path::new(&addons_dir),
+            game.version.as_deref(),
+        )
     })
     .await
 }
@@ -663,17 +661,20 @@ async fn set_addon_ignored(
         let addons_dir = game
             .addons_dir
             .ok_or_else(|| "this game version has no addons folder".to_owned())?;
-        let scan = cache
+        let store = store
             .lock()
-            .map_err(|_| "the addon cache is unavailable".to_owned())?
-            .scan(std::path::Path::new(&addons_dir), game.version.as_deref())
-            .map_err(|e| e.to_string())?;
+            .map_err(|_| "the state database is unavailable".to_owned())?;
+        let scan = grouped_scan(
+            &cache,
+            &store,
+            &folder,
+            std::path::Path::new(&addons_dir),
+            game.version.as_deref(),
+        )?;
         if !scan.addons.iter().any(|a| a.id == addon) {
             return Err(format!("unknown addon: {addon}"));
         }
         store
-            .lock()
-            .map_err(|_| "the state database is unavailable".to_owned())?
             .set_addon_ignored(&folder, &addon, ignored)
             .map_err(|e| e.to_string())
     })
@@ -797,14 +798,16 @@ async fn update_addons(
     let prep_checked = checked.clone();
     let (items, mut failed, clients, addons_dir, family, backup) = blocking(move || {
         let (game, game_dir, addons_dir, family) = game_context(&prep_folder)?;
-        let scan = cache
-            .lock()
-            .map_err(|_| "the addon cache is unavailable".to_owned())?
-            .scan(&addons_dir, game.version.as_deref())
-            .map_err(|e| e.to_string())?;
         let store = prep_store
             .lock()
             .map_err(|_| "the state database is unavailable".to_owned())?;
+        let scan = grouped_scan(
+            &cache,
+            &store,
+            &prep_folder,
+            &addons_dir,
+            game.version.as_deref(),
+        )?;
         let mappings = store.mappings(&prep_folder).map_err(|e| e.to_string())?;
         let reviews = prep_checked
             .lock()
@@ -902,6 +905,48 @@ async fn update_addons(
     .await
 }
 
+/// The game version's addons, with addons that ship in one download merged into one (#159):
+/// groups learned from exact matches, and folders Addonium installed together. The user's
+/// ignore choices are applied last.
+fn grouped_scan(
+    cache: &Mutex<ScanCache>,
+    store: &Store,
+    folder: &str,
+    addons_dir: &std::path::Path,
+    version: Option<&str>,
+) -> Result<AddonScan, String> {
+    let mut scan = cache
+        .lock()
+        .map_err(|_| "the addon cache is unavailable".to_owned())?
+        .scan(addons_dir, version)
+        .map_err(|e| e.to_string())?;
+    for (member, root) in store.addon_groups(folder).map_err(|e| e.to_string())? {
+        scan.merge_into(&member, &root);
+    }
+    for record in store.installed(folder).map_err(|e| e.to_string())? {
+        let together: Vec<String> = scan
+            .addons
+            .iter()
+            .filter(|a| {
+                a.id != record.addon
+                    && !a.folders.is_empty()
+                    && a.folders.iter().all(|f| {
+                        record
+                            .folders
+                            .iter()
+                            .any(|r| r.eq_ignore_ascii_case(&f.name))
+                    })
+            })
+            .map(|a| a.id.clone())
+            .collect();
+        for member in together {
+            scan.merge_into(&member, &record.addon);
+        }
+    }
+    scan.apply_ignore_choices(&store.ignore_choices(folder).map_err(|e| e.to_string())?);
+    Ok(scan)
+}
+
 /// Backs up the game version's `WTF` before addons change, when backups are on. Returns where
 /// the backup went. A failure stops the change ("so nothing was {done}").
 fn back_up_settings(
@@ -941,11 +986,16 @@ async fn remove_addon(
     let backup_default = default_backup_folder(&app)?;
     blocking(move || {
         let (game, game_dir, addons_dir, _) = game_context(&folder)?;
-        let scan = cache
+        let store = store
             .lock()
-            .map_err(|_| "the addon cache is unavailable".to_owned())?
-            .scan(&addons_dir, game.version.as_deref())
-            .map_err(|e| e.to_string())?;
+            .map_err(|_| "the state database is unavailable".to_owned())?;
+        let scan = grouped_scan(
+            &cache,
+            &store,
+            &folder,
+            &addons_dir,
+            game.version.as_deref(),
+        )?;
         let folders: Vec<String> = scan
             .addons
             .iter()
@@ -955,9 +1005,6 @@ async fn remove_addon(
             .iter()
             .map(|f| f.name.clone())
             .collect();
-        let store = store
-            .lock()
-            .map_err(|_| "the state database is unavailable".to_owned())?;
         let prefs = store.preferences().map_err(|e| e.to_string())?;
         let backup = back_up_settings(&prefs, backup_default, &game_dir, &folder, "removed")?;
         addonium_install::remove::remove(
@@ -1078,22 +1125,20 @@ async fn check_addons(
         let addons_dir = game
             .addons_dir
             .ok_or_else(|| "this game version has no addons folder".to_owned())?;
-        let mut scan = cache
-            .lock()
-            .map_err(|_| "the addon cache is unavailable".to_owned())?
-            .scan(std::path::Path::new(&addons_dir), game.version.as_deref())
-            .map_err(|e| e.to_string())?;
-        let (order, clients, use_imports, mappings) = {
+        let (scan, order, clients, use_imports, mappings) = {
             let store = prep_store
                 .lock()
                 .map_err(|_| "the state database is unavailable".to_owned())?;
-            scan.apply_ignore_choices(
-                &store
-                    .ignore_choices(&prep_folder)
-                    .map_err(|e| e.to_string())?,
-            );
+            let scan = grouped_scan(
+                &cache,
+                &store,
+                &prep_folder,
+                std::path::Path::new(&addons_dir),
+                game.version.as_deref(),
+            )?;
             let clients = clients_for(&store, secrets.as_ref())?;
             (
+                scan,
                 store.source_order().map_err(|e| e.to_string())?,
                 clients,
                 store.use_imports().map_err(|e| e.to_string())? == Some(true),
@@ -1148,7 +1193,14 @@ async fn check_addons(
         let store = store
             .lock()
             .map_err(|_| "the state database is unavailable".to_owned())?;
-        let reviews = run.reviews;
+        let mut reviews = run.reviews;
+        // Addons found to ship in one download merge from now on (#159).
+        for group in &run.groups {
+            store
+                .remember_group(&folder, &group.root, &group.members)
+                .map_err(|e| e.to_string())?;
+            reviews.retain(|r| !group.members.contains(&r.addon));
+        }
         let checked_ms = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0.0, |d| d.as_secs_f64() * 1000.0);
@@ -1170,6 +1222,7 @@ async fn check_addons(
                 })
                 .collect(),
             checked_ms,
+            regrouped: !run.groups.is_empty(),
         })
     })
     .await

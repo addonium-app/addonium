@@ -102,6 +102,9 @@ The local state lives in one SQLite file (ADR-0009):
   main TOC's version just after the install, when, and the release before it, which rollback
   re-downloads. `Store::record_install` fills in the previous release: a new release moves the
   old one there, while a reinstall or a change of project doesn't.
+- **Addon groups** (migration 8, table `addon_group`, #159): per game version, which addon
+  (`member`, a main folder the scan finds on its own) ships in one download with another
+  (`root`). Learned from exact release matches; folder names only.
 - **Mappings and installed releases are the only source-related data stored** (ADR-0010): IDs
   and versions, never API payloads or download URLs. Project details and releases are fetched
   when the user checks.
@@ -370,6 +373,19 @@ entry points are `install(downloader, plan, progress)` and `recover(addons_dir)`
 - Checks then treat a recorded install as the files' release while the TOC version matches
   (`CheckScope::installed`).
 - `recover` runs over every game version on a background thread at startup.
+
+**Addons in one download** (#159): the scan groups folders from TOCs alone, so folders named
+only in `## OptionalDeps` (Questie's `QuestieDB`, `QuestieTrace`) start as addons of their own.
+`addonium_matching::release_groups` reads exact (Certain) matches. A release whose modules
+cover other addons entirely makes them one group: each folder must be listed with the installed
+folder's CurseForge fingerprint or Wago hash (`Module::wago_hash`, from Wago's match results),
+never by name alone, and no member may declare another project for the source. The root is the
+addon declaring the matched project. Groups sharing a root merge. An addon claimed by
+different roots stays alone, so groups never chain across projects. `check_addons` stores the groups
+(`addon_group`, schema 8) through `Store::remember_group`, which drops the members' own mappings,
+installed records and ignore choices. It then reports `regrouped` so the UI reads the list
+again. Every command reads the scan through `grouped_scan`, which merges stored groups and the
+folders of each installed record with `AddonScan::merge_into`.
 
 **Removing** (`remove`, #25) moves an addon's folders to the Trash, one by one, straight from
 `AddOns`, so Finder's Put Back restores them where they were. Folder names are checked first:

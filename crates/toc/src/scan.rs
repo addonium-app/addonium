@@ -235,6 +235,24 @@ mod tests {
         list.iter().map(|(n, r)| ((*n).to_owned(), *r)).collect()
     }
 
+    /// Shaped like Questie (#159): the scan alone keeps them apart, because the root declares
+    /// project IDs and the others are only optional dependencies. Matching merges them.
+    #[test]
+    fn a_download_named_only_as_optional_deps_stays_apart() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/addons/one-download");
+        let scan = scan_addons(&dir, Some("1.60.1")).expect("scans");
+        assert_eq!(scan.addons.len(), 3);
+        for id in ["QuestLog", "QuestLogDB", "QuestLogTrace"] {
+            assert_eq!(members(&scan, id), owned(&[(id, Root)]), "{id}");
+        }
+        let root = scan
+            .addons
+            .iter()
+            .find(|a| a.id == "QuestLog")
+            .expect("root");
+        assert_eq!(root.source_ids.curseforge.as_deref(), Some("7007"));
+    }
+
     #[test]
     fn groups_a_suite_split_over_three_projects() {
         let scan = fixture();

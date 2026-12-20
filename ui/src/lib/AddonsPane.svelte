@@ -279,7 +279,10 @@
         }
       })
       const list = await addonReviews(folder)
+      // Addons found to ship in one download are one addon from now on (#159).
+      const regrouped = result.regrouped ? await addonScan(folder) : null
       if (selected !== folder) return
+      if (regrouped) scan = regrouped
       lastChecked = result.checkedMs
       checkedNow = true
       picked = {}
@@ -384,6 +387,7 @@
     siblingPrefix: 'Same name prefix as its siblings',
     prefixDependency: 'Requires the main folder',
     nameExtension: 'Named after the main folder',
+    sameRelease: 'Comes in the same download',
   }
 
   const sourceName: Record<Source, string> = {

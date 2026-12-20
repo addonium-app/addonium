@@ -1108,6 +1108,7 @@ mod tests {
                 .map(|(folder, fp)| Module {
                     folder: (*folder).to_owned(),
                     fingerprint: Some(*fp),
+                    wago_hash: None,
                 })
                 .collect(),
             size: None,
