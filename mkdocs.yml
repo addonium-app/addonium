@@ -38,7 +38,7 @@ nav:
       - Finding your game: users/finding-your-game.md
       - Connecting your sources: users/sources.md
       - Your preferences: users/preferences.md
-      - Switching from WowUp: users/switching-from-wowup.md
+      - Switching from another manager: users/switching-managers.md
       - Your addons: users/your-addons.md
   - Integrators:
       - integrators/index.md
@@ -66,4 +66,5 @@ nav:
           - "0009 SQLite through rusqlite": developers/adr/0009-sqlite-library.md
           - "0010 Source clients": developers/adr/0010-source-clients.md
           - "0011 macOS builds on GitHub Actions": developers/adr/0011-macos-builds-on-github-actions.md
+          - "0012 GitLab and Tukui sources": developers/adr/0012-gitlab-and-tukui-sources.md
           - Template: developers/adr/template.md

@@ -4,6 +4,7 @@
   import ChevronUp from '@lucide/svelte/icons/chevron-up'
   import Copy from '@lucide/svelte/icons/copy'
   import {
+    importInstawowKeys,
     openHelp,
     removeSourceKey,
     saveSourceKey,
@@ -11,6 +12,7 @@
     setSourceOrder,
     sourceSetup,
     type HelpTopic,
+    type KeyImport,
     type Source,
     type SourceState,
   } from './api'
@@ -30,6 +32,8 @@
     name: string
     intro: string
     steps: Part[][]
+    /** What the key is called in its field's label. */
+    keyName?: string
   }
 
   const pasteAndVerify: Part[] = ['Paste it below and choose ', { strong: 'Verify' }, '.']
@@ -77,8 +81,25 @@
     },
     github: {
       name: 'GitHub',
-      intro: 'Addons published as GitHub releases. Coming in a later version.',
-      steps: [],
+      intro:
+        'GitHub doesn’t need a key. Turn it on to use addons published as GitHub releases. A free token is optional: it lets Addonium check more often (5,000 times an hour instead of 60).',
+      keyName: 'GitHub token',
+      steps: [
+        [
+          'Open ',
+          { link: 'github-token', text: 'new fine-grained token' },
+          ' on GitHub and sign in.',
+        ],
+        [
+          'Give it a name, and under ',
+          { strong: 'Repository access' },
+          ' leave ',
+          { strong: 'Public repositories' },
+          '. It needs no permissions.',
+        ],
+        ['Choose ', { strong: 'Generate token' }, ' and copy it.'],
+        pasteAndVerify,
+      ],
     },
   }
 
@@ -86,6 +107,11 @@
   let selected = $state<Source>('curseforge')
   let keyInput = $state('')
   let replacing = $state(false)
+  /** Whether the optional key's form is open. */
+  let addingKey = $state(false)
+  /** Whether the detail pane shows importing keys from instawow instead of a source. */
+  let importing = $state(false)
+  let imported = $state<KeyImport[] | null>(null)
   let busy = $state(false)
   /** An error to show next to the controls; confirmations are toasts. */
   let error = $state<string | null>(null)
@@ -96,7 +122,13 @@
     current !== undefined &&
       current.available &&
       current.key !== 'none' &&
-      (!current.hasKey || replacing),
+      (replacing || (!current.hasKey && (current.key === 'required' || addingKey))),
+  )
+  /** Whether the on/off switch is shown: always, unless a required key is still missing. */
+  const showingToggle = $derived(
+    current !== undefined &&
+      current.available &&
+      !(current.key === 'required' && (!current.hasKey || replacing)),
   )
 
   function update(next: SourceState[]) {
@@ -112,9 +144,12 @@
   }
 
   function select(source: Source) {
+    importing = false
+    imported = null
     selected = source
     keyInput = ''
     replacing = false
+    addingKey = false
     error = null
   }
 
@@ -153,6 +188,41 @@
     if (saved) {
       keyInput = ''
       replacing = false
+      addingKey = false
+    }
+  }
+
+  function openImport() {
+    importing = true
+    imported = null
+    error = null
+  }
+
+  async function importKeys() {
+    busy = true
+    error = null
+    try {
+      const report = await importInstawowKeys()
+      update(report.states)
+      imported = report.results
+    } catch (e) {
+      error = typeof e === 'string' ? e : 'Couldn’t import the keys.'
+    } finally {
+      busy = false
+    }
+  }
+
+  function importResult(r: KeyImport): string {
+    const name = info[r.source].name
+    switch (r.outcome.kind) {
+      case 'imported':
+        return `${name}: key imported and stored securely on this computer.`
+      case 'kept':
+        return `${name}: you already have a key here, so it was kept.`
+      case 'rejected':
+        return r.outcome.message
+      case 'missing':
+        return `${name}: instawow has no key for it.`
     }
   }
 
@@ -169,54 +239,115 @@
 </script>
 
 <div class="setup">
-  <ol class="list" aria-label="Sources, in order of preference">
-    {#each states as s, i (s.source)}
-      <li class:selected={s.source === selected}>
-        <button
-          class="pick"
-          aria-current={s.source === selected ? 'true' : undefined}
-          onclick={() => {
-            select(s.source)
-          }}
-        >
-          <span class="name">{info[s.source].name}</span>
-          <span class="status" class:on={s.enabled}>{statusText(s)}</span>
-        </button>
-        <span class="order">
+  <div class="side">
+    <ol class="list" aria-label="Sources, in order of preference">
+      {#each states as s, i (s.source)}
+        <li class:selected={s.source === selected}>
           <button
+            class="pick"
+            aria-current={s.source === selected ? 'true' : undefined}
             onclick={() => {
-              move(i, -1)
+              select(s.source)
             }}
-            disabled={i === 0 || busy}
-            aria-label="Prefer {info[s.source].name} more"
-            title="Move up"
           >
-            <ChevronUp size={14} />
+            <span class="name">{info[s.source].name}</span>
+            <span class="status" class:on={s.enabled}>{statusText(s)}</span>
           </button>
-          <button
-            onclick={() => {
-              move(i, 1)
-            }}
-            disabled={i === states.length - 1 || busy}
-            aria-label="Prefer {info[s.source].name} less"
-            title="Move down"
-          >
-            <ChevronDown size={14} />
-          </button>
-        </span>
-      </li>
-    {/each}
-  </ol>
+          <span class="order">
+            <button
+              onclick={() => {
+                move(i, -1)
+              }}
+              disabled={i === 0 || busy}
+              aria-label="Prefer {info[s.source].name} more"
+              title="Move up"
+            >
+              <ChevronUp size={14} />
+            </button>
+            <button
+              onclick={() => {
+                move(i, 1)
+              }}
+              disabled={i === states.length - 1 || busy}
+              aria-label="Prefer {info[s.source].name} less"
+              title="Move down"
+            >
+              <ChevronDown size={14} />
+            </button>
+          </span>
+        </li>
+      {/each}
+    </ol>
+    <button class="link import" onclick={openImport} disabled={busy}>
+      Import keys from instawow…
+    </button>
+  </div>
 
   <section class="detail" aria-live="polite">
-    {#if current}
+    {#if importing}
+      <h3>Import keys from instawow</h3>
+      {#if imported}
+        <ul class="results">
+          {#each imported as r (r.source)}
+            <li class:ok={r.outcome.kind === 'imported'}>{importResult(r)}</li>
+          {/each}
+        </ul>
+        <button onclick={() => (importing = false)}>Done</button>
+      {:else}
+        <p>
+          If you use instawow, Addonium can take your CurseForge, Wago Addons and GitHub keys from
+          it, so you don’t have to copy them again.
+        </p>
+        <ul class="facts">
+          <li>
+            Addonium reads instawow’s settings file once:
+            <code>~/Library/Application Support/instawow/config.json</code>. Nothing else.
+          </li>
+          <li>
+            Each key is checked with its site, and the ones that work are stored securely in your
+            keychain. Keys you already added here are kept.
+          </li>
+          <li>Nothing in instawow changes.</li>
+        </ul>
+        {#if error}
+          <p class="error" role="alert">{error}</p>
+        {/if}
+        <div class="actions">
+          <button class="primary" onclick={importKeys} disabled={busy}>
+            {busy ? 'Importing…' : 'Import keys'}
+          </button>
+          <button onclick={() => (importing = false)} disabled={busy}>Cancel</button>
+        </div>
+      {/if}
+    {:else if current}
       {@const about = info[current.source]}
       <h3>{about.name}</h3>
       {#if about.steps.length === 0 || !current.hasKey || replacing}
         <p>{about.intro}</p>
       {/if}
 
-      {#if about.steps.length > 0 && current.available && (!current.hasKey || replacing)}
+      {#if showingToggle}
+        <label class="toggle">
+          <input
+            type="checkbox"
+            checked={current.enabled}
+            disabled={busy}
+            onchange={(e) => {
+              const on = e.currentTarget.checked
+              void run(() => setSourceEnabled(current.source, on))
+            }}
+          />
+          Use {about.name}
+        </label>
+      {/if}
+
+      {#if current.available && current.key === 'optional' && !current.hasKey && !addingKey}
+        <button class="link" onclick={() => (addingKey = true)}>
+          Add a {about.keyName ?? 'key'} (optional)
+        </button>
+      {/if}
+
+      {#if about.steps.length > 0 && showingForm}
         <ol class="steps">
           {#each about.steps as step, i (i)}
             <li>
@@ -237,37 +368,9 @@
         </ol>
       {/if}
 
-      {#if !current.available}
-        <!-- Nothing to set up yet. -->
-      {:else if current.key === 'none'}
-        <label class="toggle">
-          <input
-            type="checkbox"
-            checked={current.enabled}
-            disabled={busy}
-            onchange={(e) => {
-              const on = e.currentTarget.checked
-              void run(() => setSourceEnabled(current.source, on))
-            }}
-          />
-          Use {about.name}
-        </label>
-      {:else if current.hasKey && !replacing}
-        <label class="toggle">
-          <input
-            type="checkbox"
-            checked={current.enabled}
-            disabled={busy}
-            onchange={(e) => {
-              const on = e.currentTarget.checked
-              void run(() => setSourceEnabled(current.source, on))
-            }}
-          />
-          Use {about.name}
-        </label>
-      {:else}
+      {#if showingForm}
         <form onsubmit={verify}>
-          <label for="key-{current.source}">{about.name} API key</label>
+          <label for="key-{current.source}">{about.keyName ?? `${about.name} API key`}</label>
           {#if error}
             <p class="error field-error" id="key-error-{current.source}" role="alert">{error}</p>
           {/if}
@@ -295,6 +398,8 @@
         </form>
         {#if replacing}
           <button class="link" onclick={() => (replacing = false)}>Keep the saved key</button>
+        {:else if addingKey}
+          <button class="link" onclick={() => (addingKey = false)}>Not now</button>
         {/if}
       {/if}
 
@@ -326,6 +431,28 @@
     grid-template-columns: 230px 1fr;
     gap: 20px;
     align-items: start;
+  }
+
+  .side {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  button.link.import {
+    align-self: flex-start;
+    font-size: 13px;
+  }
+
+  .facts,
+  .results {
+    margin: 0 0 14px;
+    padding-left: 18px;
+    line-height: 1.5;
+  }
+
+  .results li.ok {
+    color: var(--accent);
   }
 
   .list {

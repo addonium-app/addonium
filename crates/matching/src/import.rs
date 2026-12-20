@@ -5,11 +5,15 @@
 //! from CurseForge's build of the same version). Records become matching **evidence**
 //! ([`MatchedBy::Imported`](addonium_core::MatchedBy::Imported)); the user still confirms.
 //!
-//! Supported: **WowUp** and **WowUp-CF** (macOS data folders). Other managers follow (#106).
+//! Supported: **WowUp**, **WowUp-CF** and **instawow** (macOS data folders). Others follow
+//! (#145).
 //!
 //! Rules: everything is read-only, and only the fields needed are read. From WowUp's
-//! `preferences.json` that's the `wow_installations` setting alone; other settings (which may
-//! hold the user's keys) are never used, and nothing read here is logged or stored.
+//! `preferences.json` that's the `wow_installations` setting alone. From instawow, each profile's
+//! `config.json` and package database; its top-level `config.json`, which holds access tokens,
+//! is opened only by [`instawow_keys`], when the user asks to import those keys (#152). Other
+//! settings (which may hold the user's keys) are never used, and nothing read here is logged or
+//! stored.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -28,11 +32,13 @@ pub enum Manager {
     Wowup,
     /// WowUp-CF, the CurseForge edition.
     WowupCf,
+    /// instawow (command line and GUI; one profile per game version).
+    Instawow,
 }
 
 impl Manager {
     /// Every manager Addonium can import from.
-    pub const ALL: [Self; 2] = [Self::Wowup, Self::WowupCf];
+    pub const ALL: [Self; 3] = [Self::Wowup, Self::WowupCf, Self::Instawow];
 
     /// Its name as users know it.
     #[must_use]
@@ -40,6 +46,7 @@ impl Manager {
         match self {
             Self::Wowup => "WowUp",
             Self::WowupCf => "WowUp-CF",
+            Self::Instawow => "instawow",
         }
     }
 
@@ -49,6 +56,15 @@ impl Manager {
         match self {
             Self::Wowup => "Library/Application Support/WowUp",
             Self::WowupCf => "Library/Application Support/WowUpCf",
+            Self::Instawow => "Library/Application Support/instawow",
+        }
+    }
+
+    /// Whether `data_dir` holds records of this manager's.
+    fn has_records(self, data_dir: &Path) -> bool {
+        match self {
+            Self::Wowup | Self::WowupCf => data_dir.join("addons.json").is_file(),
+            Self::Instawow => !instawow_profiles(data_dir).is_empty(),
         }
     }
 
@@ -81,8 +97,20 @@ pub fn detect(home: &Path) -> Vec<FoundManager> {
             manager,
             data_dir: manager.data_dir(home),
         })
-        .filter(|f| f.data_dir.join("addons.json").is_file())
+        .filter(|f| f.manager.has_records(&f.data_dir))
         .collect()
+}
+
+/// Reads a found manager's records.
+///
+/// # Errors
+///
+/// When its records can't be read or aren't in the expected format.
+pub fn read(found: &FoundManager) -> Result<Vec<ImportedRecord>, ImportError> {
+    match found.manager {
+        Manager::Wowup | Manager::WowupCf => read_wowup(found),
+        Manager::Instawow => read_instawow(found),
+    }
 }
 
 #[derive(Debug, Error)]
@@ -255,11 +283,18 @@ pub fn read_wowup(found: &FoundManager) -> Result<Vec<ImportedRecord>, ImportErr
     for addon in addons.into_values() {
         let mut ids: Vec<(Source, String)> = Vec::new();
         let mut push = |provider: &str, id: &str| {
-            if let Some(source) = wowup_source(provider)
-                && !id.trim().is_empty()
+            let Some(source) = wowup_source(provider) else {
+                return;
+            };
+            // GitHub records may hold the repository's URL; Addonium's ID is `owner/repo`.
+            let id = match source {
+                Source::Github => addonium_sources::github::repo_path(id),
+                _ => Some(id.trim().to_owned()).filter(|i| !i.is_empty()),
+            };
+            if let Some(id) = id
                 && !ids.iter().any(|(s, _)| *s == source)
             {
-                ids.push((source, id.trim().to_owned()));
+                ids.push((source, id));
             }
         };
         if let Some(id) = addon.external_id.as_deref() {
@@ -301,6 +336,237 @@ pub fn read_wowup(found: &FoundManager) -> Result<Vec<ImportedRecord>, ImportErr
     Ok(records)
 }
 
+// ---- instawow (only the fields used) ----
+
+/// The package database version this reader knows (`PRAGMA user_version`).
+const INSTAWOW_DB_VERSION: i64 = 1;
+
+/// A profile's `config.json`.
+#[derive(Deserialize)]
+struct InstawowProfile {
+    addon_dir: String,
+}
+
+/// Profile folders that have a package database, by name.
+fn instawow_profiles(data_dir: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = fs::read_dir(data_dir.join("profiles")) else {
+        return Vec::new();
+    };
+    let mut found: Vec<PathBuf> = entries
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| p.join("db.sqlite").is_file() && p.join("config.json").is_file())
+        .collect();
+    found.sort();
+    found
+}
+
+/// The game version folder for an AddOns folder: `…/_retail_/Interface/AddOns` → `…/_retail_`.
+fn game_dir_of_addons(addon_dir: &Path) -> Option<PathBuf> {
+    let mut parts = addon_dir.components().rev();
+    let addons = parts.next()?.as_os_str().to_str()?;
+    let interface = parts.next()?.as_os_str().to_str()?;
+    (addons.eq_ignore_ascii_case("AddOns") && interface.eq_ignore_ascii_case("Interface"))
+        .then(|| addon_dir.parent()?.parent().map(Path::to_path_buf))
+        .flatten()
+}
+
+/// The Addonium source and project ID for an instawow package. GitHub packages keep the
+/// repository's numeric ID in `id` and `owner/repo` (lowercased) in `slug`.
+fn instawow_id(source: &str, id: &str, slug: &str) -> Option<(Source, String)> {
+    let id = id.trim();
+    match source {
+        "curse" => Some((Source::Curseforge, id.to_owned())),
+        "wowi" => Some((Source::Wowinterface, id.to_owned())),
+        "wago" => Some((Source::Wago, id.to_owned())),
+        "github" => addonium_sources::github::repo_path(slug).map(|r| (Source::Github, r)),
+        // `tukui` waits for its client (#143); `instawow` is its own WeakAuras companion.
+        _ => None,
+    }
+    .filter(|(_, id)| !id.is_empty())
+}
+
+/// The version as players know it. instawow writes CurseForge versions as
+/// `<display name>_<file ID>`.
+fn instawow_version(source: &str, version: &str) -> Option<String> {
+    let version = match (source, version.rsplit_once('_')) {
+        ("curse", Some((name, file)))
+            if !file.is_empty() && file.bytes().all(|b| b.is_ascii_digit()) =>
+        {
+            name
+        }
+        _ => version,
+    };
+    Some(version.trim().to_owned()).filter(|v| !v.is_empty())
+}
+
+/// Reads instawow's profiles: each profile is one game version, with its own package database.
+///
+/// # Errors
+///
+/// When a profile's files can't be read or aren't in instawow's format.
+pub fn read_instawow(found: &FoundManager) -> Result<Vec<ImportedRecord>, ImportError> {
+    let mut records = Vec::new();
+    for profile in instawow_profiles(&found.data_dir) {
+        let config = profile.join("config.json");
+        let parsed: InstawowProfile =
+            serde_json::from_slice(&read_capped(&config)?).map_err(|e| ImportError::Format {
+                file: config.display().to_string(),
+                detail: e.to_string(),
+            })?;
+        let game_dir = game_dir_of_addons(Path::new(&parsed.addon_dir));
+        records.extend(read_instawow_db(
+            &profile.join("db.sqlite"),
+            game_dir.as_deref(),
+        )?);
+    }
+    Ok(records)
+}
+
+/// Reads one profile's database from a private copy: instawow may be running, and its database
+/// uses a write-ahead log, so the live files are never opened.
+fn read_instawow_db(
+    db: &Path,
+    game_dir: Option<&Path>,
+) -> Result<Vec<ImportedRecord>, ImportError> {
+    let file = db.display().to_string();
+    let format = |detail: String| ImportError::Format {
+        file: file.clone(),
+        detail,
+    };
+    let read_err = |source: std::io::Error| ImportError::Read {
+        file: file.clone(),
+        source,
+    };
+    let copy = tempfile::tempdir().map_err(read_err)?;
+    for suffix in ["", "-wal"] {
+        let from = PathBuf::from(format!("{}{suffix}", db.display()));
+        if !from.is_file() {
+            continue;
+        }
+        if fs::metadata(&from).map_err(read_err)?.len() > MAX_FILE_BYTES {
+            return Err(ImportError::TooLarge { file: file.clone() });
+        }
+        fs::copy(&from, copy.path().join(format!("db.sqlite{suffix}"))).map_err(read_err)?;
+    }
+    let conn = rusqlite::Connection::open(copy.path().join("db.sqlite"))
+        .map_err(|e| format(e.to_string()))?;
+    let version: i64 = conn
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .map_err(|e| format(e.to_string()))?;
+    if version != INSTAWOW_DB_VERSION {
+        return Err(format(format!(
+            "database version {version}; this version of Addonium reads version {INSTAWOW_DB_VERSION}"
+        )));
+    }
+    let mut packages = conn
+        .prepare(
+            "SELECT p.source, p.id, p.slug, p.name, p.url, p.version,
+                    COALESCE(o.any_release_type, 0)
+             FROM pkg p
+             LEFT JOIN pkg_options o ON o.pkg_source = p.source AND o.pkg_id = p.id
+             ORDER BY p.source, p.id",
+        )
+        .map_err(|e| format(e.to_string()))?;
+    let mut folders = conn
+        .prepare("SELECT name FROM pkg_folder WHERE pkg_source = ?1 AND pkg_id = ?2 ORDER BY name")
+        .map_err(|e| format(e.to_string()))?;
+    let rows = packages
+        .query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, String>(4)?,
+                r.get::<_, String>(5)?,
+                r.get::<_, bool>(6)?,
+            ))
+        })
+        .map_err(|e| format(e.to_string()))?;
+    let mut records = Vec::new();
+    for row in rows {
+        let (source, id, slug, name, url, version, any_release_type) =
+            row.map_err(|e| format(e.to_string()))?;
+        let Some(ids) = instawow_id(&source, &id, &slug) else {
+            continue;
+        };
+        let names: Vec<String> = folders
+            .query_map([&source, &id], |r| r.get::<_, String>(0))
+            .map_err(|e| format(e.to_string()))?
+            .collect::<Result<_, _>>()
+            .map_err(|e| format(e.to_string()))?;
+        if names.is_empty() {
+            continue;
+        }
+        records.push(ImportedRecord {
+            manager: Manager::Instawow,
+            game_dir: game_dir.map(Path::to_path_buf),
+            name,
+            folders: names,
+            installed_version: instawow_version(&source, &version),
+            ids: vec![ids],
+            url: Some(url).filter(|u| u.starts_with("https://")),
+            // "Any release type" lets instawow install prereleases.
+            channel: if any_release_type {
+                Channel::Beta
+            } else {
+                Channel::Stable
+            },
+        });
+    }
+    Ok(records)
+}
+
+/// instawow's settings file: only the access tokens are deserialised.
+#[derive(Deserialize)]
+struct InstawowSettings {
+    #[serde(default)]
+    access_tokens: Option<InstawowTokens>,
+}
+
+#[derive(Deserialize)]
+struct InstawowTokens {
+    #[serde(default)]
+    cfcore: Option<String>,
+    #[serde(default)]
+    wago_addons: Option<String>,
+    #[serde(default)]
+    github: Option<String>,
+}
+
+/// The source keys instawow keeps, as [`Secret`](addonium_sources::Secret)s, for the user's
+/// explicit **Import keys from instawow** (#152). Reads instawow's settings file under `home` and
+/// nothing else. Empty values are left out. Nothing is validated or stored here.
+///
+/// # Errors
+///
+/// When the file can't be read or isn't JSON of the expected shape. The error never quotes the
+/// file: serde's messages can contain values, and here the values are keys.
+pub fn instawow_keys(home: &Path) -> Result<Vec<(Source, addonium_sources::Secret)>, ImportError> {
+    let path = Manager::Instawow.data_dir(home).join("config.json");
+    let file = path.display().to_string();
+    let settings: InstawowSettings =
+        serde_json::from_slice(&read_capped(&path)?).map_err(|_| ImportError::Format {
+            file,
+            detail: "its access tokens couldn't be read".to_owned(),
+        })?;
+    let Some(tokens) = settings.access_tokens else {
+        return Ok(Vec::new());
+    };
+    Ok([
+        (Source::Curseforge, tokens.cfcore),
+        (Source::Wago, tokens.wago_addons),
+        (Source::Github, tokens.github),
+    ]
+    .into_iter()
+    .filter_map(|(source, value)| {
+        let value = value?.trim().to_owned();
+        (!value.is_empty()).then(|| (source, addonium_sources::Secret::new(value)))
+    })
+    .collect())
+}
+
 /// The records for one game version folder, from every manager found under `home`, and the
 /// managers that couldn't be read (their records are left out).
 #[must_use]
@@ -311,7 +577,7 @@ pub fn records_for(
     let mut records = Vec::new();
     let mut failures = Vec::new();
     for found in detect(home) {
-        match read_wowup(&found) {
+        match read(&found) {
             Ok(all) => records.extend(
                 all.into_iter()
                     .filter(|r| r.game_dir.as_deref().is_some_and(|d| same_dir(d, game_dir))),
@@ -351,6 +617,26 @@ mod tests {
                 fs::write(target.join(name), text).expect("write");
             }
         }
+        // instawow: profile configs, and each profile's database built from SQL.
+        let insta = dir.path().join("Library/Application Support/instawow");
+        let from = fixtures.join("instawow");
+        fs::create_dir_all(&insta).expect("data dir");
+        fs::copy(from.join("config.json"), insta.join("config.json")).expect("config");
+        let schema = fs::read_to_string(from.join("schema.sql")).expect("schema");
+        for profile in ["Retail", "Forever"] {
+            let target = insta.join("profiles").join(profile);
+            fs::create_dir_all(&target).expect("profile");
+            let config =
+                fs::read_to_string(from.join("profiles").join(profile).join("config.json"))
+                    .expect("profile config")
+                    .replace("{WOW}", &wow.display().to_string().replace('\\', "/"));
+            fs::write(target.join("config.json"), config).expect("write");
+            let rows = fs::read_to_string(from.join("profiles").join(profile).join("db.sql"))
+                .expect("rows");
+            let db = rusqlite::Connection::open(target.join("db.sqlite")).expect("db");
+            db.execute_batch(&schema).expect("schema");
+            db.execute_batch(&rows).expect("rows");
+        }
         (dir, wow)
     }
 
@@ -374,10 +660,184 @@ mod tests {
         let found = detect(dir.path());
         assert_eq!(
             found.iter().map(|f| f.manager).collect::<Vec<_>>(),
-            vec![Manager::Wowup, Manager::WowupCf]
+            vec![Manager::Wowup, Manager::WowupCf, Manager::Instawow]
         );
         let empty = tempfile::tempdir().expect("tempdir");
         assert!(detect(empty.path()).is_empty());
+    }
+
+    #[test]
+    fn reads_instawow_profiles() {
+        let (dir, wow) = home();
+        let found = detect(dir.path());
+        let insta = found
+            .iter()
+            .find(|f| f.manager == Manager::Instawow)
+            .expect("found");
+        let records = read(insta).expect("records");
+        assert!(records.iter().all(|r| r.ids.len() == 1));
+        let summary = records
+            .iter()
+            .map(|r| {
+                (
+                    r.name.as_str(),
+                    r.ids[0].0,
+                    r.ids[0].1.as_str(),
+                    r.installed_version.as_deref(),
+                )
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            summary,
+            vec![
+                (
+                    "Example Map Pins",
+                    Source::Wowinterface,
+                    "90001",
+                    Some("2.4.0")
+                ),
+                (
+                    "Example Meters",
+                    Source::Curseforge,
+                    "900101",
+                    Some("v3.0.0")
+                ),
+                (
+                    "meters-gh",
+                    Source::Github,
+                    "example/meters-gh",
+                    Some("v1.4.0")
+                ),
+                ("Example Wago Thing", Source::Wago, "exAmPl3c", Some("r12")),
+            ],
+            "Tukui (no client yet) and packages without folders are skipped"
+        );
+        let pins = &records[0];
+        assert_eq!(pins.folders, vec!["ExampleMapPins", "ExampleMapPins_Data"]);
+        assert_eq!(
+            pins.game_dir.as_deref(),
+            Some(wow.join("_forever_").as_path())
+        );
+        assert_eq!(
+            pins.url.as_deref(),
+            Some("https://www.wowinterface.com/downloads/info90001")
+        );
+        let meters = &records[1];
+        assert_eq!(
+            meters.game_dir.as_deref(),
+            Some(wow.join("_retail_").as_path())
+        );
+        assert_eq!(
+            meters.channel,
+            Channel::Beta,
+            "any release type allows prereleases"
+        );
+        assert_eq!(records[2].channel, Channel::Stable);
+        assert_eq!(records[3].channel, Channel::Stable, "no options row");
+        assert!(
+            !format!("{records:?}").contains("DECOY"),
+            "instawow's access tokens are never read"
+        );
+        // Read from a copy: nothing is created next to the live database.
+        let profile = dir
+            .path()
+            .join("Library/Application Support/instawow/profiles/Retail");
+        let mut left: Vec<String> = fs::read_dir(&profile)
+            .expect("profile")
+            .map(|e| e.expect("entry").file_name().to_string_lossy().into_owned())
+            .collect();
+        left.sort();
+        assert_eq!(left, vec!["config.json", "db.sqlite"]);
+        // Records for one game version only.
+        let (retail, failures) = records_for(dir.path(), &wow.join("_retail_"));
+        assert!(failures.is_empty(), "{failures:?}");
+        assert!(
+            retail
+                .iter()
+                .any(|r| r.manager == Manager::Instawow && r.name == "Example Meters")
+        );
+        assert!(!retail.iter().any(|r| r.name == "Example Map Pins"));
+    }
+
+    #[test]
+    fn instawow_keys_are_read_only_on_request_and_never_quoted() {
+        let (dir, _) = home();
+        let keys = instawow_keys(dir.path()).expect("keys");
+        assert_eq!(
+            keys.iter()
+                .map(|(s, k)| (*s, k.expose()))
+                .collect::<Vec<_>>(),
+            vec![
+                (Source::Curseforge, "DECOY-cfcore-token"),
+                (Source::Wago, "DECOY-wago-token"),
+                (Source::Github, "DECOY-github-token"),
+            ]
+        );
+        assert!(
+            !format!("{keys:?}").contains("DECOY"),
+            "keys debug-print redacted"
+        );
+        let config = dir
+            .path()
+            .join("Library/Application Support/instawow/config.json");
+        // A value of the wrong type: serde would quote it, the error mustn't.
+        fs::write(
+            &config,
+            r#"{"access_tokens": {"cfcore": ["DECOY-in-a-list"]}}"#,
+        )
+        .expect("write");
+        let err = instawow_keys(dir.path()).expect_err("refused");
+        assert!(!err.to_string().contains("DECOY"), "{err}");
+        fs::write(
+            &config,
+            r#"{"auto_update_check": true, "access_tokens": {"github": " "}}"#,
+        )
+        .expect("write");
+        assert!(instawow_keys(dir.path()).expect("ok").is_empty());
+        fs::remove_file(&config).expect("remove");
+        assert!(matches!(
+            instawow_keys(dir.path()),
+            Err(ImportError::Read { .. })
+        ));
+    }
+
+    #[test]
+    fn an_unknown_instawow_database_version_is_refused() {
+        let (dir, _) = home();
+        let db = dir
+            .path()
+            .join("Library/Application Support/instawow/profiles/Forever/db.sqlite");
+        rusqlite::Connection::open(&db)
+            .expect("db")
+            .execute_batch("PRAGMA user_version = 2;")
+            .expect("bump");
+        let found = FoundManager {
+            manager: Manager::Instawow,
+            data_dir: dir.path().join("Library/Application Support/instawow"),
+        };
+        let err = read(&found).expect_err("refused");
+        assert!(err.to_string().contains("database version 2"), "{err}");
+    }
+
+    #[test]
+    fn instawow_paths_and_versions() {
+        assert_eq!(
+            game_dir_of_addons(Path::new("/W/_classic_era_/Interface/AddOns")).as_deref(),
+            Some(Path::new("/W/_classic_era_"))
+        );
+        assert_eq!(game_dir_of_addons(Path::new("/W/_retail_/AddOns")), None);
+        assert_eq!(
+            instawow_version("curse", "Details 2.1_5550001").as_deref(),
+            Some("Details 2.1")
+        );
+        assert_eq!(
+            instawow_version("curse", "v1_beta").as_deref(),
+            Some("v1_beta")
+        );
+        assert_eq!(instawow_version("wowi", "1.0_2").as_deref(), Some("1.0_2"));
+        assert_eq!(instawow_version("wowi", " ").as_deref(), None);
+        assert_eq!(instawow_id("github", "123", "not a repo"), None);
+        assert_eq!(instawow_id("instawow", "0", "weakauras-companion"), None);
     }
 
     #[test]
@@ -388,8 +848,17 @@ mod tests {
         let names: Vec<&str> = records.iter().map(|r| r.name.as_str()).collect();
         assert_eq!(
             names,
-            vec!["Example Cooldowns", "Example Quest Helper"],
+            vec![
+                "Example Cooldowns",
+                "Example Quest Helper",
+                "Example Meters"
+            ],
             "Unknown and unsupported-only records are skipped"
+        );
+        assert_eq!(
+            records[2].ids,
+            vec![(Source::Github, "example/meters".to_owned())],
+            "a GitHub record's repository URL becomes owner/repo"
         );
         let cooldowns = &records[0];
         assert_eq!(cooldowns.ids, vec![(Source::Wago, "exAmPl3a".to_owned())]);
@@ -448,7 +917,8 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec![
                 (Manager::Wowup, "Example Quest Helper"),
-                (Manager::WowupCf, "Example Boss Timers")
+                (Manager::WowupCf, "Example Boss Timers"),
+                (Manager::Instawow, "Example Map Pins")
             ]
         );
     }
@@ -463,7 +933,11 @@ mod tests {
         )
         .expect("break");
         let (records, failures) = records_for(dir.path(), &wow.join("_forever_"));
-        assert_eq!(records.len(), 1, "WowUp's records still count");
+        assert_eq!(
+            records.len(),
+            2,
+            "WowUp's and instawow's records still count"
+        );
         assert_eq!(failures.len(), 1);
         assert_eq!(failures[0].0, Manager::WowupCf);
     }

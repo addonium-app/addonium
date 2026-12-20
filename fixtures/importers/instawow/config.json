@@ -1,0 +1,8 @@
+{
+  "auto_update_check": true,
+  "access_tokens": {
+    "cfcore": "DECOY-cfcore-token",
+    "github": "DECOY-github-token",
+    "wago_addons": "DECOY-wago-token"
+  }
+}

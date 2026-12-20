@@ -156,6 +156,29 @@ lives in memory only; it's never stored.
   IDs.
 - The file list sends `null` for some lists and strings; those are read as empty.
 
+**GitHub Releases** (`github::Github`, `api.github.com`, optional token sent as
+`Authorization: Bearer <token>`):
+
+- **A project is a repository**, `owner/repo`, lowercased (GitHub ignores case in repository
+  paths). `github::repo_path` also reads github.com URLs, which is how WowUp records GitHub addons. There's no name search (ADR-0012): projects come from
+  imported records, other sources' links and the user.
+- **Files are chosen in `forge.rs`**, shared with GitLab later (#142). The BigWigs packager's
+  `release.json` names the file per game version by interface number and wins when present.
+  Otherwise file names decide (`-classic`, `-bcc`, `-wrath`, `-cata`, `-mists`, `-mainline`). An
+  unmarked file suits every game version, unless another file is marked, which makes it the Retail
+  build. `-nolib` files are skipped.
+- **Only uploaded files count.** Drafts, uploads in progress and releases without a suitable file
+  are left out, and the generated source archives are never used: they lack the packager's
+  libraries and `@project-version@` replacement.
+- **Channels:** `alpha` or `beta` (optionally with a number) in the tag or name, else beta for a
+  GitHub prerelease, else stable. Release IDs are the asset ID.
+- **Quota:** 60 API requests an hour without a token, 5,000 with one. A check costs one request
+  per repository; `/rate_limit` (used by Verify) costs none. A 403 with
+  `X-RateLimit-Remaining: 0` is reported as rate limiting, not as a bad token.
+- **Downloads go without the token.** `release.json` is fetched from github.com by a second
+  client with no key, and only when its URL is on github.com. Keyless clients follow HTTPS
+  redirects to other hosts (GitHub's file CDN). Clients with a key still never do (ADR-0010).
+
 ## Matching
 
 `addonium-matching` matches each installed addon (a folder group) to source projects, per game
@@ -245,12 +268,26 @@ The match runs on a blocking thread with `block_on`. rustc can't prove the pipel
 `Send`, because its closures take borrowed IDs inside `buffer_unordered`
 (rust-lang/rust#102211).
 
-**Importing from other managers** (`addonium_matching::import`, #105): users switching from
-WowUp or WowUp-CF already have an exact record of where each addon came from. `detect` finds
-their data folders under the home folder, and `read_wowup` reads `addons.json` plus **only** the
-`wow_installations` setting of `preferences.json`. No other setting is read, since some may hold
-keys. Each installation's app bundle path gives its game version folder. Records become
-`MatchedBy::Imported` evidence:
+**Importing from other managers** (`addonium_matching::import`, #105, #145): users switching from
+WowUp, WowUp-CF or instawow already have an exact record of where each addon came from. `detect`
+finds their data folders under the home folder and `read` dispatches per manager:
+
+- **WowUp / WowUp-CF** (`read_wowup`): `addons.json` plus **only** the `wow_installations`
+  setting of `preferences.json`. No other setting is read, since some may hold keys. Each
+  installation's app bundle path gives its game version folder.
+- **instawow** (`read_instawow`, #148): one profile per game version under `profiles/<name>/`.
+  The profile's `config.json` gives `addon_dir`, whose `…/<version>/Interface/AddOns` path gives
+  the game version folder. The package database (`db.sqlite`, `PRAGMA user_version` 1) is
+  **copied** with its write-ahead log to a temporary folder and read there, since instawow may be
+  running. Another database version is refused with a clear error. `pkg.source` maps `curse`,
+  `wowi`, `wago` and `github` to sources; `tukui` waits for #143. GitHub packages keep the numeric
+  repository ID in `id`, so `slug` (`owner/repo`) is used. CurseForge versions are stored as
+  `<display name>_<file ID>`, and the suffix is dropped. `pkg_options.any_release_type` (allows
+  prereleases) maps to the beta channel. The top-level `config.json` holds access tokens and is
+  never opened for records; only the user's **Import keys from instawow** reads it (see Source
+  keys).
+
+Records become `MatchedBy::Imported` evidence:
 
 - **High** when the record is about the addon: its name equals the title or contains the main
   folder's name.
@@ -259,7 +296,7 @@ keys. Each installation's app bundle path gives its game version folder. Records
 CurseForge IDs are looked up like any other. Wago and other IDs keep the recorded name and a
 source link, so enabling the source later needs no re-matching. Records WowUp couldn't attribute
 (`Unknown`) and unsupported providers (WowUp Hub, TukUI) are skipped. A manager whose files can't
-be read is reported, and the others still count. Other managers follow (#106).
+be read is reported, and the others still count. Other managers follow (#145).
 
 Run it against a real install with the opt-in `live_matching` test (see [Testing](testing.md)).
 
@@ -295,6 +332,14 @@ item holding every source's key (account `source-keys`).
 - **Permission prompts in development:** "Always Allow" is tied to the app's code signature. Each
   rebuild of the unsigned dev binary counts as a new app, so the prompt returns after rebuilds.
   Release builds are signed and keep their identity across updates.
+- **Importing keys from instawow** (#152) happens only when the user clicks **Import keys** in
+  the sources step or Settings, after a panel says which file is read. `import::instawow_keys`
+  deserialises only `access_tokens` (`cfcore`, `wago_addons`, `github`) and wraps each value in a
+  `Secret` at once. Its parse errors never quote the file, since serde's messages can contain
+  values. `setup::check_imported_keys` skips sources that already have a key and verifies the
+  rest like a pasted key (one request each). The command stores the verified keys with
+  `save_key`. The UI gets a `KeyImportOutcome` per source (imported, kept, rejected with the
+  redacted explanation, missing), never a key.
 - Inspect or remove the item with Keychain Access, or with
   `security find-generic-password -s app.addonium.addonium -a source-keys`.
 

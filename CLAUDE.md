@@ -7,7 +7,7 @@ Do not relitigate an accepted ADR silently — if you think one is wrong, say so
 ## Project in one paragraph
 
 A macOS-first desktop addon manager and launcher for World of Warcraft. It manages addons from
-CurseForge, Wago Addons, WoWInterface and GitHub Releases in one client using the user's own API keys,
+CurseForge, Wago Addons, WoWInterface, GitHub Releases, GitLab Releases and Tukui in one client using the user's own API keys,
 launches the game through the official Battle.net client, reports patch status via the Blizzard Agent,
 shows game news, and exports per-machine state snapshots to a user-chosen sync folder.
 Windows and Linux come later; nothing in v1 may make them harder.

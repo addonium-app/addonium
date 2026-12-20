@@ -135,5 +135,39 @@
     "downloadUrl": null,
     "fundingLinks": [],
     "dependencies": []
+  },
+  "e-5": {
+    "id": "e",
+    "name": "Example Meters",
+    "author": "ExampleAuthor",
+    "providerName": "GitHub",
+    "externalId": "https://github.com/example/meters",
+    "externalIds": [
+      {
+        "id": "https://github.com/example/meters",
+        "providerName": "GitHub"
+      }
+    ],
+    "externalUrl": "https://github.com/example/meters",
+    "externalChannel": "Stable",
+    "channelType": 0,
+    "clientType": 0,
+    "installedVersion": "v3.0.0",
+    "latestVersion": "v3.0.0",
+    "installedFolders": "ExampleMeters",
+    "installedFolderList": [
+      "ExampleMeters"
+    ],
+    "installationId": "inst-retail",
+    "isIgnored": false,
+    "autoUpdateEnabled": false,
+    "gameVersion": [
+      "12.1.5"
+    ],
+    "summary": "Synthetic.",
+    "thumbnailUrl": null,
+    "downloadUrl": null,
+    "fundingLinks": [],
+    "dependencies": []
   }
 }

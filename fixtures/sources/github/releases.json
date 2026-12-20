@@ -1,0 +1,74 @@
+[
+  {
+    "id": 3100,
+    "tag_name": "v3.1.0",
+    "name": "v3.1.0",
+    "draft": true,
+    "prerelease": false,
+    "published_at": null,
+    "assets": [
+      { "id": 3101, "name": "Meters-v3.1.0.zip", "state": "uploaded",
+        "browser_download_url": "{web}/example/meters/releases/download/v3.1.0/Meters-v3.1.0.zip" }
+    ]
+  },
+  {
+    "id": 3000,
+    "tag_name": "v3.0.0",
+    "name": "v3.0.0",
+    "draft": false,
+    "prerelease": false,
+    "created_at": "2026-12-11T14:30:00Z",
+    "published_at": "2026-12-11T14:40:00Z",
+    "assets": [
+      { "id": 3001, "name": "Meters-v3.0.0.zip", "state": "uploaded", "size": 120000,
+        "browser_download_url": "{web}/example/meters/releases/download/v3.0.0/Meters-v3.0.0.zip" },
+      { "id": 3002, "name": "Meters-v3.0.0-classic.zip", "state": "uploaded", "size": 110000,
+        "browser_download_url": "{web}/example/meters/releases/download/v3.0.0/Meters-v3.0.0-classic.zip" },
+      { "id": 3003, "name": "Meters-v3.0.0-nolib.zip", "state": "uploaded", "size": 60000,
+        "browser_download_url": "{web}/example/meters/releases/download/v3.0.0/Meters-v3.0.0-nolib.zip" },
+      { "id": 3004, "name": "release.json", "state": "uploaded", "size": 600,
+        "browser_download_url": "{web}/example/meters/releases/download/v3.0.0/release.json" }
+    ],
+    "tarball_url": "https://api.github.com/repos/example/meters/tarball/v3.0.0",
+    "zipball_url": "https://api.github.com/repos/example/meters/zipball/v3.0.0"
+  },
+  {
+    "id": 2900,
+    "tag_name": "v2.9.0-beta",
+    "name": "v2.9.0 beta",
+    "draft": false,
+    "prerelease": true,
+    "published_at": "2026-11-20T10:00:00Z",
+    "assets": [
+      { "id": 2901, "name": "Meters-v2.9.0-beta.zip", "state": "uploaded",
+        "browser_download_url": "{web}/example/meters/releases/download/v2.9.0-beta/Meters-v2.9.0-beta.zip" },
+      { "id": 2902, "name": "Meters-v2.9.0-beta-mists.zip", "state": "uploaded",
+        "browser_download_url": "{web}/example/meters/releases/download/v2.9.0-beta/Meters-v2.9.0-beta-mists.zip" },
+      { "id": 2903, "name": "Meters-v2.9.0-beta-bcc.zip", "state": "starter",
+        "browser_download_url": "{web}/example/meters/releases/download/v2.9.0-beta/Meters-v2.9.0-beta-bcc.zip" }
+    ]
+  },
+  {
+    "id": 2800,
+    "tag_name": "v2.8.0",
+    "name": "",
+    "draft": false,
+    "prerelease": false,
+    "published_at": "2026-10-01T09:00:00Z",
+    "assets": [
+      { "id": 2801, "name": "Meters-v2.8.0.zip", "state": "uploaded",
+        "browser_download_url": "{web}/example/meters/releases/download/v2.8.0/Meters-v2.8.0.zip" },
+      { "id": 2802, "name": "Meters-v2.8.0-mists.zip", "state": "uploaded",
+        "browser_download_url": "{web}/example/meters/releases/download/v2.8.0/Meters-v2.8.0-mists.zip" }
+    ]
+  },
+  {
+    "id": 2700,
+    "tag_name": "v2.7.0",
+    "name": "Source only",
+    "draft": false,
+    "prerelease": false,
+    "published_at": "2026-09-01T09:00:00Z",
+    "assets": []
+  }
+]

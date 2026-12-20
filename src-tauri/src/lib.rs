@@ -100,6 +100,37 @@ async fn save_source_key(
     .await
 }
 
+/// Imports the source keys instawow keeps (#152), because the user clicked Import: reads
+/// instawow's settings file once, verifies each key with its source (one request each), and
+/// stores the ones that work. Sources that already have a key keep it. Keys are never returned.
+#[tauri::command]
+async fn import_instawow_keys(app: AppHandle) -> Result<addonium_core::KeyImportReport, String> {
+    let home = app.path().home_dir().map_err(|e| e.to_string())?;
+    let found = blocking(move || {
+        addonium_matching::import::instawow_keys(&home).map_err(|e| e.to_string())
+    })
+    .await?;
+    let with_keys = with_store(&app, |store, _| {
+        store.sources_with_keys().map_err(|e| e.to_string())
+    })
+    .await?;
+    let (verified, results) =
+        setup::check_imported_keys(found, &with_keys, |source, key| async move {
+            setup::verify_key(source, key.expose()).await
+        })
+        .await;
+    with_store(&app, move |store, secrets| {
+        for (source, key) in &verified {
+            setup::save_key(store, secrets, *source, key).map_err(|e| e.to_string())?;
+        }
+        Ok(addonium_core::KeyImportReport {
+            results,
+            states: setup::states(store).map_err(|e| e.to_string())?,
+        })
+    })
+    .await
+}
+
 /// Removes a source's key from the Keychain (a source that requires one is turned off).
 #[tauri::command]
 async fn remove_source_key(app: AppHandle, source: Source) -> Result<Vec<SourceState>, String> {
@@ -338,6 +369,8 @@ fn open_help(app: AppHandle, topic: String) -> Result<(), String> {
         "curseforge-api-keys" => "https://console.curseforge.com/?#/api-keys",
         // Wago shows a supporter's API key only here, after signing in with Patreon.
         "wago-patreon" => "https://addons.wago.io/patreon",
+        // GitHub's form for a fine-grained token; public read access needs no permissions.
+        "github-token" => "https://github.com/settings/personal-access-tokens/new",
         _ => return Err("unknown help page".to_owned()),
     };
     app.opener()
@@ -471,7 +504,7 @@ async fn import_summary(app: AppHandle) -> Result<Vec<addonium_core::ManagerSumm
     blocking(move || {
         let mut out = Vec::new();
         for found in addonium_matching::import::detect(&home) {
-            let Ok(records) = addonium_matching::import::read_wowup(&found) else {
+            let Ok(records) = addonium_matching::import::read(&found) else {
                 continue;
             };
             let count = |s: Source| {
@@ -717,8 +750,11 @@ async fn check_addons(
                     .map_err(|e| e.to_string())?,
             );
             let enabled = store.enabled_sources().map_err(|e| e.to_string())?;
+            let with_keys = store.sources_with_keys().map_err(|e| e.to_string())?;
+            // The keychain is read only for a key that's recorded: GitHub's is optional, and
+            // looking for one that isn't there could still show the keychain prompt.
             let key = |source: Source| -> Result<Option<addonium_sources::Secret>, String> {
-                if enabled.contains(&source) {
+                if enabled.contains(&source) && with_keys.contains(&source) {
                     setup::key_for(&store, secrets.as_ref(), source).map_err(|e| e.to_string())
                 } else {
                     Ok(None)
@@ -728,6 +764,7 @@ async fn check_addons(
                 &enabled,
                 key(Source::Curseforge)?,
                 key(Source::Wago)?.as_ref(),
+                key(Source::Github)?,
             )
             .map_err(|e| e.to_string())?;
             (
@@ -1098,6 +1135,7 @@ pub fn run() {
             remove_install,
             known_managers,
             import_summary,
+            import_instawow_keys,
             use_imports,
             set_use_imports,
             save_source_key,

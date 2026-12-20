@@ -54,6 +54,8 @@ pub struct Http {
     /// Written before the key in the auth header (`"Bearer "` for Wago). The key alone is what's
     /// redacted, so a server echoing the bare key can't leak it either.
     auth_prefix: &'static str,
+    /// Extra headers sent with every request (such as an API version or `Accept`).
+    extra: Vec<(HeaderName, HeaderValue)>,
     /// Start times of recent requests, oldest first (at most `burst`).
     recent: Arc<Mutex<VecDeque<Instant>>>,
 }
@@ -95,11 +97,13 @@ impl Http {
         let base_url = base_url.into().trim_end_matches('/').to_owned();
         let origin = reqwest::Url::parse(&base_url)
             .map_err(|e| SourceError::Network(format!("invalid base URL: {e}")))?;
+        let keyless = auth.is_none();
         let client = reqwest::Client::builder()
             .default_headers(headers)
             // Keys travel in custom headers, which reqwest keeps across redirects to other hosts.
-            // Only follow redirects within the source's own origin; anything else stops and
-            // surfaces as an error, so a key is never sent to a host it wasn't meant for.
+            // With a key, only follow redirects within the source's own origin; anything else
+            // stops and surfaces as an error, so a key is never sent to a host it wasn't meant
+            // for. Without a key (downloads from a source's CDN) HTTPS redirects are followed.
             .redirect(reqwest::redirect::Policy::custom(move |attempt| {
                 let target = attempt.url();
                 let same_origin = target.scheme() == origin.scheme()
@@ -107,7 +111,7 @@ impl Http {
                     && target.port_or_known_default() == origin.port_or_known_default();
                 if attempt.previous().len() >= 5 {
                     attempt.error("too many redirects")
-                } else if same_origin {
+                } else if same_origin || (keyless && target.scheme() == "https") {
                     attempt.follow()
                 } else {
                     attempt.stop()
@@ -123,6 +127,7 @@ impl Http {
             policy,
             auth,
             auth_prefix: "",
+            extra: Vec::new(),
             recent: Arc::new(Mutex::new(VecDeque::new())),
         })
     }
@@ -132,6 +137,24 @@ impl Http {
     pub fn with_auth_prefix(mut self, prefix: &'static str) -> Self {
         self.auth_prefix = prefix;
         self
+    }
+
+    /// Sends `name: value` with every request.
+    #[must_use]
+    pub fn with_header(mut self, name: &'static str, value: &'static str) -> Self {
+        self.extra.push((
+            HeaderName::from_static(name),
+            HeaderValue::from_static(value),
+        ));
+        self
+    }
+
+    /// Whether `url` is under this client's base URL (and so may be fetched with
+    /// [`Http::get_json`] by its path).
+    #[must_use]
+    pub fn path_of<'a>(&self, url: &'a str) -> Option<&'a str> {
+        url.strip_prefix(self.base_url.as_str())
+            .filter(|rest| rest.starts_with('/'))
     }
 
     fn secrets(&self) -> Vec<&Secret> {
@@ -212,6 +235,9 @@ impl Http {
                     format!("{}{}", self.auth_prefix, key.expose()),
                 );
             }
+            for (name, value) in &self.extra {
+                request = request.header(name.clone(), value.clone());
+            }
             if let Some(json) = body {
                 request = request.json(json);
             }
@@ -233,6 +259,16 @@ impl Http {
                     .map_err(|e| SourceError::Network(self.clean(&e.to_string())))?;
                 return serde_json::from_slice(&bytes)
                     .map_err(|e| SourceError::Decode(self.clean(&e.to_string())));
+            }
+            // GitHub answers an exhausted quota with 403 and `X-RateLimit-Remaining: 0`; the
+            // quota resets within the hour, too long to wait here.
+            if status == StatusCode::FORBIDDEN
+                && response
+                    .headers()
+                    .get("x-ratelimit-remaining")
+                    .is_some_and(|v| v.as_bytes() == b"0")
+            {
+                return Err(SourceError::RateLimited);
             }
             let retryable = status == StatusCode::TOO_MANY_REQUESTS || status.is_server_error();
             if retryable && attempt < self.policy.max_attempts {
@@ -414,6 +450,44 @@ mod tests {
                 .is_empty(),
             "the other host must never be contacted, let alone receive the key"
         );
+    }
+
+    #[tokio::test]
+    async fn an_exhausted_quota_is_rate_limiting_not_a_bad_key() {
+        let server = MockServer::start().await;
+        Mock::given(path("/quota"))
+            .respond_with(ResponseTemplate::new(403).insert_header("x-ratelimit-remaining", "0"))
+            .mount(&server)
+            .await;
+        Mock::given(path("/denied"))
+            .respond_with(ResponseTemplate::new(403).insert_header("x-ratelimit-remaining", "41"))
+            .mount(&server)
+            .await;
+        let http = client(&server, fast());
+        assert_eq!(
+            http.get_json::<u32>("/quota").await,
+            Err(SourceError::RateLimited)
+        );
+        assert_eq!(
+            http.get_json::<u32>("/denied").await,
+            Err(SourceError::Unauthorized)
+        );
+    }
+
+    #[tokio::test]
+    async fn sends_extra_headers_and_knows_its_own_urls() {
+        let server = MockServer::start().await;
+        Mock::given(path("/v"))
+            .and(header("x-api-version", "2"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!(1)))
+            .mount(&server)
+            .await;
+        let http = client(&server, fast()).with_header("x-api-version", "2");
+        assert_eq!(http.get_json::<u32>("/v").await, Ok(1));
+        let own = format!("{}/a/b", server.uri());
+        assert_eq!(http.path_of(&own), Some("/a/b"));
+        assert_eq!(http.path_of("https://elsewhere.example/a/b"), None);
+        assert_eq!(http.path_of(&format!("{}evil/a", server.uri())), None);
     }
 
     #[tokio::test]

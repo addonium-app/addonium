@@ -23,7 +23,7 @@ with the same name, and each bullet has a matching issue. Claude Code creates an
 - Docs: integrator TOC page updated with actual behaviour
 
 ## M2: Sources and matching
-- Source clients: WoWI, GitHub, Wago, CurseForge (recorded-response tests)
+- Source clients: WoWI, GitHub, Wago, CurseForge, GitLab, Tukui (ADR-0012; synthetic-fixture tests)
 - Keychain storage; onboarding sources step
 - Matching pipeline (TOC IDs → fingerprint → search) and confidence
 - Adoption flow and mapping confirmation UI
