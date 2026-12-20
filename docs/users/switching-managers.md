@@ -1,6 +1,6 @@
 # Switching from another addon manager
 
-If you used **WowUp**, **WowUp-CF** or **instawow** before, Addonium can use what it knows about
+If you used **WowUp**, **WowUp-CF**, **instawow**, the **Wago App** or the **CurseForge app** before, Addonium can use what it knows about
 your addons: which site each one came from. That helps it recognise every addon exactly, including builds it
 couldn't identify from the files alone (for example, Wago's builds of an addon that's also on
 CurseForge).
@@ -8,8 +8,9 @@ CurseForge).
 ## During setup
 
 Setup has an **Import** step. Addonium doesn't look through your Mac on its own: the step waits
-for you. Click **Where does Addonium look?** to see the exact places: WowUp's, WowUp-CF's and
-instawow's folders in `~/Library/Application Support`.
+for you. Click **Where does Addonium look?** to see the exact places: WowUp's, WowUp-CF's,
+instawow's, the Wago App's and the CurseForge app's folders in `~/Library/Application Support`,
+and, for the Wago App, the small `.wago` files it leaves in your addon folders.
 
 - Click **Allow Addonium to look for other addon managers** to let it check those places, and
   only those.
@@ -25,7 +26,11 @@ instawow's folders in `~/Library/Application Support`.
 
 - It reads only the other manager's **list of your addons** (where each came from, its folders
   and version) and **which game installs** it knew about. For instawow, that's each profile's
-  list and AddOns folder.
+  list and AddOns folder. For the Wago App, it's where your game is and the `.wago` file in each
+  addon folder it installed. For the CurseForge app, it's its list of game installs and their
+  addons. Addons the CurseForge app only guessed at aren't used.
+- The CurseForge app only knows the game versions it found itself. If it missed one, Addonium
+  has no CurseForge app records for that version, and recognises those addons the usual way.
 - It **never** reads the manager's other settings, which may hold your keys (instawow keeps its
   access tokens in its main settings file). The one exception is when you choose **Import keys
   from instawow** in the sources settings (see [Connecting your sources](sources.md)).

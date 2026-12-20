@@ -297,7 +297,7 @@ The match runs on a blocking thread with `block_on`. rustc can't prove the pipel
 (rust-lang/rust#102211).
 
 **Importing from other managers** (`addonium_matching::import`, #105, #145): users switching from
-WowUp, WowUp-CF or instawow already have an exact record of where each addon came from. `detect`
+WowUp, WowUp-CF, instawow, the Wago App or the CurseForge app already have an exact record of where each addon came from. `detect`
 finds their data folders under the home folder and `read` dispatches per manager:
 
 - **WowUp / WowUp-CF** (`read_wowup`): `addons.json` plus **only** the `wow_installations`
@@ -314,6 +314,27 @@ finds their data folders under the home folder and `read` dispatches per manager
   prereleases) maps to the beta channel. The top-level `config.json` holds access tokens and is
   never opened for records; only the user's **Import keys from instawow** reads it (see Source
   keys).
+- **Wago App** (`read_wago_app`, #147): an Electron app with its data in
+  `~/Library/Application Support/wago-app`. Its `config.json` is read **only** for
+  `app-preferences-storage.state.gameInstallation`: `wowPath` (the WoW folder) and
+  `gameVersionPaths` (per-version folders; seen empty, so only string values are used). Its
+  records aren't there: it writes a `.wago` file into each addon folder it installs,
+  `{"version":"v20.52","addonId":"xZKxjQNk"}`. The importer reads that file (capped at 4 KiB) in
+  every addon folder of each game version folder (`_retail_`, `_classic_era_`, …) under
+  `wowPath`. Folders sharing a Wago ID are one addon, named after the shortest folder. A `.wago`
+  file that doesn't parse, or whose ID isn't alphanumeric, is skipped. Its cookies and browser
+  storage are never opened.
+- **CurseForge app** (`read_curseforge_app`, #146): Overwolf's standalone Electron build, with its
+  data in `~/Library/Application Support/CurseForge`. Only
+  `agent/GameInstances/AddonGameInstance.json` is read: a list of game installs (`gameTypeID` 1 is
+  WoW; `installPath` is the game version folder) with their `installedAddons`. Each gives
+  `addonID` (the CurseForge project ID), `name`, `webSiteURL`, `preferenceReleaseType` (1
+  release, 2 beta, 3 alpha; the install's when unset) and `installedFile.modules[].foldername`.
+  `installSource` 4 marks addons the app installed and 0 addons it recognised; both count, but
+  `isFuzzyMatch` records (guesses) are skipped. The file also lists every file path and download
+  URL, so it's large (about 4.6 MB for 24 addons; capped at 512 MiB). Those fields are skipped
+  while parsing and never kept (hard rule 6, and CurseForge's terms on caching API data). The app
+  registers only the game versions it detects itself; others simply have no records.
 
 Records become `MatchedBy::Imported` evidence:
 

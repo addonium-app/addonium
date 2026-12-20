@@ -1,0 +1,27 @@
+{
+  "app-preferences-storage": {
+    "state": {
+      "gameInstallation": {
+        "wowPath": "{WOW}",
+        "gameVersionPaths": {},
+        "selectedGameVersion": "retail",
+        "gameVersionStabilities": {}
+      },
+      "onboarding": {
+        "lastReadReleaseNotes": "0.0.0",
+        "agreedToTerms": true,
+        "dataSharingConsent": "denied",
+        "analyticsConsent": "denied"
+      },
+      "appChrome": { "useMinimizeToTray": false, "useBetaVersion": false, "hideSidebar": false }
+    },
+    "version": 4
+  },
+  "addonPreferences:v1": [],
+  "gameVersions:v1": {
+    "gameVersions": [
+      { "id": "retail", "name": "Retail", "directory": "_retail_", "backendName": "retail", "flavor": "wow", "stability": "stable" }
+    ],
+    "cachedAt": 0
+  }
+}
