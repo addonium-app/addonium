@@ -11,7 +11,7 @@ non-functional" and has to be killed by hand.
 
 ## 2. Goals
 
-- One client for **CurseForge, Wago Addons, WoWInterface and GitHub Releases**, using the user's own API keys.
+- One client for **CurseForge, Wago Addons, WoWInterface, GitHub Releases, GitLab Releases and Tukui**, using the user's own API keys (ADR-0012).
 - Reliable adoption of existing installs: discovery, grouping, matching, confirmation.
 - Safe updates: atomic installs, rollback, WTF backup.
 - A launcher pane that launches through Battle.net and shows patch status, with an Agent watchdog.
@@ -35,6 +35,10 @@ non-functional" and has to be killed by hand.
 | Wago Addons | User's own key (Wago Patreon supporters create one) | Match by folder hash; 60 requests per minute per account |
 | WoWInterface | None | |
 | GitHub Releases | Optional personal access token | Anonymous rate limit is 60 requests/hour |
+| GitLab Releases | Optional personal access token (`read_api`) | gitlab.com only for now; anonymous rate limit is 60 requests/hour per IP |
+| Tukui | None | ElvUI and Tukui. Needs permission from Tukui staff before it ships (ADR-0012) |
+
+GitHub and GitLab install only files uploaded to a release, never the generated source archives, which are unpackaged.
 
 - At least one source must be enabled. There is no bias between sources. Source **order** is user-configurable and decides the preselected source when an addon exists on several.
 - **Availability comes before order.** A source can only be preselected if it can legally deliver the addon. Whether an addon may be distributed by third parties is the **author's** decision. When a source withholds it (CurseForge `allowModDistribution: false`, or no download URL), Addonium never works around that on the withholding source. Instead it honours the user's order among the remaining enabled sources that offer the same addon, and says why. Alternatives are found through the TOC project IDs for other sources, name search, and the withholding project's source link (CurseForge often lists a GitHub repository). If no enabled source can deliver the addon, show an explanatory state linking to the author's page. Fingerprint matching still identifies withheld addons, so update availability can be shown either way.
@@ -43,7 +47,7 @@ non-functional" and has to be killed by hand.
 
 ## 5. First-run onboarding
 
-1. **Sources step:** a sidebar lists the sources; clicking one shows instructions and a key field in the main pane, with a "Verify" button. Continue is enabled once at least one source is verified or enabled (WoWI/GitHub need no key). The user can reorder sources here.
+1. **Sources step:** a sidebar lists the sources; clicking one shows instructions and a key field in the main pane, with a "Verify" button. Continue is enabled once at least one source is verified or enabled (WoWI, GitHub, GitLab and Tukui need no key). The user can reorder sources here.
 2. **Restore option:** "Restore from sync folder" (see §10) as an alternative to discovery.
 3. **Discovery:** find WoW installs (default `/Applications/World of Warcraft`, plus manual add). Detect game versions from `.build.info` / `.flavor.info`, not folder names alone. Support several installs and versions (retail, classic, classic era, anniversary/"forever", PTR, beta).
 4. **Grouping:** group multi-folder addons into logical addons before matching.
