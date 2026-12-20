@@ -769,6 +769,8 @@ fn now_ms() -> f64 {
 /// - `addons` are main folders. Each needs a confirmed source.
 /// - An addon this session's check found modified locally is updated only if it's also in
 ///   `overwrite_modified`, which the user confirmed (spec §6.2).
+/// - A new release without some of the addon's folders is refused (`UpdateFailure::would_remove`)
+///   unless the addon is in `remove_dropped`; then those folders go to the Trash (#171).
 /// - When backups are on, `WTF` is backed up first; if that fails, nothing is updated.
 /// - Each success is recorded (the release, for rollback and exact update checks).
 #[tauri::command]
@@ -777,6 +779,7 @@ async fn update_addons(
     folder: String,
     addons: Vec<String>,
     overwrite_modified: Vec<String>,
+    remove_dropped: Vec<String>,
     on_progress: Channel<addonium_core::UpdateProgress>,
 ) -> Result<addonium_core::UpdateBatch, String> {
     use addonium_core::{LocalStatus, UpdateBatch, UpdateFailure};
@@ -821,6 +824,7 @@ async fn update_addons(
             let refuse = |message: &str| UpdateFailure {
                 addon: addon.clone(),
                 message: message.to_owned(),
+                would_remove: vec![],
             };
             let Some(installed) = scan.addons.iter().find(|a| &a.id == addon) else {
                 failed.push(refuse("it's no longer in the AddOns folder"));
@@ -843,6 +847,7 @@ async fn update_addons(
                 addon: addon.clone(),
                 folders: installed.folders.iter().map(|f| f.name.clone()).collect(),
                 mapping: mapping.clone(),
+                remove_dropped: remove_dropped.contains(addon),
             });
         }
         let clients = clients_for(&store, secrets.as_ref())?;
@@ -884,14 +889,19 @@ async fn update_addons(
             .lock()
             .map_err(|_| "the check results are unavailable".to_owned())?;
         let mut updated = Vec::new();
+        let mut moved_to_trash = Vec::new();
+        let mut left_in_place = Vec::new();
         for result in results {
             match result {
                 Err(e) => failed.push(UpdateFailure {
                     addon: e.addon,
                     message: e.message,
+                    would_remove: e.would_remove,
                 }),
                 Ok(done) => {
                     record_update(&store, &mut checked, &folder, &done)?;
+                    moved_to_trash.extend(done.installed.dropped.iter().cloned());
+                    left_in_place.extend(done.installed.left_in_place.iter().cloned());
                     updated.push(done.addon);
                 }
             }
@@ -900,6 +910,8 @@ async fn update_addons(
             updated,
             failed,
             backup,
+            moved_to_trash,
+            left_in_place,
         })
     })
     .await
@@ -1055,6 +1067,10 @@ fn record_update(
             },
             renamed.then_some(done.addon.as_str()),
         )
+        .map_err(|e| e.to_string())?;
+    // Group members the new release doesn't ship aren't part of the addon any more (#171).
+    store
+        .keep_group_members(folder, main, &done.installed.folders)
         .map_err(|e| e.to_string())?;
     if renamed
         && let Some(old) = store

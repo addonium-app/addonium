@@ -817,6 +817,31 @@ impl Store {
         Ok(())
     }
 
+    /// Forgets the group members of `root` that aren't among `keep` (the folders its newly
+    /// installed release ships).
+    ///
+    /// # Errors
+    ///
+    /// Fails on a database error.
+    pub fn keep_group_members(
+        &self,
+        game_folder: &str,
+        root: &str,
+        keep: &[String],
+    ) -> Result<(), StoreError> {
+        for (member, _) in self
+            .addon_groups(game_folder)?
+            .into_iter()
+            .filter(|(m, r)| r == root && !keep.iter().any(|k| k.eq_ignore_ascii_case(m)))
+        {
+            self.conn.execute(
+                "DELETE FROM addon_group WHERE game_folder = ?1 AND member = ?2",
+                params![game_folder, member],
+            )?;
+        }
+        Ok(())
+    }
+
     /// Forgets everything stored about an addon that was removed: its mappings, installed
     /// record, ignore choice and grouping.
     ///
@@ -1365,6 +1390,18 @@ mod tests {
             .map(|m| (m.addon, m.source))
             .collect();
         assert_eq!(mapped, vec![("Questie".to_owned(), Source::Curseforge)]);
+        store
+            .keep_group_members(
+                "_classic_era_",
+                "Questie",
+                &["Questie".to_owned(), "QuestieTrace".to_owned()],
+            )
+            .expect("kept");
+        assert_eq!(
+            store.addon_groups("_classic_era_").expect("groups"),
+            vec![("QuestieTrace".to_owned(), "Questie".to_owned())],
+            "a member the new release doesn't ship is forgotten"
+        );
         store
             .forget_addon("_classic_era_", "Questie")
             .expect("removed");

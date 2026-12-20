@@ -347,7 +347,11 @@ entry points are `install(downloader, plan, progress)` and `recover(addons_dir)`
    - Loose files, `__MACOSX` and dot-folders are dropped.
 4. **Refuse what doesn't fit:** a release without the addon's main folder (or, when it has no
    main folder, sharing none of its folders) is probably another addon, and stops the install.
-   `Installed::dropped` lists the folders an update removes. **Refuse conflicts:** a release
+   **Folders the release no longer has** stop the install with `WouldRemove`, before the
+   download when the source lists the release's modules, unless `Plan::remove_dropped` (the
+   user agreed). Then they're left out of the swap and moved to the Trash afterwards
+   (`Installed::dropped`; `left_in_place` if the Trash refused). After an update,
+   `Store::keep_group_members` forgets group members the release doesn't ship. **Refuse conflicts:** a release
    folder that already exists in AddOns but isn't one of the addon's current folders stops the
    install. A process-wide lock is held from this check
    through the swap, so two installs running at once can't both claim a free folder. Downloads

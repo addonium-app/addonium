@@ -42,6 +42,19 @@ asks first:
 
 Your addon settings (in `WTF`) aren't affected either way.
 
+## When a new release leaves out a folder
+
+Sometimes a new release no longer includes one of the addon's folders. This can happen when an
+addon has dropped a part, or when another site packages it differently (Questie from Wago
+includes `QuestieDB`, Questie from CurseForge doesn't). Addonium stops and asks in the addon's
+details:
+
+- **Update and move to Trash** installs the update and moves the folders it no longer needs to
+  the Trash, where Finder's **Put Back** can restore them.
+- **Cancel** leaves the addon as it is.
+
+**Update all** skips such addons and tells you which ones need your answer.
+
 ## If an update fails
 
 Nothing is changed: the version you had stays in place. A message says what went wrong, for
