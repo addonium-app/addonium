@@ -57,6 +57,7 @@ dependencies = [
  "addonium-toc",
  "futures-util",
  "md-5",
+ "rusqlite",
  "serde",
  "serde_json",
  "tempfile",

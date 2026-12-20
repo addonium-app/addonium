@@ -473,7 +473,7 @@ async fn import_summary(app: AppHandle) -> Result<Vec<addonium_core::ManagerSumm
     blocking(move || {
         let mut out = Vec::new();
         for found in addonium_matching::import::detect(&home) {
-            let Ok(records) = addonium_matching::import::read_wowup(&found) else {
+            let Ok(records) = addonium_matching::import::read(&found) else {
                 continue;
             };
             let count = |s: Source| {

@@ -268,12 +268,25 @@ The match runs on a blocking thread with `block_on`. rustc can't prove the pipel
 `Send`, because its closures take borrowed IDs inside `buffer_unordered`
 (rust-lang/rust#102211).
 
-**Importing from other managers** (`addonium_matching::import`, #105): users switching from
-WowUp or WowUp-CF already have an exact record of where each addon came from. `detect` finds
-their data folders under the home folder, and `read_wowup` reads `addons.json` plus **only** the
-`wow_installations` setting of `preferences.json`. No other setting is read, since some may hold
-keys. Each installation's app bundle path gives its game version folder. Records become
-`MatchedBy::Imported` evidence:
+**Importing from other managers** (`addonium_matching::import`, #105, #145): users switching from
+WowUp, WowUp-CF or instawow already have an exact record of where each addon came from. `detect`
+finds their data folders under the home folder and `read` dispatches per manager:
+
+- **WowUp / WowUp-CF** (`read_wowup`): `addons.json` plus **only** the `wow_installations`
+  setting of `preferences.json`. No other setting is read, since some may hold keys. Each
+  installation's app bundle path gives its game version folder.
+- **instawow** (`read_instawow`, #148): one profile per game version under `profiles/<name>/`.
+  The profile's `config.json` gives `addon_dir`, whose `…/<version>/Interface/AddOns` path gives
+  the game version folder. The package database (`db.sqlite`, `PRAGMA user_version` 1) is
+  **copied** with its write-ahead log to a temporary folder and read there, since instawow may be
+  running. Another database version is refused with a clear error. `pkg.source` maps `curse`,
+  `wowi`, `wago` and `github` to sources; `tukui` waits for #143. GitHub packages keep the numeric
+  repository ID in `id`, so `slug` (`owner/repo`) is used. CurseForge versions are stored as
+  `<display name>_<file ID>`, and the suffix is dropped. `pkg_options.any_release_type` (allows
+  prereleases) maps to the beta channel. The top-level `config.json` holds access tokens and is
+  never opened.
+
+Records become `MatchedBy::Imported` evidence:
 
 - **High** when the record is about the addon: its name equals the title or contains the main
   folder's name.
@@ -282,7 +295,7 @@ keys. Each installation's app bundle path gives its game version folder. Records
 CurseForge IDs are looked up like any other. Wago and other IDs keep the recorded name and a
 source link, so enabling the source later needs no re-matching. Records WowUp couldn't attribute
 (`Unknown`) and unsupported providers (WowUp Hub, TukUI) are skipped. A manager whose files can't
-be read is reported, and the others still count. Other managers follow (#106).
+be read is reported, and the others still count. Other managers follow (#145).
 
 Run it against a real install with the opt-in `live_matching` test (see [Testing](testing.md)).
 
