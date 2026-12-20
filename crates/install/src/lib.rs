@@ -18,6 +18,7 @@
 //!   intact (hard rule 7).
 //! - Download URLs are used once and never stored or logged (ADR-0010).
 
+pub mod backup;
 mod extract;
 mod swap;
 mod verify;

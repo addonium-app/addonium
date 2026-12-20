@@ -64,7 +64,9 @@ Under the backups option you see the current location, with:
 - **Use default** to go back to the default location.
 
 Each backup holds only your addon *settings* (the `WTF` folder), usually a few megabytes. Addon
-files aren't copied, so large addons such as voice packs don't fill your disk.
+files aren't copied, so large addons such as voice packs don't fill your disk. Each backup is one
+zip file named after when it was taken, in UTC (world time), for example
+`WTF-2026-12-20T15-58-44Z.zip`. Addonium never changes your `WTF` folder when it backs it up.
 
 ## Addon details
 
