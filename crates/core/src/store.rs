@@ -11,7 +11,9 @@ use serde::de::DeserializeOwned;
 use thiserror::Error;
 
 use crate::mapping::StoredName;
-use crate::{DEFAULT_SOURCE_ORDER, InstalledRelease, Mapping, Source};
+use crate::{
+    CachedHashes, DEFAULT_SOURCE_ORDER, FolderSignature, InstalledRelease, Mapping, Source,
+};
 
 /// Ordered schema migrations. Append only: never edit or reorder a step that has shipped.
 const MIGRATIONS: &[&str] = &[
@@ -121,6 +123,22 @@ const MIGRATIONS: &[&str] = &[
         root        TEXT NOT NULL CHECK (root <> member),
         PRIMARY KEY (game_folder, member)
     ) STRICT;",
+    // 9: each addon folder's hashes and the `stat` signature they were computed for (#166), so
+    // a check hashes a folder again only when it changed. Hashes of local files only, never
+    // source API data (ADR-0010). `inode` holds the unsigned inode's bits.
+    "CREATE TABLE folder_hash (
+        game_folder     TEXT NOT NULL,
+        folder          TEXT NOT NULL,
+        file_count      INTEGER NOT NULL CHECK (file_count >= 0),
+        total_size      INTEGER NOT NULL CHECK (total_size >= 0),
+        newest_mtime_ns INTEGER NOT NULL,
+        newest_ctime_ns INTEGER,
+        inode           INTEGER NOT NULL,
+        algorithm       INTEGER NOT NULL,
+        fingerprint     INTEGER CHECK (fingerprint BETWEEN 0 AND 4294967295),
+        wago_hash       TEXT,
+        PRIMARY KEY (game_folder, folder)
+    ) STRICT;",
 ];
 
 /// Setting key: the user's source order (a JSON list of sources).
@@ -224,6 +242,42 @@ fn installed_from_row(row: &Row<'_>) -> Result<InstalledRelease, StoreError> {
         installed_ms: row.get(8)?,
         previous_release_id: row.get(9)?,
         previous_version: row.get(10)?,
+    })
+}
+
+fn hashes_from_row(row: &Row<'_>) -> Result<CachedHashes, StoreError> {
+    let count = |index: usize, column: &'static str| -> Result<u64, StoreError> {
+        let value: i64 = row.get(index)?;
+        u64::try_from(value).map_err(|_| StoreError::BadValue {
+            column,
+            value: value.to_string(),
+        })
+    };
+    let inode: i64 = row.get(5)?;
+    let algorithm: i64 = row.get(6)?;
+    let fingerprint: Option<i64> = row.get(7)?;
+    Ok(CachedHashes {
+        folder: row.get(0)?,
+        signature: FolderSignature {
+            file_count: count(1, "file_count")?,
+            total_size: count(2, "total_size")?,
+            newest_mtime_ns: row.get(3)?,
+            newest_ctime_ns: row.get(4)?,
+            inode: u64::from_ne_bytes(inode.to_ne_bytes()),
+        },
+        algorithm: u32::try_from(algorithm).map_err(|_| StoreError::BadValue {
+            column: "algorithm",
+            value: algorithm.to_string(),
+        })?,
+        fingerprint: fingerprint
+            .map(|f| {
+                u32::try_from(f).map_err(|_| StoreError::BadValue {
+                    column: "fingerprint",
+                    value: f.to_string(),
+                })
+            })
+            .transpose()?,
+        wago_hash: row.get(8)?,
     })
 }
 
@@ -778,6 +832,81 @@ impl Store {
         )?;
         tx.commit()?;
         Ok(record)
+    }
+
+    /// The folder hashes kept for a game version (#166), ordered by folder.
+    ///
+    /// # Errors
+    ///
+    /// Fails on a database error or an unexpected stored value.
+    pub fn folder_hashes(&self, game_folder: &str) -> Result<Vec<CachedHashes>, StoreError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT folder, file_count, total_size, newest_mtime_ns, newest_ctime_ns, inode,
+                    algorithm, fingerprint, wago_hash
+             FROM folder_hash WHERE game_folder = ?1 ORDER BY folder",
+        )?;
+        let mut rows = stmt.query(params![game_folder])?;
+        let mut out = Vec::new();
+        while let Some(row) = rows.next()? {
+            out.push(hashes_from_row(row)?);
+        }
+        Ok(out)
+    }
+
+    /// Keeps `fresh` folder hashes for a game version, replacing older ones of the same folders,
+    /// and forgets those of folders not in `present` (gone from `Interface/AddOns`).
+    ///
+    /// # Errors
+    ///
+    /// Fails on a database error; nothing changes then.
+    pub fn save_folder_hashes(
+        &self,
+        game_folder: &str,
+        fresh: &[CachedHashes],
+        present: &[String],
+    ) -> Result<(), StoreError> {
+        let tx = self.conn.unchecked_transaction()?;
+        for h in fresh {
+            let s = &h.signature;
+            let as_i64 = |n: u64| i64::try_from(n).unwrap_or(i64::MAX);
+            tx.execute(
+                "INSERT INTO folder_hash
+                    (game_folder, folder, file_count, total_size, newest_mtime_ns,
+                     newest_ctime_ns, inode, algorithm, fingerprint, wago_hash)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+                 ON CONFLICT (game_folder, folder) DO UPDATE SET
+                    file_count = excluded.file_count, total_size = excluded.total_size,
+                    newest_mtime_ns = excluded.newest_mtime_ns,
+                    newest_ctime_ns = excluded.newest_ctime_ns, inode = excluded.inode,
+                    algorithm = excluded.algorithm, fingerprint = excluded.fingerprint,
+                    wago_hash = excluded.wago_hash",
+                params![
+                    game_folder,
+                    h.folder,
+                    as_i64(s.file_count),
+                    as_i64(s.total_size),
+                    s.newest_mtime_ns,
+                    s.newest_ctime_ns,
+                    i64::from_ne_bytes(s.inode.to_ne_bytes()),
+                    i64::from(h.algorithm),
+                    h.fingerprint.map(i64::from),
+                    h.wago_hash,
+                ],
+            )?;
+        }
+        let kept: Vec<String> = {
+            let mut stmt = tx.prepare("SELECT folder FROM folder_hash WHERE game_folder = ?1")?;
+            let rows = stmt.query_map(params![game_folder], |r| r.get(0))?;
+            rows.collect::<Result<_, _>>()?
+        };
+        for folder in kept.iter().filter(|f| !present.contains(f)) {
+            tx.execute(
+                "DELETE FROM folder_hash WHERE game_folder = ?1 AND folder = ?2",
+                params![game_folder, folder],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
     }
 
     /// Which addons belong under another (`member` → `root`, by main folder), as learned from
@@ -1379,7 +1508,75 @@ mod tests {
             }
             assert!(store.installed("_retail_").expect("table").is_empty());
             assert!(store.addon_groups("_retail_").expect("table").is_empty());
+            assert!(store.folder_hashes("_retail_").expect("table").is_empty());
         }
+    }
+
+    fn hashes(folder: &str, size: u64, fingerprint: Option<u32>) -> CachedHashes {
+        CachedHashes {
+            folder: folder.to_owned(),
+            signature: FolderSignature {
+                file_count: 3,
+                total_size: size,
+                newest_mtime_ns: 1_700_000_000_000_000_000,
+                newest_ctime_ns: Some(1_700_000_000_500_000_000),
+                // Above i64::MAX: stored by its bits.
+                inode: u64::MAX - 7,
+            },
+            algorithm: 1,
+            fingerprint,
+            wago_hash: fingerprint.map(|_| "0123456789abcdef0123456789abcdef".to_owned()),
+        }
+    }
+
+    #[test]
+    fn folder_hashes_round_trip_replace_and_forget_gone_folders() {
+        let store = Store::open_in_memory().expect("opens");
+        let present = |names: &[&str]| names.iter().map(|n| (*n).to_owned()).collect::<Vec<_>>();
+        store
+            .save_folder_hashes(
+                "_retail_",
+                &[
+                    hashes("DBM-Core", 10, Some(u32::MAX)),
+                    hashes("Empty", 0, None),
+                ],
+                &present(&["DBM-Core", "Empty"]),
+            )
+            .expect("save");
+        let mut none_ctime = hashes("Other", 1, Some(1));
+        none_ctime.signature.newest_ctime_ns = None;
+        store
+            .save_folder_hashes("_classic_era_", &[none_ctime.clone()], &present(&["Other"]))
+            .expect("other game version");
+        assert_eq!(
+            store.folder_hashes("_retail_").expect("read"),
+            vec![
+                hashes("DBM-Core", 10, Some(u32::MAX)),
+                hashes("Empty", 0, None)
+            ]
+        );
+        assert_eq!(
+            store.folder_hashes("_classic_era_").expect("read"),
+            vec![none_ctime]
+        );
+
+        // A changed folder replaces its entry; a folder no longer installed is forgotten.
+        store
+            .save_folder_hashes(
+                "_retail_",
+                &[hashes("DBM-Core", 11, Some(5))],
+                &present(&["DBM-Core"]),
+            )
+            .expect("save again");
+        assert_eq!(
+            store.folder_hashes("_retail_").expect("read"),
+            vec![hashes("DBM-Core", 11, Some(5))]
+        );
+        assert_eq!(
+            store.folder_hashes("_classic_era_").expect("read").len(),
+            1,
+            "other game versions are untouched"
+        );
     }
 
     #[test]

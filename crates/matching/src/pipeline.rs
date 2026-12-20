@@ -275,7 +275,7 @@ fn search_text(addon: &AddonInput) -> String {
     }
 }
 
-fn module_matches(release: &Release, folder: &FolderInput) -> bool {
+pub(crate) fn module_matches(release: &Release, folder: &FolderInput) -> bool {
     folder.fingerprint.is_some_and(|fp| {
         release
             .modules
@@ -285,7 +285,7 @@ fn module_matches(release: &Release, folder: &FolderInput) -> bool {
 }
 
 /// Certain when every fingerprinted folder of the addon is in the release, else High.
-fn release_confidence(addon: &AddonInput, release: &Release) -> Confidence {
+pub(crate) fn release_confidence(addon: &AddonInput, release: &Release) -> Confidence {
     let fingerprinted: Vec<&FolderInput> = addon
         .folders
         .iter()
@@ -1691,6 +1691,15 @@ mod flow {
         }
     }
 
+    /// A check's input for an addon that was hashed (not left out as an untouched install).
+    pub(crate) fn checked(input: AddonInput, toc_version: Option<&str>) -> crate::CheckAddon {
+        crate::CheckAddon {
+            input,
+            toc_version: toc_version.map(str::to_owned),
+            unchanged_since_install: false,
+        }
+    }
+
     async fn wowi_server() -> MockServer {
         let server = MockServer::start().await;
         Mock::given(path("/v4/game/WOW/filelist.json"))
@@ -1803,7 +1812,7 @@ mod flow {
             wowinterface: None,
             wago: None,
         };
-        let addons = [(
+        let addons = [checked(
             input(
                 "ExampleBossTimers",
                 &[
@@ -1828,6 +1837,7 @@ mod flow {
                 order: &addonium_core::DEFAULT_SOURCE_ORDER,
                 mappings: &[],
                 installed: &[],
+                hash_addon: &|_| None,
             },
             &|p| seen.lock().expect("lock").push(p),
         )
@@ -1864,13 +1874,13 @@ mod flow {
             wowinterface: Some(Wowinterface::with_base_url(&wowi.uri()).expect("wowi")),
             wago: None,
         };
-        let addons = [(
+        let addons = [checked(
             input(
                 "ExampleMapPins",
                 &[("ExampleMapPins", None), ("ExampleMapPins_Data", None)],
                 SourceIdList::default(),
             ),
-            Some("r1-old".to_owned()),
+            Some("r1-old"),
         )];
         let mapping = addonium_core::Mapping {
             game_folder: "_retail_".into(),
@@ -1907,6 +1917,7 @@ mod flow {
                         order: &addonium_core::DEFAULT_SOURCE_ORDER,
                         mappings: std::slice::from_ref(mapping),
                         installed: &installed,
+                        hash_addon: &|_| None,
                     },
                     &|_| {},
                 )
@@ -1927,6 +1938,277 @@ mod flow {
             status(vec![record("changed since")]).await,
             Some(addonium_core::UpdateStatus::UpdateAvailable),
             "the files changed since the install: the record no longer counts"
+        );
+    }
+
+    /// A CurseForge server with the example project, its releases and, if `fingerprints`, the
+    /// fingerprint endpoint (else that endpoint must not be called).
+    async fn cf_server(fingerprints: bool) -> MockServer {
+        let server = MockServer::start().await;
+        let lookups = Mock::given(method("POST")).and(path("/v1/fingerprints/1"));
+        if fingerprints {
+            lookups
+                .respond_with(
+                    ResponseTemplate::new(200)
+                        .set_body_json(fixture("curseforge", "fingerprints.json")),
+                )
+                .mount(&server)
+                .await;
+        } else {
+            lookups
+                .respond_with(ResponseTemplate::new(500))
+                .expect(0)
+                .mount(&server)
+                .await;
+        }
+        Mock::given(method("POST"))
+            .and(path("/v1/mods"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(fixture("curseforge", "mods.json")),
+            )
+            .mount(&server)
+            .await;
+        Mock::given(path("/v1/mods/900101/files"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(fixture("curseforge", "files.json")),
+            )
+            .mount(&server)
+            .await;
+        server
+    }
+
+    fn cf_only(server: &MockServer) -> Clients {
+        Clients {
+            github: None,
+            tukui: None,
+            curseforge: Some(
+                Curseforge::with_base_url(&server.uri(), Secret::new("synthetic-key-123"))
+                    .expect("cf"),
+            ),
+            wowinterface: None,
+            wago: None,
+        }
+    }
+
+    fn timers(root_fp: Option<u32>) -> AddonInput {
+        input(
+            "ExampleBossTimers",
+            &[
+                ("ExampleBossTimers", root_fp),
+                ("ExampleBossTimers_Options", root_fp.map(|_| 222)),
+            ],
+            SourceIdList {
+                curseforge: Some("900101".into()),
+                ..SourceIdList::default()
+            },
+        )
+    }
+
+    fn confirmed_timers() -> addonium_core::Mapping {
+        addonium_core::Mapping {
+            game_folder: "_retail_".into(),
+            addon: "ExampleBossTimers".into(),
+            source: Source::Curseforge,
+            project_id: "900101".into(),
+            channel: addonium_core::Channel::Stable,
+            matched_by: MatchedBy::User,
+            confirmed: true,
+        }
+    }
+
+    async fn check_one(
+        clients: &Clients,
+        addon: crate::CheckAddon,
+        installed: &[addonium_core::InstalledRelease],
+    ) -> crate::CheckRun {
+        crate::check(
+            clients,
+            crate::CheckScope {
+                game_folder: "_retail_",
+                family: ClientFamily::Forever,
+                addons: &[addon],
+                imported: &[],
+                order: &addonium_core::DEFAULT_SOURCE_ORDER,
+                mappings: &[confirmed_timers()],
+                installed,
+                hash_addon: &|_| None,
+            },
+            &|_| {},
+        )
+        .await
+    }
+
+    async fn fingerprint_lookups(server: &MockServer) -> usize {
+        server
+            .received_requests()
+            .await
+            .expect("recorded")
+            .iter()
+            .filter(|r| r.url.path().starts_with("/v1/fingerprints"))
+            .count()
+    }
+
+    /// The confirmed project's releases list each folder's fingerprint: they name the installed
+    /// release, with no fingerprint lookup and no matching (#166).
+    #[tokio::test]
+    async fn a_confirmed_addon_skips_matching() {
+        let server = cf_server(false).await;
+        let run = check_one(&cf_only(&server), checked(timers(Some(111)), None), &[]).await;
+        assert!(run.failures.is_empty(), "{:?}", run.failures);
+        let r = &run.reviews[0];
+        assert!(matches!(
+            &r.local,
+            addonium_core::LocalStatus::Release {
+                source: Source::Curseforge,
+                ..
+            }
+        ));
+        assert_eq!(
+            r.update.as_ref().map(|u| u.status),
+            Some(addonium_core::UpdateStatus::UpToDate)
+        );
+        // Still shown as its project, for the source menu and links.
+        assert_eq!(
+            r.proposals
+                .iter()
+                .map(|p| (p.name.as_str(), p.confidence))
+                .collect::<Vec<_>>(),
+            vec![("Example Boss Timers", Confidence::Certain)]
+        );
+        assert_eq!(fingerprint_lookups(&server).await, 0);
+    }
+
+    /// Files no recent release has: modified, or older than the list. Matching tells which, as
+    /// before.
+    #[tokio::test]
+    async fn a_confirmed_addon_with_unknown_files_is_matched() {
+        let server = cf_server(true).await;
+        let run = check_one(&cf_only(&server), checked(timers(Some(999)), None), &[]).await;
+        assert!(run.failures.is_empty(), "{:?}", run.failures);
+        assert_eq!(
+            run.reviews[0].local,
+            addonium_core::LocalStatus::ModifiedLocally
+        );
+        assert_eq!(
+            run.reviews[0].update.as_ref().map(|u| u.status),
+            Some(addonium_core::UpdateStatus::Unknown),
+            "never \"up to date\" from files nobody recognises"
+        );
+        assert_eq!(fingerprint_lookups(&server).await, 1);
+    }
+
+    /// Untouched since Addonium installed it: the record names the release, without hashes.
+    #[tokio::test]
+    async fn an_untouched_install_needs_no_hashes_or_matching() {
+        let server = cf_server(false).await;
+        let record = addonium_core::InstalledRelease {
+            game_folder: "_retail_".into(),
+            addon: "ExampleBossTimers".into(),
+            source: Source::Curseforge,
+            project_id: "900101".into(),
+            release_id: "800001".into(),
+            version: "1.9.0".into(),
+            folders: vec![
+                "ExampleBossTimers".into(),
+                "ExampleBossTimers_Options".into(),
+            ],
+            toc_version: Some("1.9.0".into()),
+            installed_ms: 0.0,
+            previous_release_id: None,
+            previous_version: None,
+        };
+        let untouched = crate::CheckAddon {
+            unchanged_since_install: true,
+            ..checked(timers(None), Some("1.9.0"))
+        };
+        let run = check_one(&cf_only(&server), untouched, std::slice::from_ref(&record)).await;
+        let r = &run.reviews[0];
+        assert_eq!(
+            r.local,
+            addonium_core::LocalStatus::Release {
+                source: Source::Curseforge,
+                version: "1.9.0".into()
+            }
+        );
+        assert_eq!(
+            r.update.as_ref().map(|u| u.status),
+            Some(addonium_core::UpdateStatus::UpdateAvailable)
+        );
+        assert_eq!(fingerprint_lookups(&server).await, 0);
+    }
+
+    /// An exact match that names an untouched install's folder needs that folder's hashes to
+    /// group them: they're computed then.
+    #[tokio::test]
+    async fn release_groups_hash_untouched_installs_they_name() {
+        let server = cf_server(true).await;
+        let root = |root_fp: Option<u32>| {
+            input(
+                "ExampleBossTimers",
+                &[("ExampleBossTimers", root_fp)],
+                SourceIdList {
+                    curseforge: Some("900101".into()),
+                    ..SourceIdList::default()
+                },
+            )
+        };
+        let addons = [
+            crate::CheckAddon {
+                unchanged_since_install: true,
+                ..checked(root(None), Some("2.0.0"))
+            },
+            checked(
+                input(
+                    "ExampleBossTimers_Options",
+                    &[("ExampleBossTimers_Options", Some(222))],
+                    SourceIdList::default(),
+                ),
+                None,
+            ),
+        ];
+        let record = addonium_core::InstalledRelease {
+            game_folder: "_retail_".into(),
+            addon: "ExampleBossTimers".into(),
+            source: Source::Curseforge,
+            project_id: "900101".into(),
+            release_id: "800003".into(),
+            version: "2.0.0".into(),
+            folders: vec!["ExampleBossTimers".into()],
+            toc_version: Some("2.0.0".into()),
+            installed_ms: 0.0,
+            previous_release_id: None,
+            previous_version: None,
+        };
+        let asked = std::sync::Mutex::new(Vec::new());
+        let hash_addon = |addon: &str| {
+            asked.lock().expect("lock").push(addon.to_owned());
+            Some(root(Some(111)))
+        };
+        let run = crate::check(
+            &cf_only(&server),
+            crate::CheckScope {
+                game_folder: "_retail_",
+                family: ClientFamily::Forever,
+                addons: &addons,
+                imported: &[],
+                order: &addonium_core::DEFAULT_SOURCE_ORDER,
+                mappings: &[confirmed_timers()],
+                installed: std::slice::from_ref(&record),
+                hash_addon: &hash_addon,
+            },
+            &|_| {},
+        )
+        .await;
+        assert_eq!(
+            asked.into_inner().expect("lock"),
+            vec!["ExampleBossTimers".to_owned()]
+        );
+        assert_eq!(
+            run.groups,
+            vec![crate::ReleaseGroup {
+                root: "ExampleBossTimers".into(),
+                members: vec!["ExampleBossTimers_Options".into()],
+            }]
         );
     }
 

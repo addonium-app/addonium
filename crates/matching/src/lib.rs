@@ -2,8 +2,10 @@
 //!
 //! Part of [Addonium](https://github.com/addonium-app/addonium).
 
+mod confirmed;
 mod fingerprint;
 mod groups;
+mod hashing;
 pub mod import;
 mod pipeline;
 mod review;
@@ -11,10 +13,11 @@ pub mod update;
 pub mod updates;
 
 pub use fingerprint::{
-    FolderHashes, combine, file_hash, fingerprint_files, folder_fingerprint, folder_hashes,
-    murmur2, wago_hash,
+    FolderHashes, HASH_RULES, combine, file_hash, fingerprint_files, folder_fingerprint,
+    folder_hashes, folder_signature, murmur2, wago_hash,
 };
 pub use groups::{ReleaseGroup, release_groups};
+pub use hashing::{CheckAddon, HashCache, Hasher, prepare_check, unchanged_since_install};
 pub use pipeline::{
     AddonInput, AddonMatch, Candidate, Clients, Evidence, FolderInput, LocalState, MatchReport,
     decide, gather, match_addons, match_addons_progressively,

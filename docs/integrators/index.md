@@ -27,7 +27,9 @@ Each candidate project gets a confidence:
 The search uses your addon's title without version numbers (`QuestieDB v1.1.10` searches for
 `QuestieDB`). A result counts as an exact name when it equals that title or the folder name.
 A name search only runs when nothing reached High, or when every High result is withheld from
-third-party clients (see below). Users confirm matches; Addonium never acts on a guess.
+third-party clients (see below). Users confirm matches; Addonium never acts on a guess. Once a
+user confirms a project, Addonium stops matching the addon and asks only that project for
+updates.
 
 If your TOC names a CurseForge project but no release of it has the installed files, Addonium marks
 the addon **modified locally**. It never overwrites such an addon without asking. This also happens

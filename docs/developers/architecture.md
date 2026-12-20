@@ -105,6 +105,11 @@ The local state lives in one SQLite file (ADR-0009):
 - **Addon groups** (migration 8, table `addon_group`, #159): per game version, which addon
   (`member`, a main folder the scan finds on its own) ships in one download with another
   (`root`). Learned from exact release matches; folder names only.
+- **Folder hashes** (migration 9, table `folder_hash`, #166): per game version and addon folder,
+  its CurseForge fingerprint and Wago hash, the `stat` signature the folder had when they were
+  computed (file count, total size, newest modification and status-change times, inode) and the
+  version of the hashing rules (`addonium_matching::HASH_RULES`). They're hashes of the user's
+  own files, not source data. See [How a check decides what to hash and ask](#how-a-check-decides-what-to-hash-and-ask).
 - **Mappings and installed releases are the only source-related data stored** (ADR-0010): IDs
   and versions, never API payloads or download URLs. Project details and releases are fetched
   when the user checks.
@@ -226,9 +231,68 @@ version, in two phases:
 
 The sources are asked at the same time. Per-addon lookups (TOC-named projects, collision
 fallbacks, name searches) run concurrently, up to 8 at once, within each source's rolling-window
-rate limit (ADR-0010 amendment). `AddonInput::from_installed_all` hashes addons in parallel, and
-each folder's files are read once for both the CurseForge fingerprint and the Wago hash. On a
-real install (release build) a game version takes about 0.5–0.7 s to hash and 1–2 s to match.
+rate limit (ADR-0010 amendment). Addons are hashed in parallel, and each folder's files are read
+once for both the CurseForge fingerprint and the Wago hash. On a real install (release build) a
+game version takes about 0.5–0.7 s to hash from scratch and 1–2 s to match. A check doesn't do
+either for addons it already knows; see the next section.
+
+### How a check decides what to hash and ask
+
+Hashing reads every counted file (QuestieDB alone is 191 MB), and matching asks every enabled
+source about every addon. A check (#166) skips both wherever stored facts already answer the
+question. Whenever something is uncertain it hashes and matches, so it never reports "up to
+date" from stale data.
+
+**What to hash** (`addonium_matching::prepare_check`, before any request):
+
+1. **Untouched installs aren't hashed.** A confirmed addon with an `installed` record qualifies
+   (`unchanged_since_install`) when all of these hold:
+    - its main TOC still shows the version recorded at install;
+    - every folder of the addon came with that install;
+    - every installed folder is there, and the newest status-change time (`ctime`) of anything
+      inside is no later than `installed_ms`.
+
+    The record then names the installed release. `ctime` is set by the kernel on every write,
+    rename or replacement, and no program can set it back, unlike the modification time, which
+    unzipping restores. Platforms without `ctime` never qualify. One assumption: an edit in the
+    same second as an install, on a file system that keeps whole seconds only, would go unseen.
+2. **Everything else goes through the hash cache** (`HashCache`). Each folder's `stat`
+   signature is taken first (`folder_signature`): the same walk as hashing, without reading
+   files. Kept hashes count only when the signature and `HASH_RULES` are unchanged. Any edit
+   changes the file count, the total size or a time, and replacing the folder changes its
+   inode, so local edits are hashed again and still show as *modified locally*. A folder
+   changed within 3 s of hashing isn't kept: on file systems with coarse timestamps, another
+   write in the same tick wouldn't change the signature. A folder that can't be hashed gets no
+   hashes, and nothing is kept for it. `check_addons` saves the new hashes afterwards
+   (`Store::save_folder_hashes`) and forgets those of folders no longer installed.
+
+**What to ask** (`addonium_matching::check`):
+
+- **Confirmed addons skip matching.** Their projects' releases are fetched directly, together
+  with the projects for display: one request per source for CurseForge, WoWInterface and Tukui,
+  and one per project for Wago (`Wago::project_and_releases`). GitHub's display name comes from
+  the `owner/repo` ID. This runs at the same time as matching for unconfirmed addons. The
+  review then shows only the confirmed project, so switching sources means forgetting the
+  confirmation and checking again.
+- **Their installed release is known without matching** (`confirmed::settle`) when:
+    - the addon is an untouched install: the record names it; or
+    - the source is CurseForge: its releases list each folder's fingerprint, and the newest
+      release with the main folder's fingerprint is the installed one, as a fingerprint match
+      would say.
+- **Any other confirmed addon is matched afterwards**, as before, so its local state (a release
+  from any source, or modified locally) comes out the same. That covers files no recent
+  CurseForge release has (modified, or older than the list), Wago (its releases list no hashes),
+  and WoWInterface, GitHub and Tukui addons Addonium didn't install.
+- **A confirmed project that withholds its downloads is always matched**, so the sources its
+  author also publishes to are found and offered (hard rule 6).
+- **Unconfirmed addons are matched**, then their preselected sources' releases are fetched.
+- **Release groups** compare files, so an untouched install that an exact match names is hashed
+  then (`CheckScope::hash_addon`).
+
+When every addon is confirmed and settled, a check makes no matching requests at all: only one
+release lookup per project.
+
+### Running a match
 
 `match_addons` runs both. It then searches by title for addons that need it (nothing confident, or
 only withheld projects), and decides again. A source that fails is reported in
@@ -249,10 +313,10 @@ for the UI:
 
 The app's commands:
 
-- `check_addons` hashes the game version's addons, skipping ignored ones, and runs
-  `match_addons` with the enabled sources' clients and, if the user chose them, imported
-  records. It records the check time and keeps the reviews **in memory for the session**
-  (ADR-0010).
+- `check_addons` prepares the game version's addons, skipping ignored ones (hashing only what
+  needs it, see above), and runs `check` with the enabled sources' clients and, if the user
+  chose them, imported records. It records the check time, keeps the new folder hashes, and
+  keeps the reviews **in memory for the session** (ADR-0010).
 - `confirm_addon_source` accepts only a project that session's check proposed for that addon.
   `Store::confirm_mapping` makes it the addon's **only** mapping, so the user's pick wins over
   the source order, and keeps the addon's channel.
@@ -264,10 +328,10 @@ The app's commands:
   CurseForge page, whose address can't be built from an ID.
 
 **Update availability** (`addonium_matching::updates`, #20 slice 2): `addonium_matching::check`
-runs matching and then fetches recent releases (`SourceClient::releases`, up to 8 at once, each
-project once) for every confirmed mapping among the checked addons and, for unconfirmed ones,
-for the preselected source. Confirming the preselected source (one by one or with Confirm all)
-then shows its update check at once, without another round of requests.
+fetches recent releases (`SourceClient::releases`, up to 8 at once, each project once) for every
+confirmed mapping among the checked addons and, for unconfirmed ones, for the preselected source
+once matching found it. Confirming the preselected source (one by one or with Confirm all) then
+shows its update check at once, without another round of requests.
 
 `assess` picks the newest release on the addon's channel: stable takes only stable releases,
 beta also betas, alpha everything. It compares that release with what's installed:
@@ -287,8 +351,10 @@ icon and "updated at source" from it. Like everything else from sources, it's ke
 only (ADR-0010).
 
 **Progress:** a check streams `CheckProgress` messages over a Tauri channel (`on_progress`):
-each addon's review once matching settles it (right after gathering, or when its name search
-returns), with `pending` set if a release lookup follows, then again when that lookup returns.
+each matched addon's review once matching settles it (right after gathering, or when its name
+search returns), with `pending` set if a release lookup follows, then again when that lookup
+returns. A confirmed addon that skips matching is reported once, when its project's releases
+arrive.
 The pane fills rows in from them; the final `AddonCheck` is authoritative and is what the
 session cache and confirmation commands use, so confirming waits until the check is done.
 

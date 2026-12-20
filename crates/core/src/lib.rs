@@ -13,6 +13,7 @@ use serde::Serialize;
 
 mod addon;
 mod game;
+mod hash_cache;
 mod installed;
 mod mapping;
 mod review;
@@ -25,6 +26,7 @@ pub use addon::{
     SourceIdList, SourceLink,
 };
 pub use game::{GameVersion, InstallState, WowInstall, launcher_games};
+pub use hash_cache::{CachedHashes, FolderSignature};
 pub use installed::InstalledRelease;
 pub use mapping::{Channel, Confidence, DEFAULT_SOURCE_ORDER, Mapping, MatchedBy};
 pub use review::{
