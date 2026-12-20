@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 
 use addonium_core::{Confidence, Source, SourceIdList};
 
-use crate::{AddonInput, AddonMatch};
+use crate::{AddonInput, AddonMatch, FolderInput};
 
 /// Addons (by main folder) that one release ships together: `members` belong under `root`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -28,18 +28,26 @@ fn declared(ids: &SourceIdList, source: Source) -> Option<&str> {
     }
 }
 
-/// Groups that exact matches reveal. Only [`Confidence::Certain`] candidates count: every
-/// fingerprinted folder of the matched addon is in the release, so its module list is the real
-/// file list. Another addon joins when all its folders are in that list and it declares no
-/// other project for the source.
+/// Groups that exact matches reveal. Only [`Confidence::Certain`] candidates count, and a folder
+/// counts as shipped only when the release lists it **with the same fingerprint** as the
+/// installed folder: its files are exactly that module. A release's folder names alone are never
+/// trusted, so a source listing someone else's folder can't pull it in. Grouping lets the root's
+/// updates replace the members' folders. Another addon joins when all its folders are shipped
+/// that way and it declares no other project for the source. Sources whose modules carry no
+/// fingerprints (Wago) group nothing.
 ///
 /// The root is the addon that declares the matched project in its TOC. Otherwise it's the one
-/// whose name starts every other member's name, then the shortest name.
+/// whose name starts every other member's name, then the shortest name. Groups with the same
+/// root merge. An addon that groups with different roots is left alone, and so is a group whose
+/// root another group claims.
 #[must_use]
 pub fn release_groups(matches: &[AddonMatch], addons: &[AddonInput]) -> Vec<ReleaseGroup> {
+    use std::collections::BTreeMap;
+
     let find = |id: &str| addons.iter().find(|a| a.addon == id);
-    // Sets of addons that ship together, and the addons claiming each set's project.
-    let mut sets: Vec<(BTreeSet<String>, BTreeSet<String>)> = Vec::new();
+    // Root → members, and every root each addon was given.
+    let mut by_root: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    let mut roots_of: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for found in matches {
         let Some(own) = find(&found.addon) else {
             continue;
@@ -50,21 +58,21 @@ pub fn release_groups(matches: &[AddonMatch], addons: &[AddonInput]) -> Vec<Rele
             .filter(|c| c.confidence == Confidence::Certain)
         {
             let Some(release) = &c.release else { continue };
-            let ships = |name: &str| {
-                release
-                    .modules
-                    .iter()
-                    .any(|m| m.folder.eq_ignore_ascii_case(name))
+            let shipped = |f: &FolderInput| {
+                f.fingerprint.is_some_and(|fp| {
+                    release.modules.iter().any(|m| {
+                        m.fingerprint == Some(fp) && m.folder.eq_ignore_ascii_case(&f.name)
+                    })
+                })
             };
-            if !own.folders.iter().all(|f| ships(&f.name)) {
+            let whole = |a: &AddonInput| !a.folders.is_empty() && a.folders.iter().all(shipped);
+            if !whole(own) {
                 continue;
             }
             let mut set = BTreeSet::from([own.addon.clone()]);
             for other in addons.iter().filter(|a| a.addon != own.addon) {
-                let fits =
-                    !other.folders.is_empty() && other.folders.iter().all(|f| ships(&f.name));
                 let conflicts = declared(&other.ids, c.source).is_some_and(|id| id != c.project.id);
-                if fits && !conflicts {
+                if whole(other) && !conflicts {
                     set.insert(other.addon.clone());
                 }
             }
@@ -76,27 +84,26 @@ pub fn release_groups(matches: &[AddonMatch], addons: &[AddonInput]) -> Vec<Rele
                 .filter(|a| find(a).and_then(|a| declared(&a.ids, c.source)) == Some(&c.project.id))
                 .cloned()
                 .collect();
-            // Join with every set it overlaps.
-            let mut merged = (set, claim);
-            sets.retain(|(s, cl)| {
-                if s.is_disjoint(&merged.0) {
-                    true
-                } else {
-                    merged.0.extend(s.iter().cloned());
-                    merged.1.extend(cl.iter().cloned());
-                    false
-                }
-            });
-            sets.push(merged);
+            let root = pick_root(&set, &claim);
+            for addon in &set {
+                roots_of
+                    .entry(addon.clone())
+                    .or_default()
+                    .insert(root.clone());
+            }
+            by_root.entry(root).or_default().extend(set);
         }
     }
-    sets.into_iter()
-        .map(|(set, claim)| {
-            let root = pick_root(&set, &claim);
-            ReleaseGroup {
-                members: set.into_iter().filter(|a| *a != root).collect(),
-                root,
-            }
+    let ambiguous = |addon: &str| roots_of.get(addon).is_some_and(|r| r.len() > 1);
+    by_root
+        .into_iter()
+        .filter(|(root, _)| !ambiguous(root))
+        .filter_map(|(root, set)| {
+            let members: Vec<String> = set
+                .into_iter()
+                .filter(|a| *a != root && !ambiguous(a))
+                .collect();
+            (!members.is_empty()).then_some(ReleaseGroup { root, members })
         })
         .collect()
 }
@@ -123,7 +130,7 @@ fn pick_root(set: &BTreeSet<String>, claim: &BTreeSet<String>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Candidate, FolderInput, LocalState};
+    use crate::{Candidate, LocalState};
     use addonium_core::{Channel, MatchedBy};
     use addonium_sources::{Distribution, Module, Project, Release};
 
@@ -277,6 +284,58 @@ mod tests {
             QUESTIE,
         )];
         assert!(release_groups(&exact, &addons).is_empty());
+    }
+
+    /// A release naming someone else's folder can't take it over: the files must be the
+    /// release's module, fingerprint and all.
+    #[test]
+    fn a_folder_only_named_by_the_release_stays_apart() {
+        let mut other = input("Auctionator", &["Auctionator"], SourceIdList::default());
+        other.folders[0].fingerprint = Some(2);
+        let addons = [input("Questie", &["Questie"], cf("334372")), other];
+        let modules = &["Questie", "Auctionator"];
+        let matches = [matched(
+            "Questie",
+            Source::Curseforge,
+            "334372",
+            Confidence::Certain,
+            modules,
+        )];
+        assert!(release_groups(&matches, &addons).is_empty());
+    }
+
+    /// Groups never chain across roots: an addon two different releases claim stays alone.
+    #[test]
+    fn an_addon_claimed_by_two_roots_stays_alone() {
+        let addons = [
+            input("Alpha", &["Alpha"], cf("1")),
+            input("Beta", &["Beta"], cf("2")),
+            input("SharedLib", &["SharedLib"], SourceIdList::default()),
+            input("AlphaData", &["AlphaData"], SourceIdList::default()),
+        ];
+        let matches = [
+            matched(
+                "Alpha",
+                Source::Curseforge,
+                "1",
+                Confidence::Certain,
+                &["Alpha", "AlphaData", "SharedLib"],
+            ),
+            matched(
+                "Beta",
+                Source::Curseforge,
+                "2",
+                Confidence::Certain,
+                &["Beta", "SharedLib"],
+            ),
+        ];
+        assert_eq!(
+            release_groups(&matches, &addons),
+            vec![ReleaseGroup {
+                root: "Alpha".to_owned(),
+                members: vec!["AlphaData".to_owned()],
+            }]
+        );
     }
 
     #[test]

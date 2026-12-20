@@ -83,8 +83,9 @@ their names match. That's how a suite published as several projects stays severa
 Folders that declare an ID are only grouped by rules 1 and 2.
 
 **Once a release matches exactly** (by file fingerprints), its file list settles it. Every
-other addon whose folders are all in that release joins it, unless it declares another project
-for that source. The main folder is the one that declares the matched project ID. Addonium
+other addon whose folders are all in that release, **with the same fingerprints**, joins it,
+unless it declares another project for that source. A release's folder names alone never
+group anything. The main folder is the one that declares the matched project ID. Addonium
 remembers this, and also groups the folders of a release it installed itself. Folders named
 only in `## OptionalDeps`, without IDs or `## X-Part-Of`, are grouped this way: until the first
 check, they show as separate addons.

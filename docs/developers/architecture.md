@@ -373,9 +373,12 @@ entry points are `install(downloader, plan, progress)` and `recover(addons_dir)`
 
 **Addons in one download** (#159): the scan groups folders from TOCs alone, so folders named
 only in `## OptionalDeps` (Questie's `QuestieDB`, `QuestieTrace`) start as addons of their own.
-`addonium_matching::release_groups` reads exact (Certain) matches. A release whose module list
-covers other addons entirely, none declaring another project for the source, makes them one
-group. The root is the addon declaring the matched project. `check_addons` stores the groups
+`addonium_matching::release_groups` reads exact (Certain) matches. A release whose modules
+cover other addons entirely makes them one group: each folder must be listed with the installed
+folder's fingerprint, never by name alone, and no member may declare another project for the
+source. Wago modules carry no fingerprints, so only CurseForge matches group. The root is the
+addon declaring the matched project. Groups sharing a root merge. An addon claimed by
+different roots stays alone, so groups never chain across projects. `check_addons` stores the groups
 (`addon_group`, schema 8) through `Store::remember_group`, which drops the members' own mappings,
 installed records and ignore choices. It then reports `regrouped` so the UI reads the list
 again. Every command reads the scan through `grouped_scan`, which merges stored groups and the
