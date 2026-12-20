@@ -58,6 +58,13 @@ All of these must pass before a PR is ready; CI runs the same commands on every 
   in Rust with `#[cfg_attr(test, derive(ts_rs::TS), ts(export))]`; run `cargo test` and commit
   the regenerated `ui/src/lib/bindings/`.
 - Behaviour changes update the relevant docs page in the same PR.
+- **Dev data:** debug builds (`npm run dev`) keep their state database and default backups in
+  `~/Library/Application Support/app.addonium.addonium/dev/`, not next to the installed
+  release's. The first run copies the release's `state.db` there (SQLite's backup API; the
+  release's file isn't changed), so you start with the same sources and addons. Delete `dev/`
+  to start again from the release's data. This matters because migrations only go forward, and
+  a release refuses a database written by a newer schema. API keys are in the keychain and are
+  shared by both builds.
 - `local/` is ignored by git. Use it for private notes and, during early prototyping, recorded
   API responses. Delete recorded responses before committing the code that used them.
 
