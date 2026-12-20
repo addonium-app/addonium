@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use addonium_core::Source;
 use serde::{Deserialize, Serialize};
 
-use crate::InstallError;
+use crate::{InstallError, is_folder_name};
 
 /// The folder inside `Interface/AddOns` that holds kept copies.
 pub const KEPT: &str = ".addonium-previous";
@@ -32,12 +32,6 @@ pub struct KeptRelease {
 pub struct Kept {
     pub release: KeptRelease,
     pub folders: Vec<String>,
-}
-
-/// Whether `name` is a plain addon folder name: one path component that isn't hidden, so joining
-/// it to a folder can't leave that folder. Names read back from disk are checked with it too.
-pub(crate) fn is_folder_name(name: &str) -> bool {
-    !name.is_empty() && !name.starts_with('.') && !name.contains(['/', '\\', '\0'])
 }
 
 fn kept_dir(addons_dir: &Path, addon: &str) -> Option<PathBuf> {
