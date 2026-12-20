@@ -269,6 +269,8 @@ pub struct UpdateBatch {
     pub backup: Option<String>,
     /// Folders moved to the Trash because their addon's new release no longer has them.
     pub moved_to_trash: Vec<String>,
+    /// Such folders kept with the previous version instead, for rolling back (#177).
+    pub kept_with_previous: Vec<String>,
     /// Such folders that couldn't be moved to the Trash, still in `AddOns`.
     pub left_in_place: Vec<String>,
 }

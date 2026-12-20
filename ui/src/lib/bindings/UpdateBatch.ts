@@ -18,6 +18,10 @@ backup: string | null,
  */
 movedToTrash: Array<string>, 
 /**
+ * Such folders kept with the previous version instead, for rolling back (#177).
+ */
+keptWithPrevious: Array<string>, 
+/**
  * Such folders that couldn't be moved to the Trash, still in `AddOns`.
  */
 leftInPlace: Array<string>, };

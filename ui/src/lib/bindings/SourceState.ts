@@ -9,4 +9,10 @@ export type SourceState = { source: Source, enabled: boolean, key: KeyRequiremen
 /**
  * Whether a key is stored in the Keychain. The key itself never leaves the backend.
  */
-hasKey: boolean, available: boolean, };
+hasKey: boolean, available: boolean, 
+/**
+ * Whether addons from it keep their previous version for rolling back (#177). `None` when
+ * the source lists older releases, so rolling back downloads them and there's nothing to
+ * choose.
+ */
+keepPrevious: boolean | null, };

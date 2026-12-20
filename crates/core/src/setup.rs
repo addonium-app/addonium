@@ -56,6 +56,10 @@ pub struct SourceState {
     /// Whether a key is stored in the Keychain. The key itself never leaves the backend.
     pub has_key: bool,
     pub available: bool,
+    /// Whether addons from it keep their previous version for rolling back (#177). `None` when
+    /// the source lists older releases, so rolling back downloads them and there's nothing to
+    /// choose.
+    pub keep_previous: Option<bool>,
 }
 
 /// What happened to one key brought over from another addon manager (#152). Never the key.

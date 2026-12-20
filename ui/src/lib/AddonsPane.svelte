@@ -256,6 +256,15 @@
           }.`,
         )
       }
+      if (batch.keptWithPrevious.length > 0) {
+        toast(
+          `${listed(batch.keptWithPrevious)} ${
+            batch.keptWithPrevious.length === 1 ? 'isn’t' : 'aren’t'
+          } in this version, so ${
+            batch.keptWithPrevious.length === 1 ? 'it was' : 'they were'
+          } kept with the version it replaced, for rolling back.`,
+        )
+      }
       if (batch.leftInPlace.length > 0) {
         toast(
           `Couldn’t move ${listed(batch.leftInPlace)} to the Trash, so ${
@@ -368,6 +377,15 @@
           `Moved ${listed(batch.movedToTrash)} to the Trash: ${version} doesn’t include ${
             batch.movedToTrash.length === 1 ? 'it' : 'them'
           }.`,
+        )
+      }
+      if (batch.keptWithPrevious.length > 0) {
+        toast(
+          `${listed(batch.keptWithPrevious)} ${
+            batch.keptWithPrevious.length === 1 ? 'isn’t' : 'aren’t'
+          } in this version, so ${
+            batch.keptWithPrevious.length === 1 ? 'it was' : 'they were'
+          } kept with the version it replaced, for rolling back.`,
         )
       }
       if (batch.leftInPlace.length > 0) {

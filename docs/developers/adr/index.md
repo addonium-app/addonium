@@ -14,7 +14,8 @@
 | [0010](0010-source-clients.md) | Source clients | Accepted |
 | [0011](0011-macos-builds-on-github-actions.md) | macOS release builds on GitHub Actions | Accepted |
 | [0012](0012-gitlab-and-tukui-sources.md) | GitLab Releases and Tukui as sources | Accepted |
-| [0013](0013-atomic-addon-installs.md) | Atomic addon installs | Accepted |
+| [0013](0013-atomic-addon-installs.md) | Atomic addon installs | Accepted (rollback storage partly superseded by 0014) |
+| [0014](0014-keep-previous-version-for-rollback.md) | Keep the previous version for rollback, per source | Accepted |
 
 New ADRs use the [template](template.md) and are numbered sequentially. To change an accepted
 decision, write a new ADR that supersedes it; don't edit the old one.

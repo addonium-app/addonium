@@ -38,6 +38,7 @@ dependencies = [
 name = "addonium-install"
 version = "0.1.2"
 dependencies = [
+ "addonium-core",
  "addonium-sources",
  "addonium-toc",
  "objc2-foundation",
