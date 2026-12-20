@@ -190,6 +190,9 @@ pub struct AddonCheck {
     pub failures: Vec<SourceFailure>,
     /// When the check finished, in milliseconds since the Unix epoch.
     pub checked_ms: f64,
+    /// Whether the check found addons that ship in one download and merged them (#159): the
+    /// list must be read again.
+    pub regrouped: bool,
 }
 
 /// How one addon's update is going, sent while a batch of updates runs.

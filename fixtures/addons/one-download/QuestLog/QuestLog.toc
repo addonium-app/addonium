@@ -1,0 +1,6 @@
+## Interface: 16001
+## Title: QuestLog
+## Version: 12.0.0
+## OptionalDeps: QuestLogDB, QuestLogTrace
+## X-Curse-Project-ID: 7007
+## X-Wago-ID: qL7007ab

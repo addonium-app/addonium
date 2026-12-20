@@ -74,6 +74,9 @@ pub enum GroupReason {
     PrefixDependency,
     /// Named after the addon's main folder (for example `Tool_deDE` next to `Tool`).
     NameExtension,
+    /// Ships in the same download as the main folder: a release that matched exactly lists both
+    /// (Questie, `QuestieDB` and `QuestieTrace`, #159), or Addonium installed them together.
+    SameRelease,
 }
 
 /// Source project IDs declared in the TOC (strings, so large numbers survive JavaScript).
@@ -151,6 +154,46 @@ pub struct AddonScan {
 }
 
 impl AddonScan {
+    /// Moves the addon `member`'s folders into the addon `root` (both by main folder), because
+    /// they ship in one download. `root` keeps its title, version and status; source IDs it
+    /// lacks are taken from `member`. Returns whether both were there.
+    pub fn merge_into(&mut self, member: &str, root: &str) -> bool {
+        if member == root {
+            return false;
+        }
+        let Some(m) = self.addons.iter().position(|a| a.id == member) else {
+            return false;
+        };
+        if !self.addons.iter().any(|a| a.id == root) {
+            return false;
+        }
+        let member = self.addons.remove(m);
+        let Some(target) = self.addons.iter_mut().find(|a| a.id == root) else {
+            return false;
+        };
+        target
+            .folders
+            .extend(member.folders.into_iter().map(|f| AddonFolder {
+                reason: GroupReason::SameRelease,
+                ..f
+            }));
+        let ids = &mut target.source_ids;
+        let from = member.source_ids;
+        ids.curseforge = ids.curseforge.take().or(from.curseforge);
+        ids.wago = ids.wago.take().or(from.wago);
+        ids.wowinterface = ids.wowinterface.take().or(from.wowinterface);
+        ids.tukui = ids.tukui.take().or(from.tukui);
+        target.updated_locally_ms = match (target.updated_locally_ms, member.updated_locally_ms) {
+            (Some(a), Some(b)) => Some(a.max(b)),
+            (a, b) => a.or(b),
+        };
+        target.ambiguous_with.retain(|a| *a != member.id);
+        for other in &mut self.addons {
+            other.ambiguous_with.retain(|a| *a != member.id);
+        }
+        true
+    }
+
     /// Sets each addon's `ignored` flag: the user's choice for it (by main folder), else ignored
     /// when it's not for this game version.
     pub fn apply_ignore_choices(&mut self, choices: &std::collections::HashMap<String, bool>) {
@@ -186,6 +229,54 @@ mod tests {
             ambiguous_with: vec![],
             ignored: false,
         }
+    }
+
+    fn folder(name: &str) -> AddonFolder {
+        AddonFolder {
+            name: name.to_owned(),
+            title: name.to_owned(),
+            toc_file: format!("{name}.toc"),
+            reason: GroupReason::Root,
+            interface_status: InterfaceStatus::Current,
+        }
+    }
+
+    #[test]
+    fn merging_moves_the_folders_under_the_root() {
+        let mut questie = addon("Questie", AddonStatus::NotManaged);
+        questie.folders = vec![folder("Questie")];
+        questie.source_ids.curseforge = Some("334372".to_owned());
+        questie.updated_locally_ms = Some(1.0);
+        let mut db = addon("QuestieDB", AddonStatus::NotManaged);
+        db.folders = vec![folder("QuestieDB")];
+        db.source_ids.wago = Some("qv634BKb".to_owned());
+        db.updated_locally_ms = Some(5.0);
+        let mut other = addon("Other", AddonStatus::NotManaged);
+        other.ambiguous_with = vec!["QuestieDB".to_owned()];
+        let mut scan = AddonScan {
+            addons: vec![questie, db, other],
+            unloadable: vec![],
+        };
+        assert!(!scan.merge_into("QuestieDB", "Gone"), "no root, no change");
+        assert!(!scan.merge_into("Questie", "Questie"));
+        assert!(scan.merge_into("QuestieDB", "Questie"));
+        assert_eq!(scan.addons.len(), 2);
+        let q = &scan.addons[0];
+        assert_eq!(
+            q.folders
+                .iter()
+                .map(|f| (f.name.as_str(), f.reason))
+                .collect::<Vec<_>>(),
+            vec![
+                ("Questie", GroupReason::Root),
+                ("QuestieDB", GroupReason::SameRelease)
+            ]
+        );
+        assert_eq!(q.source_ids.curseforge.as_deref(), Some("334372"));
+        assert_eq!(q.source_ids.wago.as_deref(), Some("qv634BKb"));
+        assert_eq!(q.updated_locally_ms, Some(5.0));
+        assert!(scan.addons[1].ambiguous_with.is_empty());
+        assert!(!scan.merge_into("QuestieDB", "Questie"), "already merged");
     }
 
     #[test]

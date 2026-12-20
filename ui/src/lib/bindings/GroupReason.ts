@@ -3,4 +3,4 @@
 /**
  * Why a folder was grouped into an addon (most to least certain).
  */
-export type GroupReason = "root" | "hint" | "sharedSourceId" | "siblingPrefix" | "prefixDependency" | "nameExtension";
+export type GroupReason = "root" | "hint" | "sharedSourceId" | "siblingPrefix" | "prefixDependency" | "nameExtension" | "sameRelease";

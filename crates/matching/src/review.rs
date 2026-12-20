@@ -245,6 +245,8 @@ fn attach_update(
 pub struct CheckRun {
     pub reviews: Vec<AddonReview>,
     pub failures: Vec<(Source, SourceError)>,
+    /// Addons that exact matches show ship in one download (#159), to merge from now on.
+    pub groups: Vec<crate::ReleaseGroup>,
 }
 
 /// What [`check`] checks.
@@ -341,7 +343,12 @@ pub async fn check(
             failures.push((source, error));
         }
     }
-    CheckRun { reviews, failures }
+    let groups = crate::release_groups(&report.matches, &inputs);
+    CheckRun {
+        reviews,
+        failures,
+        groups,
+    }
 }
 
 /// What Addonium installed for `addon`, as the files' release, while its TOC still shows the

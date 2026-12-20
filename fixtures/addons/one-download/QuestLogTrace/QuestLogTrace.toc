@@ -1,0 +1,4 @@
+## Interface: 16001
+## Title: QuestLogTrace
+## Version: 1.15.0
+## RequiredDeps:

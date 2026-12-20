@@ -3,6 +3,7 @@
 //! Part of [Addonium](https://github.com/addonium-app/addonium).
 
 mod fingerprint;
+mod groups;
 pub mod import;
 mod pipeline;
 mod review;
@@ -13,6 +14,7 @@ pub use fingerprint::{
     FolderHashes, combine, file_hash, fingerprint_files, folder_fingerprint, folder_hashes,
     murmur2, wago_hash,
 };
+pub use groups::{ReleaseGroup, release_groups};
 pub use pipeline::{
     AddonInput, AddonMatch, Candidate, Clients, Evidence, FolderInput, LocalState, MatchReport,
     decide, gather, match_addons, match_addons_progressively,
