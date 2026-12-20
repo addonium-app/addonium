@@ -19,33 +19,39 @@ with a launcher that works with Battle.net instead of around it. Built for macOS
 The latest preview is on the [Releases page](https://github.com/addonium-app/addonium/releases):
 a signed and notarized `.dmg` for Apple Silicon Macs.
 
-**Working in the preview:**
+**Working in the preview (0.1.2):**
 
-- **Setup** connects your sources: CurseForge and Wago with your own API keys, and WoWInterface
-  with no key. Keys are checked as you add them and kept in the macOS Keychain.
+- **Setup** connects your sources: CurseForge and Wago with your own API keys, WoWInterface with
+  no key, and GitHub Releases with no key (a token raises the rate limit). Keys are checked as you
+  add them and kept in the macOS Keychain. You can also import your keys from instawow.
 - **Finds your game:** every installed game version, test realms included.
 - **Your addons, per game version:** related folders grouped into one addon, with version and
   dates, and a search box.
 - **Where each addon comes from:** matched to its project by file fingerprints and TOC fields.
   You confirm one at a time, or all sure matches at once.
-- **Switching from WowUp:** imports what WowUp or WowUp-CF know about your addons, only if you
-  allow it.
+- **Switching from another manager:** imports what WowUp, WowUp-CF or instawow know about your
+  addons, only if you allow it.
 - **Update checks** for confirmed addons (stable releases), only when you ask.
+- **Updating addons:** **Update** for one addon, **Update all** for a game version. Downloads are
+  checked for size and hash where the source lists them. Folders are swapped atomically, and an
+  update interrupted by a crash is undone at the next start.
+- **WTF backups** before each batch of updates, rotated to the number you keep.
 - **Addonium's own updates:** an optional check, chosen during setup. Installing always waits for
   you.
 
 **New on `main`, in the next preview:**
 
-- **Updating addons:** **Update** for one addon, **Update all** for a game version. Downloads are
-  checked for size and hash where the source lists them. Folders are swapped atomically, and an
-  update interrupted by a crash is undone at the next start.
-- **WTF backups** before each batch of updates, rotated to the number you keep.
-- **GitHub Releases** as a source (no key needed; a token raises the rate limit).
-- **Switching from instawow:** its addon records, and its keys if you ask.
+- **Rollback:** **Roll back to** the release you had before, downloaded again from the addon's
+  source. Sources that keep only their newest release (Wago, WoWInterface) usually can't.
+- **Removing addons:** to the Trash, after you confirm.
+- **Safer updates:** an update that would remove folders asks first and moves them to the Trash,
+  and an update whose folders don't fit the addon is refused.
+- **Switching from the Wago App and the CurseForge app:** their addon records, only if you allow
+  it.
 
-**Coming next:** rollback to the previous version, removing addons, release channels and pinning,
-search and install, GitLab Releases, the launcher (Battle.net and patch status), news and the sync
-folder. Tukui (ElvUI, Tukui) is built and waits for the Tukui team's permission to ship.
+**Coming next:** release channels and pinning, search and install, GitLab Releases, the launcher
+(Battle.net and patch status), news and the sync folder. Tukui (ElvUI, Tukui) is built and waits
+for the Tukui team's permission to ship.
 
 ## Why
 
