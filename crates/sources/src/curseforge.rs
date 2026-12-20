@@ -395,6 +395,7 @@ impl WireFile {
                 .map(|m| Module {
                     folder: m.name,
                     fingerprint: m.fingerprint.and_then(|f| u32::try_from(f).ok()),
+                    wago_hash: None,
                 })
                 .collect(),
             size: self.file_length.filter(|s| *s > 0),
@@ -578,11 +579,13 @@ mod tests {
             vec![
                 Module {
                     folder: "ExampleBossTimers".to_owned(),
-                    fingerprint: Some(111)
+                    fingerprint: Some(111),
+                    wago_hash: None
                 },
                 Module {
                     folder: "ExampleBossTimers_Options".to_owned(),
-                    fingerprint: Some(222)
+                    fingerprint: Some(222),
+                    wago_hash: None
                 },
             ]
         );

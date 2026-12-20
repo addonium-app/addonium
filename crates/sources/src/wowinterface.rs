@@ -274,6 +274,7 @@ impl SourceClient for Wowinterface {
                 .map(|a| Module {
                     folder: a.path.clone(),
                     fingerprint: None,
+                    wago_hash: None,
                 })
                 .collect(),
             size: None,

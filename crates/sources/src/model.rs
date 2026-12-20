@@ -38,7 +38,10 @@ pub struct Project {
 #[serde(rename_all = "camelCase")]
 pub struct Module {
     pub folder: String,
+    /// CurseForge fingerprint of the folder in this release.
     pub fingerprint: Option<u32>,
+    /// Wago hash of the folder in this release (`addonium_matching::wago_hash`).
+    pub wago_hash: Option<String>,
 }
 
 /// A hash algorithm a source uses for its files.

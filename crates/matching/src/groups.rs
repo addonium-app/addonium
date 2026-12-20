@@ -29,12 +29,12 @@ fn declared(ids: &SourceIdList, source: Source) -> Option<&str> {
 }
 
 /// Groups that exact matches reveal. Only [`Confidence::Certain`] candidates count, and a folder
-/// counts as shipped only when the release lists it **with the same fingerprint** as the
-/// installed folder: its files are exactly that module. A release's folder names alone are never
+/// counts as shipped only when the release lists it **with the same fingerprint or Wago hash**
+/// as the installed folder: its files are exactly that module. A release's folder names alone are never
 /// trusted, so a source listing someone else's folder can't pull it in. Grouping lets the root's
 /// updates replace the members' folders. Another addon joins when all its folders are shipped
-/// that way and it declares no other project for the source. Sources whose modules carry no
-/// fingerprints (Wago) group nothing.
+/// that way and it declares no other project for the source. Sources whose modules carry
+/// neither (WoWInterface, GitHub) group nothing.
 ///
 /// The root is the addon that declares the matched project in its TOC. Otherwise it's the one
 /// whose name starts every other member's name, then the shortest name. Groups with the same
@@ -58,11 +58,16 @@ pub fn release_groups(matches: &[AddonMatch], addons: &[AddonInput]) -> Vec<Rele
             .filter(|c| c.confidence == Confidence::Certain)
         {
             let Some(release) = &c.release else { continue };
+            // The same files: CurseForge fingerprint or Wago hash, as the source lists them.
             let shipped = |f: &FolderInput| {
-                f.fingerprint.is_some_and(|fp| {
-                    release.modules.iter().any(|m| {
-                        m.fingerprint == Some(fp) && m.folder.eq_ignore_ascii_case(&f.name)
-                    })
+                release.modules.iter().any(|m| {
+                    m.folder.eq_ignore_ascii_case(&f.name)
+                        && ((m.fingerprint.is_some() && m.fingerprint == f.fingerprint)
+                            || m.wago_hash.as_deref().is_some_and(|h| {
+                                f.wago_hash
+                                    .as_deref()
+                                    .is_some_and(|w| w.eq_ignore_ascii_case(h))
+                            }))
                 })
             };
             let whole = |a: &AddonInput| !a.folders.is_empty() && a.folders.iter().all(shipped);
@@ -194,6 +199,7 @@ mod tests {
                         .map(|m| Module {
                             folder: (*m).to_owned(),
                             fingerprint: Some(1),
+                            wago_hash: None,
                         })
                         .collect(),
                     size: None,
@@ -284,6 +290,48 @@ mod tests {
             QUESTIE,
         )];
         assert!(release_groups(&exact, &addons).is_empty());
+    }
+
+    /// Wago lists each folder's hash, not CurseForge fingerprints: QuestieDB joins through it.
+    #[test]
+    fn wago_hashes_prove_a_folder_ships_too() {
+        let wago = SourceIdList {
+            wago: Some("qv634BKb".to_owned()),
+            ..SourceIdList::default()
+        };
+        let mut questie = input("Questie", &["Questie"], wago);
+        questie.folders[0].fingerprint = None;
+        questie.folders[0].wago_hash = Some("cd34".to_owned());
+        let mut db = input("QuestieDB", &["QuestieDB"], SourceIdList::default());
+        db.folders[0].fingerprint = None;
+        db.folders[0].wago_hash = Some("ab12".to_owned());
+        let mut found = matched(
+            "QuestieDB",
+            Source::Wago,
+            "qv634BKb",
+            Confidence::Certain,
+            &[],
+        );
+        if let Some(release) = found.candidates[0].release.as_mut() {
+            release.modules = [("Questie", "CD34"), ("QuestieDB", "AB12")]
+                .iter()
+                .map(|(folder, hash)| Module {
+                    folder: (*folder).to_owned(),
+                    fingerprint: None,
+                    wago_hash: Some((*hash).to_owned()),
+                })
+                .collect();
+        }
+        assert_eq!(
+            release_groups(std::slice::from_ref(&found), &[questie.clone(), db.clone()]),
+            vec![ReleaseGroup {
+                root: "Questie".to_owned(),
+                members: vec!["QuestieDB".to_owned()],
+            }]
+        );
+        // A different hash is different files.
+        db.folders[0].wago_hash = Some("ffff".to_owned());
+        assert!(release_groups(&[found], &[questie, db]).is_empty());
     }
 
     /// A release naming someone else's folder can't take it over: the files must be the

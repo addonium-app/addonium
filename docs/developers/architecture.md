@@ -375,8 +375,8 @@ entry points are `install(downloader, plan, progress)` and `recover(addons_dir)`
 only in `## OptionalDeps` (Questie's `QuestieDB`, `QuestieTrace`) start as addons of their own.
 `addonium_matching::release_groups` reads exact (Certain) matches. A release whose modules
 cover other addons entirely makes them one group: each folder must be listed with the installed
-folder's fingerprint, never by name alone, and no member may declare another project for the
-source. Wago modules carry no fingerprints, so only CurseForge matches group. The root is the
+folder's CurseForge fingerprint or Wago hash (`Module::wago_hash`, from Wago's match results),
+never by name alone, and no member may declare another project for the source. The root is the
 addon declaring the matched project. Groups sharing a root merge. An addon claimed by
 different roots stays alone, so groups never chain across projects. `check_addons` stores the groups
 (`addon_group`, schema 8) through `Store::remember_group`, which drops the members' own mappings,

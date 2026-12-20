@@ -168,10 +168,11 @@ impl Wago {
                         continue;
                     }
                     let module_list: Vec<Module> = modules
-                        .keys()
-                        .map(|name| Module {
+                        .iter()
+                        .map(|(name, m)| Module {
                             folder: name.clone(),
                             fingerprint: None,
+                            wago_hash: (!m.hash.is_empty()).then(|| m.hash.to_lowercase()),
                         })
                         .collect();
                     hits.push(WagoHit {
@@ -742,6 +743,14 @@ mod tests {
             vec![(Channel::Beta, "2.1.0-beta.1"), (Channel::Stable, "2.0.0")]
         );
         assert_eq!(hit.release.modules.len(), 3);
+        // Each module keeps its hash, so grouping can check the files are the same (#159).
+        assert!(
+            hit.release
+                .modules
+                .iter()
+                .any(|m| m.folder == "ExampleCooldowns_Config"
+                    && m.wago_hash.as_deref() == Some("22222222222222222222222222222222"))
+        );
         assert!(
             wago.match_folders(&folders, ClientFamily::Cata)
                 .await

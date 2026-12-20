@@ -194,6 +194,7 @@ impl SourceClient for Tukui {
                 .map(|d| Module {
                     folder: d.clone(),
                     fingerprint: None,
+                    wago_hash: None,
                 })
                 .collect(),
             size: None,
