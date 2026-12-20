@@ -38,8 +38,10 @@ Milestone M3 makes Addonium write to `Interface/AddOns` for the first time (#23)
 4. **Recovery at startup:** a leftover journal means a swap was interrupted. Every folder in
    `old/` is moved back, replacing any half-swapped folder, and the operation folder is deleted.
    Recovery always restores the previous version and never finishes a half-done install.
-5. **Never overwrite another addon:** if a release contains a folder that belongs to a different
-   addon's group, the install is refused with an explanation.
+5. **Never overwrite another addon:** if a release folder already exists in `AddOns` but isn't
+   one of the addon's current folders, the install is refused with an explanation. Folders are
+   compared by identity on disk, not by name, because macOS volumes ignore case and Unicode
+   normalisation.
 6. **Archive checks:** absolute paths, `..` components and symlinks are refused. Entry count and
    total extracted bytes are capped, counting the bytes actually written. Every top-level folder
    must contain a TOC. One wrapper folder is unwrapped, and loose top-level files are ignored.
