@@ -107,13 +107,15 @@ export function checkAddons(
 
 /**
  * Updates addons (by main folder) to the newest release on their channel, from their confirmed
- * source. `overwriteModified` lists addons whose local changes the user agreed to replace.
+ * source. `overwriteModified` lists addons whose local changes the user agreed to replace;
+ * `removeDropped`, addons whose folders the new release no longer has may go to the Trash.
  * Backs up `WTF` first when backups are on. Only call it because the user asked (hard rule 8).
  */
 export function updateAddons(
   folder: string,
   addons: string[],
   overwriteModified: string[],
+  removeDropped: string[],
   onProgress: (progress: UpdateProgress) => void = () => {},
 ): Promise<UpdateBatch> {
   const channel = new Channel<UpdateProgress>()
@@ -122,6 +124,7 @@ export function updateAddons(
     folder,
     addons,
     overwriteModified,
+    removeDropped,
     onProgress: channel,
   })
 }

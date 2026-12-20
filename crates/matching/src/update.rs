@@ -30,6 +30,9 @@ pub struct UpdateItem {
     pub folders: Vec<String>,
     /// Its confirmed mapping.
     pub mapping: Mapping,
+    /// Whether folders the new release no longer has may go to the Trash: the user agreed, or
+    /// Addonium installed the current folders from this source itself.
+    pub remove_dropped: bool,
 }
 
 /// A finished update.
@@ -49,6 +52,9 @@ pub struct Updated {
 pub struct NotUpdated {
     pub addon: String,
     pub message: String,
+    /// When the update was refused because the release no longer has these folders: the user
+    /// may allow moving them to the Trash and try again (#171).
+    pub would_remove: Vec<String>,
 }
 
 /// Updates `items` in `addons_dir`. `on_progress` hears about each addon as it goes. Returns
@@ -72,12 +78,8 @@ pub async fn update_addons(
     }
     stream::iter(unique)
         .map(|item| async move {
-            let result = update_one(clients, downloader, addons_dir, family, &item, on_progress)
-                .await
-                .map_err(|message| NotUpdated {
-                    addon: item.addon.clone(),
-                    message,
-                });
+            let result =
+                update_one(clients, downloader, addons_dir, family, &item, on_progress).await;
             on_progress(match &result {
                 Ok(done) => UpdateProgress::Updated {
                     addon: done.addon.clone(),
@@ -102,26 +104,57 @@ async fn update_one(
     family: ClientFamily,
     item: &UpdateItem,
     on_progress: &(dyn Fn(UpdateProgress) + Sync),
-) -> Result<Updated, String> {
+) -> Result<Updated, NotUpdated> {
+    let refused = |message: String, would_remove: Vec<String>| NotUpdated {
+        addon: item.addon.clone(),
+        message,
+        would_remove,
+    };
+    let failed = |message: String| refused(message, vec![]);
     let mapping = &item.mapping;
     if !crate::updates::can_fetch(clients, mapping.source) {
-        return Err(format!(
+        return Err(failed(format!(
             "{} is turned off or has no key, so Addonium can't download from it",
             addonium_sources::setup::display_name(mapping.source)
-        ));
+        )));
     }
     let mut ignore = |_: Source, _: &str, _: &[addonium_sources::Release]| {};
     let (mut found, failures) =
         crate::updates::fetch_releases(clients, family, std::slice::from_ref(mapping), &mut ignore)
             .await;
     if let Some((_, e)) = failures.into_iter().next() {
-        return Err(format!("couldn't ask the source for its releases: {e}"));
+        return Err(failed(format!(
+            "couldn't ask the source for its releases: {e}"
+        )));
     }
     let releases = found
         .remove(&(mapping.source, mapping.project_id.clone()))
         .unwrap_or_default();
-    let release = crate::updates::latest_on_channel(&releases, mapping.channel)
-        .ok_or_else(|| "the source has no release of it for this game version".to_owned())?;
+    let release =
+        crate::updates::latest_on_channel(&releases, mapping.channel).ok_or_else(|| {
+            failed("the source has no release of it for this game version".to_owned())
+        })?;
+    // When the source lists the release's folders, a missing one is known before downloading.
+    // The install checks again against what the download really holds.
+    if !item.remove_dropped && !release.modules.is_empty() {
+        let missing: Vec<String> = item
+            .folders
+            .iter()
+            .filter(|f| {
+                !release
+                    .modules
+                    .iter()
+                    .any(|m| m.folder.eq_ignore_ascii_case(f))
+            })
+            .cloned()
+            .collect();
+        if !missing.is_empty() {
+            let err = addonium_install::InstallError::WouldRemove {
+                folders: missing.clone(),
+            };
+            return Err(refused(err.to_string(), missing));
+        }
+    }
     let addon = item.addon.clone();
     let progress = |stage: Stage| {
         on_progress(match stage {
@@ -149,11 +182,18 @@ async fn update_one(
             current_main: Some(&item.addon),
             family: Some(family),
             auth: auth.as_ref(),
+            remove_dropped: item.remove_dropped,
+            trash: None,
         },
         &progress,
     )
     .await
-    .map_err(|e| e.to_string())?;
+    .map_err(|e| match e {
+        addonium_install::InstallError::WouldRemove { ref folders } => {
+            refused(e.to_string(), folders.clone())
+        }
+        e => failed(e.to_string()),
+    })?;
     Ok(Updated {
         addon: item.addon.clone(),
         source: mapping.source,
@@ -223,6 +263,7 @@ mod tests {
         UpdateItem {
             addon: "ExampleMapPins".into(),
             folders: vec!["ExampleMapPins".into(), "ExampleMapPins_Old".into()],
+            remove_dropped: false,
             mapping: Mapping {
                 game_folder: "_retail_".into(),
                 addon: "ExampleMapPins".into(),
@@ -260,13 +301,40 @@ mod tests {
         };
         let dir = addons_dir();
         let downloader = Downloader::for_local_tests().expect("downloader");
+        // The release no longer has `ExampleMapPins_Old`: refused until the user agrees (#171).
+        let refused = update_addons(
+            &clients,
+            &downloader,
+            dir.path(),
+            ClientFamily::Retail,
+            &[item()],
+            &|_| {},
+        )
+        .await;
+        let refused = refused
+            .into_iter()
+            .next()
+            .expect("one")
+            .expect_err("refused");
+        assert_eq!(refused.would_remove, vec!["ExampleMapPins_Old".to_owned()]);
+        assert!(
+            refused
+                .message
+                .contains("no longer includes ExampleMapPins_Old")
+        );
+        assert!(dir.path().join("ExampleMapPins_Old").exists());
+
+        // Once that folder is gone, the update goes through.
+        std::fs::remove_dir_all(dir.path().join("ExampleMapPins_Old")).expect("rm");
+        let mut item = item();
+        item.folders.retain(|f| f != "ExampleMapPins_Old");
         let seen = std::sync::Mutex::new(Vec::new());
         let results = update_addons(
             &clients,
             &downloader,
             dir.path(),
             ClientFamily::Retail,
-            &[item()],
+            &[item],
             &|p| seen.lock().expect("lock").push(p),
         )
         .await;
@@ -282,7 +350,6 @@ mod tests {
             vec!["ExampleMapPins", "ExampleMapPins_Data"]
         );
         assert_eq!(done.installed.toc_version.as_deref(), Some("2.4.0"));
-        assert!(!dir.path().join("ExampleMapPins_Old").exists());
         assert_eq!(
             std::fs::read_to_string(dir.path().join("ExampleMapPins/core.lua")).expect("new"),
             "print('v2')"

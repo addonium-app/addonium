@@ -7,4 +7,9 @@ export type UpdateFailure = { addon: string,
 /**
  * Already redacted (hard rule 5).
  */
-message: string, };
+message: string, 
+/**
+ * Folders the new release no longer has, when that's why it was refused: the user may
+ * allow moving them to the Trash (#171). Empty otherwise.
+ */
+wouldRemove: Array<string>, };

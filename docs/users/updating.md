@@ -42,6 +42,23 @@ asks first:
 
 Your addon settings (in `WTF`) aren't affected either way.
 
+## When a new release leaves out a folder
+
+Sometimes a new release no longer includes one of the addon's folders. Addonium moves those
+folders to the Trash, where Finder's **Put Back** can restore them, and tells you.
+
+If Addonium installed the addon itself, that happens without asking: the author changed the
+addon. If Addonium only recognised an addon you installed some other way, a missing folder can
+mean the files came from a different site that packages the addon differently (Questie from
+Wago includes `QuestieDB`, Questie from CurseForge doesn't). Then Addonium stops and asks in
+the addon's details:
+
+- **Update and move to Trash** installs the update and moves the folders it no longer needs to
+  the Trash, where Finder's **Put Back** can restore them.
+- **Cancel** leaves the addon as it is.
+
+**Update all** skips such addons and tells you which ones need your answer.
+
 ## If an update fails
 
 Nothing is changed: the version you had stays in place. A message says what went wrong, for

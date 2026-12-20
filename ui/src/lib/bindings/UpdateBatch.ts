@@ -12,4 +12,12 @@ updated: Array<string>, failed: Array<UpdateFailure>,
 /**
  * Where the `WTF` backup taken first was saved, if one was taken.
  */
-backup: string | null, };
+backup: string | null, 
+/**
+ * Folders moved to the Trash because their addon's new release no longer has them.
+ */
+movedToTrash: Array<string>, 
+/**
+ * Such folders that couldn't be moved to the Trash, still in `AddOns`.
+ */
+leftInPlace: Array<string>, };

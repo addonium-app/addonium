@@ -192,13 +192,28 @@
   }
 
   /** Updates addons (by main folder); `overwrite` are modified ones the user agreed to replace. */
-  async function runUpdates(addons: string[], overwrite: string[] = []) {
+  /** Folders each addon's new release no longer has, while the user decides (#171). */
+  let confirmingDrop = $state<Record<string, string[]>>({})
+
+  const listed = (names: string[]) =>
+    names.length < 3
+      ? names.join(' and ')
+      : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1] ?? ''}`
+
+  async function runUpdates(
+    addons: string[],
+    overwrite: string[] = [],
+    removeDropped: string[] = [],
+  ) {
     const folder = selected
     if (!folder || addons.length === 0 || busyUpdating || checking) return
     confirmingOverwrite = null
+    confirmingDrop = Object.fromEntries(
+      Object.entries(confirmingDrop).filter(([k]) => !addons.includes(k)),
+    )
     updating = Object.fromEntries(addons.map((a) => [a, { kind: 'queued' as const }]))
     try {
-      const batch = await updateAddons(folder, addons, overwrite, (p) => {
+      const batch = await updateAddons(folder, addons, overwrite, removeDropped, (p) => {
         if (selected !== folder) return
         if (p.kind === 'updated' || p.kind === 'failed') {
           updating = Object.fromEntries(Object.entries(updating).filter(([k]) => k !== p.addon))
@@ -214,9 +229,35 @@
       if (batch.updated.length > 0) {
         toast(`Updated ${plural(batch.updated.length, 'addon')}.`)
       }
+      if (batch.movedToTrash.length > 0) {
+        toast(
+          `Moved ${listed(batch.movedToTrash)} to the Trash: the new release no longer includes ${
+            batch.movedToTrash.length === 1 ? 'it' : 'them'
+          }.`,
+        )
+      }
+      if (batch.leftInPlace.length > 0) {
+        toast(
+          `Couldn’t move ${listed(batch.leftInPlace)} to the Trash, so ${
+            batch.leftInPlace.length === 1 ? 'it’s' : 'they’re'
+          } still in your AddOns folder.`,
+          'error',
+        )
+      }
       for (const f of batch.failed) {
-        const name = scan.addons.find((a) => a.id === f.addon)?.title ?? f.addon
-        toast(`Couldn’t update ${name}: ${f.message}. Nothing was changed.`, 'error')
+        const a = scan.addons.find((x) => x.id === f.addon)
+        const name = a ? displayTitle(a) : f.addon
+        if (f.wouldRemove.length > 0) {
+          // Not an error: the user decides in the addon's details.
+          confirmingDrop[f.addon] = f.wouldRemove
+          toast(
+            `${name}: the new release no longer includes ${listed(f.wouldRemove)}. Open ${name} to choose what to do.`,
+            'error',
+          )
+        } else {
+          const unchanged = /nothing was changed/i.test(f.message) ? '' : ' Nothing was changed.'
+          toast(`Couldn’t update ${name}: ${f.message}.${unchanged}`, 'error')
+        }
       }
     } catch (e) {
       toast(typeof e === 'string' ? e : 'Couldn’t update the addons. Nothing was changed.', 'error')
@@ -766,7 +807,45 @@
                         <p class="muted hint">Check again to see its latest release.</p>
                       {/if}
                       {#if canUpdate(a, r) && r?.update?.latest}
-                        {#if confirmingOverwrite === a.id}
+                        {#if confirmingDrop[a.id]}
+                          {@const gone = confirmingDrop[a.id] ?? []}
+                          <div
+                            class="overwrite"
+                            role="alertdialog"
+                            aria-label="Remove folders the new release doesn’t have?"
+                          >
+                            <p class="hint warn">
+                              {r.update.latest.version} no longer includes {listed(gone)}. Updating
+                              moves {gone.length === 1 ? 'it' : 'them'} to the Trash, where Finder’s
+                              <strong>Put Back</strong> can restore {gone.length === 1
+                                ? 'it'
+                                : 'them'}. Your addon settings stay as they are.
+                            </p>
+                            <div class="actions">
+                              <button
+                                class="primary"
+                                disabled={busyUpdating || checking}
+                                onclick={() =>
+                                  runUpdates(
+                                    [a.id],
+                                    r.local.kind === 'modifiedLocally' ? [a.id] : [],
+                                    [a.id],
+                                  )}
+                              >
+                                Update and move to Trash
+                              </button>
+                              <button
+                                onclick={() => {
+                                  confirmingDrop = Object.fromEntries(
+                                    Object.entries(confirmingDrop).filter(([k]) => k !== a.id),
+                                  )
+                                }}
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          </div>
+                        {:else if confirmingOverwrite === a.id}
                           <div
                             class="overwrite"
                             role="alertdialog"

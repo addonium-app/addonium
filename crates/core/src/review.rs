@@ -223,6 +223,9 @@ pub struct UpdateFailure {
     pub addon: String,
     /// Already redacted (hard rule 5).
     pub message: String,
+    /// Folders the new release no longer has, when that's why it was refused: the user may
+    /// allow moving them to the Trash (#171). Empty otherwise.
+    pub would_remove: Vec<String>,
 }
 
 /// The outcome of a batch of updates in one game version.
@@ -235,6 +238,10 @@ pub struct UpdateBatch {
     pub failed: Vec<UpdateFailure>,
     /// Where the `WTF` backup taken first was saved, if one was taken.
     pub backup: Option<String>,
+    /// Folders moved to the Trash because their addon's new release no longer has them.
+    pub moved_to_trash: Vec<String>,
+    /// Such folders that couldn't be moved to the Trash, still in `AddOns`.
+    pub left_in_place: Vec<String>,
 }
 
 #[cfg(test)]

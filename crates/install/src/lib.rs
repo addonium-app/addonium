@@ -62,6 +62,9 @@ pub enum InstallError {
         "the download doesn't contain {main}, so it may be a different addon; nothing was changed"
     )]
     NotThisAddon { main: String },
+    /// The release no longer has some of the addon's folders; updating would remove them.
+    #[error("this release no longer includes {}; nothing was changed", .folders.join(", "))]
+    WouldRemove { folders: Vec<String> },
     #[error("{what} failed: {message}")]
     Io { what: String, message: String },
 }
@@ -90,6 +93,13 @@ pub struct Plan<'a> {
     pub family: Option<ClientFamily>,
     /// The source's key, when its own site serves the download (Wago). Sent to that site only.
     pub auth: Option<&'a DownloadAuth>,
+    /// Whether folders the release no longer has may go to the Trash: the user agreed, or
+    /// Addonium installed the current folders itself. Without it, such a release is refused
+    /// ([`InstallError::WouldRemove`]).
+    pub remove_dropped: bool,
+    /// Moves a dropped folder to the Trash: [`remove::to_trash`] when `None` (tests pass a
+    /// stand-in).
+    pub trash: Option<fn(&Path) -> std::io::Result<()>>,
 }
 
 /// How far an install got, for progress display.
@@ -108,8 +118,10 @@ pub struct Installed {
     pub main: String,
     /// The main folder's `## Version`.
     pub toc_version: Option<String>,
-    /// Folders the addon had that the release no longer has: removed with the update.
+    /// Folders the addon had that the release no longer has, moved to the Trash.
     pub dropped: Vec<String>,
+    /// Dropped folders that couldn't be moved to the Trash: still in `AddOns`.
+    pub left_in_place: Vec<String>,
 }
 
 /// Downloads, verifies and installs `plan.release` over the addon's current folders.
@@ -146,6 +158,17 @@ async fn install_with(
         let folders = extract::extract(&archive, &op.new_dir(), extract::Limits::default())?;
         let _ = std::fs::remove_file(&archive);
         fits_the_addon(plan.current, plan.current_main, &folders)?;
+        let dropped = dropped_folders(plan.current, &folders);
+        if !dropped.is_empty() && !plan.remove_dropped {
+            return Err(InstallError::WouldRemove { folders: dropped });
+        }
+        // Dropped folders stay out of the swap; they go to the Trash once it succeeded.
+        let kept: Vec<String> = plan
+            .current
+            .iter()
+            .filter(|c| !dropped.contains(c))
+            .cloned()
+            .collect();
         // A poisoned lock only means another install panicked; the disk state is still checked.
         let _guard = SWAP_LOCK
             .lock()
@@ -154,8 +177,8 @@ async fn install_with(
         if !conflicts.is_empty() {
             return Err(InstallError::Conflict { folders: conflicts });
         }
-        match swap::swap(plan.addons_dir, &op, plan.current, &folders, hook) {
-            Ok(()) => Ok(folders),
+        match swap::swap(plan.addons_dir, &op, &kept, &folders, hook) {
+            Ok(()) => Ok((folders, dropped)),
             Err(swap::SwapStop::Failed(e)) => Err(e),
             // Only tests crash on purpose; leave everything for `recover`.
             Err(swap::SwapStop::Crashed) => Err(InstallError::io(
@@ -166,21 +189,20 @@ async fn install_with(
     }
     .await;
     match result {
-        Ok(folders) => {
+        Ok((folders, dropped)) => {
             op.discard();
             let main = main_folder(&folders, plan.current_main);
             let toc_version = toc_version(&plan.addons_dir.join(&main), &main, plan.family);
-            let dropped = plan
-                .current
-                .iter()
-                .filter(|c| !folders.iter().any(|f| f.eq_ignore_ascii_case(c)))
-                .cloned()
-                .collect();
+            let trash = plan.trash.unwrap_or(remove::to_trash);
+            let (moved, left_in_place) = dropped
+                .into_iter()
+                .partition(|name| trash(&plan.addons_dir.join(name)).is_ok());
             Ok(Installed {
                 folders,
                 main,
                 toc_version,
-                dropped,
+                dropped: moved,
+                left_in_place,
             })
         }
         Err(e) => {
@@ -190,6 +212,15 @@ async fn install_with(
             Err(e)
         }
     }
+}
+
+/// The addon's `current` folders that the release's `folders` don't include.
+fn dropped_folders(current: &[String], folders: &[String]) -> Vec<String> {
+    current
+        .iter()
+        .filter(|c| !folders.iter().any(|f| f.eq_ignore_ascii_case(c)))
+        .cloned()
+        .collect()
 }
 
 /// Whether a release's `folders` can replace the addon's `current` ones: it must bring the
@@ -403,6 +434,11 @@ mod tests {
         }
     }
 
+    /// Stands in for the Trash: deletes the folder (tests run in temp dirs).
+    fn fake_trash(path: &Path) -> std::io::Result<()> {
+        std::fs::remove_dir_all(path)
+    }
+
     const RELEASE: &[(&str, &[u8])] = &[
         ("Meters/Meters.toc", b"## Version: 2.0\n"),
         ("Meters/core.lua", b"print('v2')"),
@@ -428,6 +464,8 @@ mod tests {
                 current_main: Some("Meters"),
                 family: Some(ClientFamily::Retail),
                 auth: None,
+                remove_dropped: true,
+                trash: Some(fake_trash),
             },
             &|s| stages.lock().expect("lock").push(s),
         )
@@ -440,6 +478,7 @@ mod tests {
                 main: "Meters".to_owned(),
                 toc_version: Some("2.0".to_owned()),
                 dropped: vec!["Meters_Old".to_owned()],
+                left_in_place: vec![],
             }
         );
         assert_eq!(
@@ -475,6 +514,8 @@ mod tests {
                 current_main: Some("Meters"),
                 family: None,
                 auth: None,
+                remove_dropped: true,
+                trash: Some(fake_trash),
             },
             &|_| {},
             hook,
@@ -597,6 +638,8 @@ mod tests {
                                 current_main: None,
                                 family: None,
                                 auth: None,
+                                remove_dropped: true,
+                                trash: Some(fake_trash),
                             },
                             &|_| {},
                         ))
@@ -635,6 +678,8 @@ mod tests {
                     current_main,
                     family: None,
                     auth: None,
+                    remove_dropped: true,
+                    trash: Some(fake_trash),
                 },
                 &|_| {},
             )
@@ -650,6 +695,74 @@ mod tests {
         assert!(w.addons.join("Meters_Old").exists());
         assert!(!w.addons.join("Gauges").exists());
         assert!(!w.addons.join(".addonium").exists());
+    }
+
+    /// A release without one of the addon's folders (Questie from CurseForge has no
+    /// `QuestieDB`) is refused unless the user agreed; then the folder goes to the Trash (#171).
+    #[tokio::test]
+    async fn dropped_folders_need_consent_and_go_to_the_trash() {
+        let w = world(RELEASE).await;
+        let release = release(Some(format!("{}/f.zip", w.server.uri())), &w.bytes);
+        let downloader = Downloader::for_local_tests().expect("downloader");
+        let plan = |remove_dropped, trash: fn(&Path) -> std::io::Result<()>| Plan {
+            addons_dir: &w.addons,
+            release: &release,
+            current: &[],
+            current_main: Some("Meters"),
+            family: None,
+            auth: None,
+            remove_dropped,
+            trash: Some(trash),
+        };
+        let current = current();
+        let err = install(
+            &downloader,
+            Plan {
+                current: &current,
+                ..plan(false, fake_trash)
+            },
+            &|_| {},
+        )
+        .await
+        .expect_err("refused");
+        assert!(
+            matches!(&err, InstallError::WouldRemove { folders } if folders == &["Meters_Old".to_owned()]),
+            "{err:?}"
+        );
+        assert!(
+            err.to_string()
+                .contains("no longer includes Meters_Old; nothing was changed")
+        );
+        assert!(w.addons.join("Meters_Old").exists());
+        assert_eq!(
+            std::fs::read(w.addons.join("Meters/Meters.toc")).expect("old"),
+            b"## Version: 1.0\n"
+        );
+
+        // The Trash refuses: the update still happens, the folder stays and is reported.
+        fn refuse(_: &Path) -> std::io::Result<()> {
+            Err(std::io::Error::other("no Trash"))
+        }
+        let done = install(
+            &downloader,
+            Plan {
+                current: &current,
+                ..plan(true, refuse)
+            },
+            &|_| {},
+        )
+        .await
+        .expect("installs");
+        assert_eq!(done.dropped, Vec::<String>::new());
+        assert_eq!(done.left_in_place, vec!["Meters_Old".to_owned()]);
+        assert!(
+            w.addons.join("Meters_Old/Meters_Old.toc").exists(),
+            "left, not deleted"
+        );
+        assert_eq!(
+            std::fs::read(w.addons.join("Meters/Meters.toc")).expect("new"),
+            b"## Version: 2.0\n"
+        );
     }
 
     #[test]
