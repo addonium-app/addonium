@@ -89,9 +89,10 @@
     cursor: pointer;
   }
 
+  /* Success is green, as in the addon list's up-to-date icon. */
   .icon {
     display: inline-flex;
-    color: var(--accent-2);
+    color: #22a55b;
   }
 
   .error .icon {

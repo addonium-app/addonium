@@ -114,6 +114,25 @@ pub struct AddonReview {
 }
 
 impl AddonReview {
+    /// Records that the addon was just updated to `version` from `source`'s `project_id`, so this
+    /// session's results show it up to date. `main` is its main folder now (a release may rename
+    /// it). Changes the prepared checks too: the shown update is rebuilt from them.
+    pub fn mark_updated(&mut self, source: Source, project_id: &str, version: &str, main: &str) {
+        main.clone_into(&mut self.addon);
+        self.local = LocalStatus::Release {
+            source,
+            version: version.to_owned(),
+        };
+        for check in self
+            .prepared_updates
+            .iter_mut()
+            .chain(self.update.as_mut())
+            .filter(|c| c.source == source && c.project_id == project_id)
+        {
+            check.status = UpdateStatus::UpToDate;
+        }
+    }
+
     /// The proposal for `source` and `project_id`, if matching made it.
     #[must_use]
     pub fn proposal(&self, source: Source, project_id: &str) -> Option<&Proposal> {

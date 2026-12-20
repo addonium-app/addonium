@@ -669,6 +669,41 @@ mod tests {
         assert_eq!(other[0].update, None::<UpdateCheck>);
     }
 
+    /// After an update, reloading the reviews (as the pane does) shows it up to date, not the
+    /// update from before (#25).
+    #[test]
+    fn an_update_shows_up_to_date_after_reloading() {
+        use addonium_core::UpdateStatus;
+        let m = found(vec![candidate(
+            Source::Curseforge,
+            "c",
+            Confidence::High,
+            false,
+        )]);
+        let mut cf = mapping(Source::Curseforge, true);
+        cf.project_id = "c".to_owned();
+        let mut checked = reviews(std::slice::from_ref(&m), std::slice::from_ref(&cf), &ORDER);
+        let prospective = prospective_mappings("_retail_", &checked, std::slice::from_ref(&cf));
+        let releases = HashMap::from([((Source::Curseforge, "c".to_owned()), release_list("c"))]);
+        attach_updates(&mut checked, &[m], &prospective, &versions(), &releases);
+        let status = |list: &[AddonReview]| list[0].update.as_ref().map(|u| u.status);
+        assert_eq!(
+            status(&current_reviews(Some(&checked), std::slice::from_ref(&cf))),
+            Some(UpdateStatus::UpdateAvailable)
+        );
+
+        checked[0].mark_updated(Source::Curseforge, "c", "2.0", "Addon");
+        let after = current_reviews(Some(&checked), std::slice::from_ref(&cf));
+        assert_eq!(status(&after), Some(UpdateStatus::UpToDate));
+        assert_eq!(
+            after[0].local,
+            LocalStatus::Release {
+                source: Source::Curseforge,
+                version: "2.0".to_owned()
+            }
+        );
+    }
+
     #[test]
     fn confirming_the_preselected_source_shows_its_update_at_once() {
         use addonium_core::UpdateStatus;

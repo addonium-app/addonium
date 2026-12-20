@@ -958,14 +958,7 @@ fn record_update(
         .get_mut(folder)
         .and_then(|reviews| reviews.iter_mut().find(|r| r.addon == done.addon))
     {
-        review.addon.clone_from(main);
-        review.local = addonium_core::LocalStatus::Release {
-            source: done.source,
-            version: done.version.clone(),
-        };
-        if let Some(update) = review.update.as_mut() {
-            update.status = addonium_core::UpdateStatus::UpToDate;
-        }
+        review.mark_updated(done.source, &done.project_id, &done.version, main);
     }
     Ok(())
 }
