@@ -36,7 +36,7 @@ non-functional" and has to be killed by hand.
 | WoWInterface | None | |
 | GitHub Releases | Optional personal access token | Anonymous rate limit is 60 requests/hour |
 | GitLab Releases | Optional personal access token (`read_api`) | gitlab.com only for now; anonymous rate limit is 60 requests/hour per IP |
-| Tukui | None | ElvUI and Tukui. Development builds only until Tukui staff grant permission (ADR-0012) |
+| Tukui | None | ElvUI and Tukui, with Tukui staff's permission to use the API (ADR-0012) |
 
 GitHub and GitLab install only files uploaded to a release, never the generated source archives, which are unpackaged.
 

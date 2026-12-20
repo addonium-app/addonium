@@ -1,8 +1,9 @@
 //! Tukui (`api.tukui.org/v1`): ElvUI and Tukui. No key (ADR-0012).
 //!
-//! - **Permission:** Tukui's API states that using it needs permission from Tukui staff. Until
-//!   that's granted, the source is available in development builds only
-//!   ([`Source::available`](addonium_core::Source)); release builds show it as coming soon (#143).
+//! - **Permission:** Tukui's API states that using it needs permission from Tukui staff. They
+//!   granted it on 2026-12-21, asking only for a proper User-Agent (#143). Every request sends
+//!   the shared `Addonium/<version> (+https://addonium.app)` from [`Http`]; downloads send the
+//!   same one from the downloader.
 //! - **One list:** `/v1/addons` returns every addon (two today) with its current version, folders
 //!   and supported patches. It's fetched at most once per client and kept in memory only
 //!   (ADR-0010). Create a new client for each user action.

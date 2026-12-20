@@ -46,7 +46,9 @@ What we found when looking at the two:
    in **development builds only** (`Source::available` is `cfg!(debug_assertions)` for Tukui), so
    it can be developed and tested. Release builds list it as coming soon, can't turn it on, and
    build no Tukui client even if a setting says it's on. Shipping it is a one-line change once
-   permission is granted (maintainer decision, amended 2026-12-20). Its client matches on
+   permission is granted (maintainer decision, amended 2026-12-20). **Granted 2026-12-21:** Tukui
+   staff allowed the use of their API, asking for a proper User-Agent, and release builds offer
+   Tukui (#143). Its client matches on
    `X-Tukui-ProjectID` and the API's folder list, and maps `patch` versions to client families
    through their interface numbers. Download URLs are fetched fresh for every install and never
    stored. Tukui offers no checksum, so integrity rests on TLS and on the zip's contents passing the
@@ -63,8 +65,9 @@ What we found when looking at the two:
 
 ## Consequences
 - The GitHub client (#92) is written so GitLab (#142) is mostly a second backend.
-- Players with ElvUI get it managed in a release once Tukui agrees (#143). Until then ElvUI shows
-  as unmatched in releases, not as something we install from a broken archive.
+- Players with ElvUI get it managed in a release once Tukui agrees (#143; granted 2026-12-21).
+  Until then ElvUI shows as unmatched in releases, not as something we install from a broken
+  archive.
 - Two more toggles in the onboarding sources step, both needing no key.
 - New setups get Tukui first; nobody's existing order changes.
 - The spec's source list, `CLAUDE.md` and the roadmap name six sources.

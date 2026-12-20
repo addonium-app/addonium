@@ -579,7 +579,6 @@ impl Clients {
             } else {
                 None
             },
-            // Not offered in release builds until Tukui grants permission (#143).
             tukui: if on(Source::Tukui) && Source::Tukui.available() {
                 Some(Tukui::new()?)
             } else {

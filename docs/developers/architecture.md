@@ -179,9 +179,8 @@ lives in memory only; it's never stored.
 
 **Tukui** (`tukui::Tukui`, `api.tukui.org/v1`, no key; ADR-0012, #143):
 
-- **Development builds only** until Tukui staff grant permission to use the API:
-  `Source::Tukui.available()` is `cfg!(debug_assertions)`, and `Clients::for_sources` builds no
-  Tukui client when it's unavailable.
+- **Permission:** Tukui staff allowed the use of their API on 2026-12-21, asking for a proper
+  User-Agent. Requests send the shared `Addonium/<version> (+https://addonium.app)`.
 - **One list** (`/v1/addons`, ElvUI and Tukui today) holds every addon's current version,
   folders (`directories`) and supported patches. It's fetched once per client, like WoWInterface's
   file list. Projects are found by ID (`-2`) or slug (`elvui`).

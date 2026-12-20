@@ -272,7 +272,7 @@ mod live {
         }
     }
 
-    /// One request for Tukui's list. Opt-in, and only with Tukui's permission to use the API:
+    /// One request for Tukui's list. Opt-in:
     /// `cargo test -p addonium-sources tukui_client -- --ignored --nocapture`
     #[tokio::test]
     #[ignore = "talks to the real Tukui API"]

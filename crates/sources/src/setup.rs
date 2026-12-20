@@ -384,8 +384,7 @@ mod tests {
             "Tukui first for new setups (ADR-0012)"
         );
         for state in &states {
-            let expected = state.source != Source::Tukui || cfg!(debug_assertions);
-            assert_eq!(state.available, expected, "{:?}", state.source);
+            assert!(state.available, "{:?}", state.source);
         }
         assert_eq!(
             states
