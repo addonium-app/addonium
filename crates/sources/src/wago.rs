@@ -109,6 +109,13 @@ impl Wago {
         Ok(Self { http })
     }
 
+    /// What downloads need: Wago's download links are on its own host and require the key,
+    /// unlike other sources' CDN links.
+    #[must_use]
+    pub fn download_auth(&self) -> Option<crate::download::DownloadAuth> {
+        self.http.download_auth()
+    }
+
     async fn details(&self, id: &str, game_type: &str) -> Result<WireAddon, SourceError> {
         let id = clean_id(id)?;
         self.http
@@ -498,6 +505,30 @@ mod tests {
         let server = MockServer::start().await;
         let wago = Wago::with_base_url(&server.uri(), &Secret::new(KEY)).expect("client");
         (server, wago)
+    }
+
+    /// Wago's download links are on its own host and need the key, as a bearer token (#25).
+    #[tokio::test]
+    async fn downloads_carry_the_key() {
+        let (server, wago) = client().await;
+        Mock::given(path("/external/download/rElSt4bl"))
+            .and(header("authorization", format!("Bearer {KEY}").as_str()))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(b"zip".to_vec()))
+            .mount(&server)
+            .await;
+        let auth = wago.download_auth().expect("auth");
+        assert!(!format!("{auth:?}").contains(KEY), "the key is redacted");
+        let d = crate::download::Downloader::for_local_tests().expect("downloader");
+        let mut got = Vec::new();
+        let mut sink = |chunk: &[u8]| {
+            got.extend_from_slice(chunk);
+            Ok(())
+        };
+        let url = format!("{}/external/download/rElSt4bl?link=synthetic", server.uri());
+        d.fetch_with(&url, Some(&auth), 10, &mut sink)
+            .await
+            .expect("downloaded");
+        assert_eq!(got, b"zip");
     }
 
     #[test]

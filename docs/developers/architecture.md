@@ -330,9 +330,11 @@ Run it against a real install with the opt-in `live_matching` test (see [Testing
 `addonium-install` installs a release over an addon's folders atomically (ADR-0013). The app's
 entry points are `install(downloader, plan, progress)` and `recover(addons_dir)`.
 
-1. **Download** with `addonium_sources::download::Downloader`, never a source client. It has no
-   key, allows HTTPS only (redirects included), counts bytes as they arrive against a cap, and
-   leaves URLs out of error messages. The file goes to `AddOns/.addonium/<op>/download.zip`.
+1. **Download** with `addonium_sources::download::Downloader`, never a source client. It allows
+   HTTPS only (redirects included), counts bytes as they arrive against a cap, and leaves URLs
+   out of error messages. It sends no key, except Wago's: `Wago::download_auth` gives a
+   `DownloadAuth` that goes only to Wago's own origin. Redirects are followed one hop at a time
+   to enforce that. The file goes to `AddOns/.addonium/<op>/download.zip`.
 2. **Verify** the size and hash the source lists. `Release` carries `size` and `hash`:
    CurseForge's `fileLength` and SHA-1, GitHub's asset `size` and `sha256:` digest.
 3. **Extract** into `new/`:

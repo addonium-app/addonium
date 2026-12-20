@@ -13,6 +13,7 @@ use std::path::Path;
 use addonium_core::{Mapping, Source, UpdateProgress};
 use addonium_install::{Installed, Plan, Stage};
 use addonium_sources::download::Downloader;
+use addonium_sources::wago::Wago;
 use addonium_toc::ClientFamily;
 
 use crate::Clients;
@@ -135,6 +136,10 @@ async fn update_one(
             },
         });
     };
+    let auth = match mapping.source {
+        Source::Wago => clients.wago.as_ref().and_then(Wago::download_auth),
+        _ => None,
+    };
     let installed = addonium_install::install(
         downloader,
         Plan {
@@ -143,6 +148,7 @@ async fn update_one(
             current: &item.folders,
             current_main: Some(&item.addon),
             family: Some(family),
+            auth: auth.as_ref(),
         },
         &progress,
     )

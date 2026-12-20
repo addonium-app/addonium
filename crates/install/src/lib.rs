@@ -27,7 +27,7 @@ use std::io::Write;
 use std::path::Path;
 
 use addonium_sources::Release;
-use addonium_sources::download::{DownloadError, Downloader};
+use addonium_sources::download::{DownloadAuth, DownloadError, Downloader};
 use addonium_toc::{ClientFamily, choose_toc, parse_toc};
 use thiserror::Error;
 
@@ -82,6 +82,8 @@ pub struct Plan<'a> {
     pub current_main: Option<&'a str>,
     /// The game version's client family, to read the right TOC afterwards.
     pub family: Option<ClientFamily>,
+    /// The source's key, when its own site serves the download (Wago). Sent to that site only.
+    pub auth: Option<&'a DownloadAuth>,
 }
 
 /// How far an install got, for progress display.
@@ -130,7 +132,7 @@ async fn install_with(
     let op = swap::Operation::create(plan.addons_dir)?;
     let result = async {
         let archive = op.dir.join("download.zip");
-        download(downloader, url, &archive, plan.release, progress).await?;
+        download(downloader, url, plan.auth, &archive, plan.release, progress).await?;
         progress(Stage::Installing);
         verify::check(&archive, plan.release.size, plan.release.hash.as_ref())?;
         let folders = extract::extract(&archive, &op.new_dir(), extract::Limits::default())?;
@@ -181,6 +183,7 @@ fn hook_crashed(e: &InstallError) -> bool {
 async fn download(
     downloader: &Downloader,
     url: &str,
+    auth: Option<&DownloadAuth>,
     archive: &Path,
     release: &Release,
     progress: &(dyn Fn(Stage) + Sync),
@@ -206,7 +209,7 @@ async fn download(
         Ok(())
     };
     downloader
-        .fetch(url, release.size.unwrap_or(MAX_DOWNLOAD), &mut sink)
+        .fetch_with(url, auth, release.size.unwrap_or(MAX_DOWNLOAD), &mut sink)
         .await?;
     file.sync_all()
         .map_err(|e| InstallError::io("saving the download", &e))
@@ -380,6 +383,7 @@ mod tests {
                 current: &current(),
                 current_main: Some("Meters"),
                 family: Some(ClientFamily::Retail),
+                auth: None,
             },
             &|s| stages.lock().expect("lock").push(s),
         )
@@ -425,6 +429,7 @@ mod tests {
                 current: &current(),
                 current_main: Some("Meters"),
                 family: None,
+                auth: None,
             },
             &|_| {},
             hook,
@@ -546,6 +551,7 @@ mod tests {
                                 current: &[],
                                 current_main: None,
                                 family: None,
+                                auth: None,
                             },
                             &|_| {},
                         ))

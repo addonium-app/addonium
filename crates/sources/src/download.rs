@@ -1,8 +1,11 @@
 //! Downloading release files (ADR-0013).
 //!
-//! - **No key, ever.** Downloads use their own client, which never carries a source key. Sources
-//!   redirect downloads to CDNs on other hosts (CurseForge to its CDN, GitHub to its asset
-//!   storage), so HTTPS redirects are followed.
+//! - **No key, unless the source's own site requires one.** Most downloads are public, served
+//!   from CDNs on other hosts (CurseForge's CDN, GitHub's asset storage). Wago's download links
+//!   are on its API host and need the user's key. A [`DownloadAuth`] carries that key, and it's
+//!   sent only to the source's own origin.
+//! - **Redirects are followed one hop at a time** (at most five), so a key never travels to
+//!   another host when a source redirects to a CDN.
 //! - **HTTPS only**, including every redirect.
 //! - **Streamed** to a caller-supplied sink, with a byte limit counted as the bytes arrive, not
 //!   taken from `Content-Length`.
@@ -12,10 +15,10 @@
 
 use std::time::Duration;
 
-use reqwest::header::{HeaderMap, HeaderValue, USER_AGENT};
+use reqwest::header::{HeaderMap, HeaderName, HeaderValue, LOCATION, USER_AGENT};
 use thiserror::Error;
 
-use crate::SourceError;
+use crate::{Secret, SourceError};
 
 /// How long a download may go without receiving data.
 pub const STALL: Duration = Duration::from_secs(30);
@@ -32,6 +35,34 @@ pub enum DownloadError {
     TooLarge { limit: u64 },
     #[error("couldn't save the download: {0}")]
     Write(#[source] std::io::Error),
+}
+
+/// Redirects followed per download.
+const MAX_HOPS: usize = 5;
+
+/// A source key for downloads from the source's own site, sent to that origin only.
+#[derive(Debug, Clone)]
+pub struct DownloadAuth {
+    origin: reqwest::Url,
+    header: HeaderName,
+    /// The full header value (with any `Bearer ` prefix). Redacted in debug output.
+    value: Secret,
+}
+
+impl DownloadAuth {
+    pub(crate) fn new(origin: &str, header: HeaderName, value: Secret) -> Option<Self> {
+        Some(Self {
+            origin: reqwest::Url::parse(origin).ok()?,
+            header,
+            value,
+        })
+    }
+
+    fn applies_to(&self, url: &reqwest::Url) -> bool {
+        url.scheme() == self.origin.scheme()
+            && url.host_str() == self.origin.host_str()
+            && url.port_or_known_default() == self.origin.port_or_known_default()
+    }
 }
 
 /// Downloads release files. Cheap to clone.
@@ -76,15 +107,9 @@ impl Downloader {
         );
         let client = reqwest::Client::builder()
             .default_headers(headers)
-            .redirect(reqwest::redirect::Policy::custom(move |attempt| {
-                if attempt.previous().len() >= 5 {
-                    attempt.error("too many redirects")
-                } else if allowed(attempt.url(), allow_loopback_http) {
-                    attempt.follow()
-                } else {
-                    attempt.stop()
-                }
-            }))
+            // Redirects are followed in `fetch_with`, one hop at a time, deciding per hop
+            // whether the key may go along.
+            .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(Duration::from_secs(10))
             .read_timeout(STALL)
             .build()
@@ -107,31 +132,59 @@ impl Downloader {
         limit: u64,
         sink: &mut (dyn FnMut(&[u8]) -> std::io::Result<()> + Send),
     ) -> Result<u64, DownloadError> {
-        let parsed = reqwest::Url::parse(url)
+        self.fetch_with(url, None, limit, sink).await
+    }
+
+    /// [`Downloader::fetch`], sending `auth`'s key to its origin (and nowhere else).
+    ///
+    /// # Errors
+    ///
+    /// As [`Downloader::fetch`]. Messages never contain the URL or the key.
+    pub async fn fetch_with(
+        &self,
+        url: &str,
+        auth: Option<&DownloadAuth>,
+        limit: u64,
+        sink: &mut (dyn FnMut(&[u8]) -> std::io::Result<()> + Send),
+    ) -> Result<u64, DownloadError> {
+        let mut target = reqwest::Url::parse(url)
             .map_err(|_| SourceError::Network("the download address isn't valid".to_owned()))?;
-        if !allowed(&parsed, self.allow_loopback_http) {
-            return Err(SourceError::Network("only HTTPS downloads are allowed".to_owned()).into());
-        }
-        let mut attempt = 0;
+        let mut hops = 0;
         let mut response = loop {
-            attempt += 1;
-            match self.client.get(parsed.clone()).send().await {
-                Ok(r) => break r,
-                Err(e) if attempt < ATTEMPTS && (e.is_connect() || e.is_timeout()) => {
-                    tokio::time::sleep(Duration::from_millis(500 * u64::from(attempt))).await;
-                }
-                Err(e) => return Err(network(e).into()),
+            if !allowed(&target, self.allow_loopback_http) {
+                return Err(SourceError::Network(if hops == 0 {
+                    "only HTTPS downloads are allowed".to_owned()
+                } else {
+                    "the download was redirected to an address that isn't HTTPS".to_owned()
+                })
+                .into());
             }
+            let response = self
+                .get(&target, auth.filter(|a| a.applies_to(&target)))
+                .await?;
+            if !response.status().is_redirection() {
+                break response;
+            }
+            hops += 1;
+            if hops > MAX_HOPS {
+                return Err(
+                    SourceError::Network("the download redirected too often".to_owned()).into(),
+                );
+            }
+            target = response
+                .headers()
+                .get(LOCATION)
+                .and_then(|l| l.to_str().ok())
+                .and_then(|l| target.join(l).ok())
+                .ok_or_else(|| {
+                    SourceError::Network("the download was redirected nowhere".to_owned())
+                })?;
         };
         let status = response.status();
-        if status.is_redirection() {
-            return Err(SourceError::Network(
-                "the download was redirected to an address that isn't HTTPS".to_owned(),
-            )
-            .into());
-        }
         if !status.is_success() {
+            let sent_key = auth.is_some_and(|a| a.applies_to(&target));
             return Err(match status.as_u16() {
+                401 | 403 if sent_key => SourceError::Unauthorized,
                 404 | 410 => SourceError::NotFound,
                 429 => SourceError::RateLimited,
                 code @ 500..=599 => SourceError::Unavailable(code),
@@ -154,6 +207,31 @@ impl Downloader {
             sink(&chunk).map_err(DownloadError::Write)?;
         }
         Ok(total)
+    }
+}
+
+impl Downloader {
+    /// One request, retried when connecting fails.
+    async fn get(
+        &self,
+        url: &reqwest::Url,
+        auth: Option<&DownloadAuth>,
+    ) -> Result<reqwest::Response, SourceError> {
+        let mut attempt = 0;
+        loop {
+            attempt += 1;
+            let mut request = self.client.get(url.clone());
+            if let Some(auth) = auth {
+                request = request.header(auth.header.clone(), auth.value.expose());
+            }
+            match request.send().await {
+                Ok(r) => return Ok(r),
+                Err(e) if attempt < ATTEMPTS && (e.is_connect() || e.is_timeout()) => {
+                    tokio::time::sleep(Duration::from_millis(500 * u64::from(attempt))).await;
+                }
+                Err(e) => return Err(network(e)),
+            }
+        }
     }
 }
 
@@ -205,6 +283,73 @@ mod tests {
             get(&d, &url, 4999).await,
             Err(DownloadError::TooLarge { limit: 4999 })
         ));
+    }
+
+    /// Wago's shape: the download link on the source's host needs the key, then redirects to a
+    /// CDN on another origin, which must not receive it.
+    #[tokio::test]
+    async fn sends_the_key_to_the_source_origin_only() {
+        use wiremock::matchers::{header, header_exists};
+        let source = MockServer::start().await;
+        let cdn = MockServer::start().await;
+        Mock::given(path("/dl"))
+            .and(header("authorization", "Bearer k3y"))
+            .respond_with(
+                ResponseTemplate::new(302)
+                    .insert_header("location", format!("{}/f.zip", cdn.uri())),
+            )
+            .mount(&source)
+            .await;
+        Mock::given(path("/dl"))
+            .respond_with(ResponseTemplate::new(401))
+            .mount(&source)
+            .await;
+        Mock::given(path("/f.zip"))
+            .and(header_exists("authorization"))
+            .respond_with(ResponseTemplate::new(500))
+            .with_priority(1)
+            .mount(&cdn)
+            .await;
+        Mock::given(path("/f.zip"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(vec![1_u8; 10]))
+            .mount(&cdn)
+            .await;
+        let d = Downloader::for_local_tests().expect("client");
+        let url = format!("{}/dl", source.uri());
+        let fetch = |auth: Option<DownloadAuth>| {
+            let d = d.clone();
+            let url = url.clone();
+            async move {
+                let mut n = 0;
+                let mut sink = |chunk: &[u8]| {
+                    n += chunk.len();
+                    Ok(())
+                };
+                d.fetch_with(&url, auth.as_ref(), 100, &mut sink)
+                    .await
+                    .map(|_| n)
+            }
+        };
+        let auth = |key: &str| {
+            DownloadAuth::new(
+                &source.uri(),
+                reqwest::header::AUTHORIZATION,
+                Secret::new(format!("Bearer {key}")),
+            )
+        };
+        assert_eq!(fetch(auth("k3y")).await.expect("downloaded"), 10);
+        // A wrong key is reported as such, without the key.
+        let err = fetch(auth("wrong")).await.expect_err("refused").to_string();
+        assert!(err.contains("rejected the API key"), "{err}");
+        assert!(!err.contains("wrong"), "{err}");
+        // A key for another origin isn't sent, and the refusal isn't blamed on a key.
+        let other = DownloadAuth::new(
+            &cdn.uri(),
+            reqwest::header::AUTHORIZATION,
+            Secret::new("Bearer k3y"),
+        );
+        let err = fetch(other).await.expect_err("refused").to_string();
+        assert!(err.contains("401"), "{err}");
     }
 
     #[tokio::test]
