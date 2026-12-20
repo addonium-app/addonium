@@ -119,6 +119,19 @@ each game version.
 
 <!-- screenshot: Addons pane with grouped addons -->
 
+## Removing an addon
+
+Open the addon's row and click **Remove…**. Addonium asks first:
+
+- **Move to Trash** moves the addon's folders to the Trash. Changed your mind? Open the Trash in
+  Finder, select the folders and choose **Put Back**.
+- **Cancel** leaves it as it is.
+
+Your addon settings (in `WTF`) stay as they are. If **Back up addon settings** is on, Addonium
+backs them up first, as it does before updates. Addonium also forgets where the addon came from.
+
+<!-- screenshot: the Remove confirmation in an addon's details -->
+
 ## Searching
 
 Type in **Search** to filter by name: both the project's name and the name the game shows count.

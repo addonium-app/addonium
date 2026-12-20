@@ -845,20 +845,10 @@ async fn update_addons(
         let clients = clients_for(&store, secrets.as_ref())?;
         let prefs = store.preferences().map_err(|e| e.to_string())?;
         drop(store);
-        let backup = if prefs.backups && !items.is_empty() {
-            let root = prefs
-                .backup_folder
-                .map_or(backup_default, std::path::PathBuf::from);
-            let dest = addonium_install::backup::folder_for(&root, &prep_folder);
-            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-            let now_secs = (now_ms() / 1000.0) as u64;
-            addonium_install::backup::back_up_wtf(&game_dir, &dest, prefs.backups_keep, now_secs)
-                .map_err(|e| {
-                    format!("Couldn't back up your addon settings, so nothing was updated: {e}")
-                })?
-                .map(|b| b.path.display().to_string())
-        } else {
+        let backup = if items.is_empty() {
             None
+        } else {
+            back_up_settings(&prefs, backup_default, &game_dir, &prep_folder, "updated")?
         };
         Ok((items, failed, clients, addons_dir, family, backup))
     })
@@ -908,6 +898,85 @@ async fn update_addons(
             failed,
             backup,
         })
+    })
+    .await
+}
+
+/// Backs up the game version's `WTF` before addons change, when backups are on. Returns where
+/// the backup went. A failure stops the change ("so nothing was {done}").
+fn back_up_settings(
+    prefs: &addonium_core::Preferences,
+    backup_default: std::path::PathBuf,
+    game_dir: &std::path::Path,
+    folder: &str,
+    done: &str,
+) -> Result<Option<String>, String> {
+    if !prefs.backups {
+        return Ok(None);
+    }
+    let root = prefs
+        .backup_folder
+        .clone()
+        .map_or(backup_default, std::path::PathBuf::from);
+    let dest = addonium_install::backup::folder_for(&root, folder);
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let now_secs = (now_ms() / 1000.0) as u64;
+    addonium_install::backup::back_up_wtf(game_dir, &dest, prefs.backups_keep, now_secs)
+        .map(|b| b.map(|b| b.path.display().to_string()))
+        .map_err(|e| format!("Couldn't back up your addon settings, so nothing was {done}: {e}"))
+}
+
+/// Removes an addon (by main folder): backs up `WTF` when backups are on, moves its folders to
+/// the Trash, and forgets what's stored about it. Returns where the backup went. Only because
+/// the user asked and confirmed.
+#[tauri::command]
+async fn remove_addon(
+    app: AppHandle,
+    folder: String,
+    addon: String,
+) -> Result<Option<String>, String> {
+    let cache = app.state::<Arc<Mutex<ScanCache>>>().inner().clone();
+    let store = store(&app);
+    let checked = checked_reviews(&app);
+    let backup_default = default_backup_folder(&app)?;
+    blocking(move || {
+        let (game, game_dir, addons_dir, _) = game_context(&folder)?;
+        let scan = cache
+            .lock()
+            .map_err(|_| "the addon cache is unavailable".to_owned())?
+            .scan(&addons_dir, game.version.as_deref())
+            .map_err(|e| e.to_string())?;
+        let folders: Vec<String> = scan
+            .addons
+            .iter()
+            .find(|a| a.id == addon)
+            .ok_or_else(|| "it's no longer in the AddOns folder".to_owned())?
+            .folders
+            .iter()
+            .map(|f| f.name.clone())
+            .collect();
+        let store = store
+            .lock()
+            .map_err(|_| "the state database is unavailable".to_owned())?;
+        let prefs = store.preferences().map_err(|e| e.to_string())?;
+        let backup = back_up_settings(&prefs, backup_default, &game_dir, &folder, "removed")?;
+        addonium_install::remove::remove(
+            &addons_dir,
+            &folders,
+            &addonium_install::remove::to_trash,
+        )
+        .map_err(|e| e.to_string())?;
+        store
+            .forget_addon(&folder, &addon)
+            .map_err(|e| e.to_string())?;
+        if let Some(reviews) = checked
+            .lock()
+            .map_err(|_| "the check results are unavailable".to_owned())?
+            .get_mut(&folder)
+        {
+            reviews.retain(|r| r.addon != addon);
+        }
+        Ok(backup)
     })
     .await
 }
@@ -1388,6 +1457,7 @@ pub fn run() {
             set_addon_ignored,
             check_addons,
             update_addons,
+            remove_addon,
             addon_reviews,
             confirm_addon_source,
             confirm_all_addon_sources,

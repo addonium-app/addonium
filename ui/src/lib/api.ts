@@ -126,6 +126,15 @@ export function updateAddons(
   })
 }
 
+/**
+ * Moves an addon's folders (by main folder) to the Trash, after backing up `WTF` when backups
+ * are on, and forgets what Addonium stored about it. Returns where the backup went. Only call it
+ * after the user confirmed.
+ */
+export function removeAddon(folder: string, addon: string): Promise<string | null> {
+  return invoke<string | null>('remove_addon', { folder, addon })
+}
+
 /** This session's last check for the game version plus every confirmed mapping. No network. */
 export function addonReviews(folder: string): Promise<AddonReview[]> {
   return invoke<AddonReview[]>('addon_reviews', { folder })

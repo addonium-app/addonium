@@ -749,8 +749,25 @@ impl Store {
         Ok(record)
     }
 
-    /// Forgets what Addonium installed for an addon (it was removed). Forgetting one that
-    /// isn't recorded is fine.
+    /// Forgets everything stored about an addon that was removed: its mappings, installed
+    /// record and ignore choice.
+    ///
+    /// # Errors
+    ///
+    /// Fails on a database error.
+    pub fn forget_addon(&self, game_folder: &str, addon: &str) -> Result<(), StoreError> {
+        let tx = self.conn.unchecked_transaction()?;
+        for table in ["mapping", "installed", "addon_setting"] {
+            tx.execute(
+                &format!("DELETE FROM {table} WHERE game_folder = ?1 AND addon = ?2"),
+                params![game_folder, addon],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Forgets the installed record of one addon.
     ///
     /// # Errors
     ///
@@ -1074,6 +1091,53 @@ mod tests {
             previous_release_id: Some("ignored".to_owned()),
             previous_version: Some("ignored".to_owned()),
         }
+    }
+
+    #[test]
+    fn a_removed_addon_is_forgotten_entirely() {
+        let store = Store::open_in_memory().expect("opens");
+        for addon in ["Meters", "Other"] {
+            store
+                .confirm_mapping(
+                    "_retail_",
+                    addon,
+                    Source::Curseforge,
+                    "9",
+                    crate::MatchedBy::User,
+                )
+                .expect("mapping");
+            store
+                .record_install(&install(addon, Source::Curseforge, "9", "101", "1.0"), None)
+                .expect("install");
+            store
+                .set_addon_ignored("_retail_", addon, true)
+                .expect("ignored");
+        }
+        store.forget_addon("_retail_", "Meters").expect("forgets");
+        let left = |list: Vec<String>| list == vec!["Other".to_owned()];
+        assert!(left(
+            store
+                .mappings("_retail_")
+                .expect("m")
+                .into_iter()
+                .map(|m| m.addon)
+                .collect()
+        ));
+        assert!(left(
+            store
+                .installed("_retail_")
+                .expect("i")
+                .into_iter()
+                .map(|r| r.addon)
+                .collect()
+        ));
+        assert!(left(
+            store
+                .ignore_choices("_retail_")
+                .expect("s")
+                .into_keys()
+                .collect()
+        ));
     }
 
     #[test]
