@@ -57,6 +57,9 @@ Some updates can't be installed:
   Addonium respects that and doesn't offer the update there.
 - **The download would replace another addon's folder.** Addonium refuses, so one addon never
   overwrites another.
+- **The download isn't the addon you have.** If it doesn't contain the addon's main folder,
+  Addonium suspects it matched the wrong project and changes nothing. Check where the addon comes
+  from in its details, and choose another source if needed.
 
 ## Coming later
 
