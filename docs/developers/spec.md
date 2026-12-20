@@ -40,7 +40,7 @@ non-functional" and has to be killed by hand.
 
 GitHub and GitLab install only files uploaded to a release, never the generated source archives, which are unpackaged.
 
-- At least one source must be enabled. There is no bias between sources. Source **order** is user-configurable and decides the preselected source when an addon exists on several.
+- At least one source must be enabled. There is no bias between sources. Source **order** is user-configurable and decides the preselected source when an addon exists on several. The default order for new setups is Tukui, CurseForge, Wago Addons, WoWInterface, GitHub Releases, GitLab Releases (ADR-0012). Existing setups keep theirs.
 - **Availability comes before order.** A source can only be preselected if it can legally deliver the addon. Whether an addon may be distributed by third parties is the **author's** decision. When a source withholds it (CurseForge `allowModDistribution: false`, or no download URL), Addonium never works around that on the withholding source. Instead it honours the user's order among the remaining enabled sources that offer the same addon, and says why. Alternatives are found through the TOC project IDs for other sources, name search, and the withholding project's source link (CurseForge often lists a GitHub repository). If no enabled source can deliver the addon, show an explanatory state linking to the author's page. Fingerprint matching still identifies withheld addons, so update availability can be shown either way.
 - Keys live in the macOS Keychain only. Onboarding copy says plainly: "this key is tied to your account; keep it private".
 - A source failing (bad key, policy change, outage) degrades that source only.

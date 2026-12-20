@@ -47,12 +47,22 @@ What we found when looking at the two:
    through their interface numbers. Download URLs are fetched fresh for every install and never
    stored. Tukui offers no checksum, so integrity rests on TLS and on the zip's contents passing the
    install checks.
+6. **Default order for new setups:** Tukui → CurseForge → Wago Addons → WoWInterface → GitHub
+   Releases → GitLab Releases. An addon comes from the highest-ranked enabled source that has a
+   confirmed match and a downloadable release for the game version, as before (spec §4). Tukui's
+   catalogue is only ElvUI and Tukui, so putting it first changes nothing for other addons and
+   needs no ElvUI-specific rule. **Existing setups keep their order.** Sources they don't list yet
+   are added at the end, turned off.
+7. **What the Wago App offers isn't what Wago's API offers.** The Wago desktop app installs ElvUI,
+   but Addonium uses the personal Wago API key, and only what that API returns counts. Matching
+   never assumes Wago can deliver an addon because the Wago App can.
 
 ## Consequences
 - The GitHub client (#92) is written so GitLab (#142) is mostly a second backend.
 - Players with ElvUI get it managed once Tukui agrees (#143). Until then ElvUI shows as unmatched,
   not as something we install from a broken archive.
 - Two more toggles in the onboarding sources step, both needing no key.
+- New setups get Tukui first; nobody's existing order changes.
 - The spec's source list, `CLAUDE.md` and the roadmap name six sources.
 
 ## Alternatives considered
