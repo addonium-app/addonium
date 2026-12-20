@@ -13,6 +13,7 @@ use serde::Serialize;
 
 mod addon;
 mod game;
+mod installed;
 mod mapping;
 mod review;
 mod setup;
@@ -24,6 +25,7 @@ pub use addon::{
     SourceIdList, SourceLink,
 };
 pub use game::{GameVersion, InstallState, WowInstall, launcher_games};
+pub use installed::InstalledRelease;
 pub use mapping::{Channel, Confidence, DEFAULT_SOURCE_ORDER, Mapping, MatchedBy};
 pub use review::{
     AddonCheck, AddonReview, CheckProgress, ConfirmedSource, LatestRelease, LocalStatus, Proposal,

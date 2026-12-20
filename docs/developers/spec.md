@@ -92,14 +92,15 @@ GitHub and GitLab install only files uploaded to a release, never the generated 
 
 ## 7. Installing and updating
 
-- Download → verify (hash or size) → extract to temp → atomic swap of addon folders → record in DB.
-- Interrupted operations leave the previous version intact.
+- Download → verify (hash or size) → extract to temp → atomic swap of addon folders → record in DB (ADR-0013).
+- Interrupted operations leave the previous version intact. Staging lives in `Interface/AddOns/.addonium/`, and a leftover swap is undone at the next start.
+- A release that would overwrite another addon's folder is refused.
 - Concurrent downloads with per-source rate limits.
 
 ## 8. Local state
 
 - SQLite in the app data directory. Schema is versioned with migrations.
-- Holds: installs, game versions, addons, folder groups, source mappings, channels, pins, ignored and locally-modified flags, release cache, upload trust records, submission log, sync metadata.
+- Holds: installs, game versions, addons, folder groups, source mappings, channels, pins, ignored and locally-modified flags, what Addonium installed per addon (release, version, folders, previous release; ADR-0013), upload trust records, submission log, sync metadata. **No release cache:** source API data is never persisted (ADR-0010).
 
 ## 9. Self-update
 

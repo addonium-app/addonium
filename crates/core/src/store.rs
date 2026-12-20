@@ -11,7 +11,7 @@ use serde::de::DeserializeOwned;
 use thiserror::Error;
 
 use crate::mapping::StoredName;
-use crate::{DEFAULT_SOURCE_ORDER, Mapping, Source};
+use crate::{DEFAULT_SOURCE_ORDER, InstalledRelease, Mapping, Source};
 
 /// Ordered schema migrations. Append only: never edit or reorder a step that has shipped.
 const MIGRATIONS: &[&str] = &[
@@ -76,6 +76,41 @@ const MIGRATIONS: &[&str] = &[
         game_folder TEXT NOT NULL,
         addon       TEXT NOT NULL,
         ignored     INTEGER CHECK (ignored IN (0, 1)),
+        PRIMARY KEY (game_folder, addon)
+    ) STRICT;",
+    // 6: `source` gains 'tukui' (ADR-0012), and 'gitlab' ahead of its client so it needs no
+    // rebuild of its own. Rebuilt as in 3.
+    "CREATE TABLE mapping_new (
+        game_folder TEXT NOT NULL,
+        addon       TEXT NOT NULL,
+        source      TEXT NOT NULL CHECK (source IN
+                    ('curseforge', 'wago', 'wowinterface', 'github', 'gitlab', 'tukui')),
+        project_id  TEXT NOT NULL CHECK (length(project_id) > 0),
+        channel     TEXT NOT NULL DEFAULT 'stable'
+                    CHECK (channel IN ('stable', 'beta', 'alpha')),
+        matched_by  TEXT NOT NULL CHECK (matched_by IN
+                    ('tocId', 'fingerprint', 'folders', 'imported', 'name', 'user')),
+        confirmed   INTEGER NOT NULL DEFAULT 0 CHECK (confirmed IN (0, 1)),
+        PRIMARY KEY (game_folder, addon, source)
+    ) STRICT;
+    INSERT INTO mapping_new SELECT * FROM mapping;
+    DROP TABLE mapping;
+    ALTER TABLE mapping_new RENAME TO mapping;",
+    // 7: what Addonium installed per addon (ADR-0013): identifiers and versions only, never
+    // source API data or URLs (ADR-0010). `folders` is a JSON list.
+    "CREATE TABLE installed (
+        game_folder         TEXT NOT NULL,
+        addon               TEXT NOT NULL,
+        source              TEXT NOT NULL CHECK (source IN
+                            ('curseforge', 'wago', 'wowinterface', 'github', 'gitlab', 'tukui')),
+        project_id          TEXT NOT NULL CHECK (length(project_id) > 0),
+        release_id          TEXT NOT NULL CHECK (length(release_id) > 0),
+        version             TEXT NOT NULL,
+        folders             TEXT NOT NULL,
+        toc_version         TEXT,
+        installed_ms        REAL NOT NULL,
+        previous_release_id TEXT,
+        previous_version    TEXT,
         PRIMARY KEY (game_folder, addon)
     ) STRICT;",
 ];
@@ -157,6 +192,26 @@ fn mapping_from_row(row: &Row<'_>) -> Result<Mapping, StoreError> {
         channel: stored(row, 4, "channel")?,
         matched_by: stored(row, 5, "matched_by")?,
         confirmed: row.get(6)?,
+    })
+}
+
+fn installed_from_row(row: &Row<'_>) -> Result<InstalledRelease, StoreError> {
+    let folders: String = row.get(6)?;
+    Ok(InstalledRelease {
+        game_folder: row.get(0)?,
+        addon: row.get(1)?,
+        source: stored(row, 2, "source")?,
+        project_id: row.get(3)?,
+        release_id: row.get(4)?,
+        version: row.get(5)?,
+        folders: serde_json::from_str(&folders).map_err(|_| StoreError::BadValue {
+            column: "folders",
+            value: folders.clone(),
+        })?,
+        toc_version: row.get(7)?,
+        installed_ms: row.get(8)?,
+        previous_release_id: row.get(9)?,
+        previous_version: row.get(10)?,
     })
 }
 
@@ -611,6 +666,103 @@ impl Store {
         Ok(())
     }
 
+    /// What Addonium installed for each addon of a game version, ordered by addon.
+    ///
+    /// # Errors
+    ///
+    /// Fails on a database error or an unexpected stored value.
+    pub fn installed(&self, game_folder: &str) -> Result<Vec<InstalledRelease>, StoreError> {
+        let mut statement = self.conn.prepare(
+            "SELECT game_folder, addon, source, project_id, release_id, version, folders,
+                    toc_version, installed_ms, previous_release_id, previous_version
+             FROM installed WHERE game_folder = ?1 ORDER BY addon",
+        )?;
+        let mut rows = statement.query(params![game_folder])?;
+        let mut out = Vec::new();
+        while let Some(row) = rows.next()? {
+            out.push(installed_from_row(row)?);
+        }
+        Ok(out)
+    }
+
+    /// Records a finished install and returns the stored record. `previous_*` are filled in
+    /// here, from the record it replaces: a different release becomes the previous one, and
+    /// reinstalling the same release keeps the previous one it had. `replaces` names that record
+    /// when the addon's main folder changed with the update (`None`: the same addon).
+    ///
+    /// # Errors
+    ///
+    /// Fails on a database error (including an empty project or release ID); nothing changes
+    /// then.
+    pub fn record_install(
+        &self,
+        install: &InstalledRelease,
+        replaces: Option<&str>,
+    ) -> Result<InstalledRelease, StoreError> {
+        let old_addon = replaces.unwrap_or(&install.addon);
+        let before = self
+            .installed(&install.game_folder)?
+            .into_iter()
+            .find(|r| r.addon == old_addon);
+        let (previous_release_id, previous_version) = match before {
+            Some(b) if b.source == install.source && b.project_id == install.project_id => {
+                if b.release_id == install.release_id {
+                    (b.previous_release_id, b.previous_version)
+                } else {
+                    (Some(b.release_id), Some(b.version))
+                }
+            }
+            // A different project (the user changed source): nothing to roll back to.
+            _ => (None, None),
+        };
+        let record = InstalledRelease {
+            previous_release_id,
+            previous_version,
+            ..install.clone()
+        };
+        let folders = serde_json::to_string(&record.folders)?;
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute(
+            "DELETE FROM installed WHERE game_folder = ?1 AND addon IN (?2, ?3)",
+            params![record.game_folder, old_addon, record.addon],
+        )?;
+        tx.execute(
+            "INSERT INTO installed
+                (game_folder, addon, source, project_id, release_id, version, folders,
+                 toc_version, installed_ms, previous_release_id, previous_version)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            params![
+                record.game_folder,
+                record.addon,
+                record.source.stored(),
+                record.project_id,
+                record.release_id,
+                record.version,
+                folders,
+                record.toc_version,
+                record.installed_ms,
+                record.previous_release_id,
+                record.previous_version,
+            ],
+        )?;
+        tx.commit()?;
+        Ok(record)
+    }
+
+    /// Forgets what Addonium installed for an addon (it was removed). Forgetting one that
+    /// isn't recorded is fine.
+    ///
+    /// # Errors
+    ///
+    /// Fails on a database error.
+    pub fn forget_install(&self, game_folder: &str, addon: &str) -> Result<(), StoreError> {
+        self.conn.execute(
+            "DELETE FROM installed WHERE game_folder = ?1 AND addon = ?2",
+            params![game_folder, addon],
+        )?;
+        Ok(())
+    }
+
     /// Removes one mapping. Removing one that doesn't exist is fine.
     ///
     /// # Errors
@@ -878,6 +1030,163 @@ mod tests {
             expected,
             "new sources go last, so nobody's order changes (ADR-0012)"
         );
+    }
+
+    #[test]
+    fn every_source_can_be_mapped_and_recorded() {
+        let store = Store::open_in_memory().expect("opens");
+        for (i, source) in Source::ALL.iter().enumerate() {
+            let addon = format!("Addon{i}");
+            store
+                .confirm_mapping("_retail_", &addon, *source, "1", crate::MatchedBy::User)
+                .unwrap_or_else(|e| panic!("{source:?} mapping: {e}"));
+            store
+                .record_install(&install(&addon, *source, "1", "r1", "1.0"), None)
+                .unwrap_or_else(|e| panic!("{source:?} install: {e}"));
+        }
+        assert_eq!(
+            store.mappings("_retail_").expect("mappings").len(),
+            Source::ALL.len()
+        );
+        assert_eq!(
+            store.installed("_retail_").expect("installed").len(),
+            Source::ALL.len()
+        );
+    }
+
+    fn install(
+        addon: &str,
+        source: Source,
+        project: &str,
+        release: &str,
+        version: &str,
+    ) -> InstalledRelease {
+        InstalledRelease {
+            game_folder: "_retail_".to_owned(),
+            addon: addon.to_owned(),
+            source,
+            project_id: project.to_owned(),
+            release_id: release.to_owned(),
+            version: version.to_owned(),
+            folders: vec![addon.to_owned(), format!("{addon}_Options")],
+            toc_version: Some(version.to_owned()),
+            installed_ms: 1_000.0,
+            previous_release_id: Some("ignored".to_owned()),
+            previous_version: Some("ignored".to_owned()),
+        }
+    }
+
+    #[test]
+    fn installs_remember_the_release_before() {
+        let store = Store::open_in_memory().expect("opens");
+        let previous =
+            |r: &InstalledRelease| (r.previous_release_id.clone(), r.previous_version.clone());
+        let first = store
+            .record_install(
+                &install("Meters", Source::Curseforge, "9", "101", "1.0"),
+                None,
+            )
+            .expect("first");
+        assert_eq!(previous(&first), (None, None), "nothing before the first");
+        let second = store
+            .record_install(
+                &install("Meters", Source::Curseforge, "9", "102", "1.1"),
+                None,
+            )
+            .expect("second");
+        assert_eq!(previous(&second), (Some("101".into()), Some("1.0".into())));
+        let again = store
+            .record_install(
+                &install("Meters", Source::Curseforge, "9", "102", "1.1"),
+                None,
+            )
+            .expect("reinstall");
+        assert_eq!(
+            previous(&again),
+            (Some("101".into()), Some("1.0".into())),
+            "reinstalling keeps the previous release"
+        );
+        assert_eq!(store.installed("_retail_").expect("read"), vec![again]);
+
+        let moved = store
+            .record_install(
+                &install("MetersNew", Source::Curseforge, "9", "103", "2.0"),
+                Some("Meters"),
+            )
+            .expect("renamed main folder");
+        assert_eq!(previous(&moved), (Some("102".into()), Some("1.1".into())));
+        assert_eq!(
+            store.installed("_retail_").expect("read"),
+            vec![moved],
+            "the old record is replaced"
+        );
+
+        let switched = store
+            .record_install(
+                &install("MetersNew", Source::Wago, "abc", "r5", "2.0"),
+                None,
+            )
+            .expect("other source");
+        assert_eq!(
+            previous(&switched),
+            (None, None),
+            "no rollback across projects"
+        );
+
+        store
+            .forget_install("_retail_", "MetersNew")
+            .expect("forget");
+        store
+            .forget_install("_retail_", "MetersNew")
+            .expect("twice");
+        assert!(store.installed("_retail_").expect("read").is_empty());
+        assert!(
+            store
+                .record_install(&install("X", Source::Wago, "abc", "", "1"), None)
+                .is_err(),
+            "an empty release ID is refused"
+        );
+    }
+
+    #[test]
+    fn upgrades_from_every_previous_version() {
+        for version in 0..MIGRATIONS.len() {
+            let dir = tempfile::tempdir().expect("tempdir");
+            let path = dir.path().join("state.db");
+            {
+                let mut conn = Connection::open(&path).expect("raw open");
+                migrate(&mut conn, &MIGRATIONS[..version]).expect("old schema");
+                if version >= 1 {
+                    conn.execute(
+                        "INSERT INTO setting (key, value) VALUES ('launcher.order', '[]')",
+                        [],
+                    )
+                    .expect("setting");
+                }
+                if version >= 2 {
+                    conn.execute(
+                        "INSERT INTO mapping (game_folder, addon, source, project_id, channel, matched_by, confirmed)
+                         VALUES ('_retail_', 'DBM-Core', 'curseforge', '3358', 'beta', 'tocId', 1)",
+                        [],
+                    )
+                    .expect("mapping");
+                }
+            }
+            let store = Store::open(&path)
+                .unwrap_or_else(|e| panic!("upgrading from version {version}: {e}"));
+            assert_eq!(store.schema_version().expect("version"), latest_version());
+            let mappings = store.mappings("_retail_").expect("mappings");
+            assert_eq!(mappings.len(), usize::from(version >= 2), "from {version}");
+            if version >= 1 {
+                assert_eq!(
+                    store
+                        .setting::<Vec<String>>("launcher.order")
+                        .expect("kept"),
+                    Some(vec![])
+                );
+            }
+            assert!(store.installed("_retail_").expect("table").is_empty());
+        }
     }
 
     #[test]
