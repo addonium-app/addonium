@@ -42,6 +42,11 @@ Milestone M3 makes Addonium write to `Interface/AddOns` for the first time (#23)
    one of the addon's current folders, the install is refused with an explanation. Folders are
    compared by identity on disk, not by name, because macOS volumes ignore case and Unicode
    normalisation.
+   *Extended in #168:* the release must also **fit the addon**. It must contain the addon's main
+   folder, or, when there is no main folder, share at least one folder with it. Otherwise it's
+   probably a different addon (a wrong match), and the install is refused before anything moves.
+   Folders a release adds are allowed (new modules). Folders it no longer has are removed with
+   the update and reported in the result.
 6. **Archive checks:** absolute paths, `..` components and symlinks are refused. Entry count and
    total extracted bytes are capped, counting the bytes actually written. Every top-level folder
    must contain a TOC. One wrapper folder is unwrapped, and loose top-level files are ignored.

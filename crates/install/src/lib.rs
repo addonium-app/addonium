@@ -57,6 +57,11 @@ pub enum InstallError {
     NoAddons,
     #[error("the release includes {}, which is already in your AddOns folder and isn't part of this addon; nothing was changed", .folders.join(", "))]
     Conflict { folders: Vec<String> },
+    /// The release's folders don't fit the addon: it may be a different addon (a wrong match).
+    #[error(
+        "the download doesn't contain {main}, so it may be a different addon; nothing was changed"
+    )]
+    NotThisAddon { main: String },
     #[error("{what} failed: {message}")]
     Io { what: String, message: String },
 }
@@ -103,6 +108,8 @@ pub struct Installed {
     pub main: String,
     /// The main folder's `## Version`.
     pub toc_version: Option<String>,
+    /// Folders the addon had that the release no longer has: removed with the update.
+    pub dropped: Vec<String>,
 }
 
 /// Downloads, verifies and installs `plan.release` over the addon's current folders.
@@ -138,6 +145,7 @@ async fn install_with(
         verify::check(&archive, plan.release.size, plan.release.hash.as_ref())?;
         let folders = extract::extract(&archive, &op.new_dir(), extract::Limits::default())?;
         let _ = std::fs::remove_file(&archive);
+        fits_the_addon(plan.current, plan.current_main, &folders)?;
         // A poisoned lock only means another install panicked; the disk state is still checked.
         let _guard = SWAP_LOCK
             .lock()
@@ -162,10 +170,17 @@ async fn install_with(
             op.discard();
             let main = main_folder(&folders, plan.current_main);
             let toc_version = toc_version(&plan.addons_dir.join(&main), &main, plan.family);
+            let dropped = plan
+                .current
+                .iter()
+                .filter(|c| !folders.iter().any(|f| f.eq_ignore_ascii_case(c)))
+                .cloned()
+                .collect();
             Ok(Installed {
                 folders,
                 main,
                 toc_version,
+                dropped,
             })
         }
         Err(e) => {
@@ -174,6 +189,34 @@ async fn install_with(
             }
             Err(e)
         }
+    }
+}
+
+/// Whether a release's `folders` can replace the addon's `current` ones: it must bring the
+/// addon's main folder (or, without one, share a folder with it). Otherwise it's likely another
+/// addon, and installing it would swap the user's addon for something else. A new install
+/// (`current` empty) always fits. Case is ignored: a folder's case may differ between a source's
+/// archive and a case-insensitive disk.
+fn fits_the_addon(
+    current: &[String],
+    current_main: Option<&str>,
+    folders: &[String],
+) -> Result<(), InstallError> {
+    let has = |name: &str| folders.iter().any(|f| f.eq_ignore_ascii_case(name));
+    let fits = match current_main {
+        _ if current.is_empty() => true,
+        Some(main) => has(main),
+        None => current.iter().any(|c| has(c)),
+    };
+    if fits {
+        Ok(())
+    } else {
+        Err(InstallError::NotThisAddon {
+            main: current_main
+                .or_else(|| current.first().map(String::as_str))
+                .unwrap_or_default()
+                .to_owned(),
+        })
     }
 }
 
@@ -396,6 +439,7 @@ mod tests {
                 folders: vec!["Meters".to_owned(), "Meters_Config".to_owned()],
                 main: "Meters".to_owned(),
                 toc_version: Some("2.0".to_owned()),
+                dropped: vec!["Meters_Old".to_owned()],
             }
         );
         assert_eq!(
@@ -572,6 +616,66 @@ mod tests {
         assert_eq!((won, refused), (1, 1), "{results:?}");
         assert!(w.addons.join("Fresh/Fresh.toc").exists());
         assert!(!w.addons.join(".addonium").exists());
+    }
+
+    /// A release without the addon's main folder is probably another addon (a wrong match):
+    /// refused after the download, with the addon untouched (#168).
+    #[tokio::test]
+    async fn a_release_without_the_main_folder_is_refused() {
+        let w = world(&[("Gauges/Gauges.toc", b"## Version: 9\n")]).await;
+        let release = release(Some(format!("{}/f.zip", w.server.uri())), &w.bytes);
+        let downloader = Downloader::for_local_tests().expect("downloader");
+        for (current_main, expected) in [(Some("Meters"), "Meters"), (None, "Meters")] {
+            let err = install(
+                &downloader,
+                Plan {
+                    addons_dir: &w.addons,
+                    release: &release,
+                    current: &current(),
+                    current_main,
+                    family: None,
+                    auth: None,
+                },
+                &|_| {},
+            )
+            .await
+            .expect_err("refused");
+            assert!(
+                matches!(&err, InstallError::NotThisAddon { main } if main == expected),
+                "{err:?}"
+            );
+            assert!(err.to_string().contains("nothing was changed"));
+        }
+        assert!(w.addons.join("Meters/Meters.toc").exists());
+        assert!(w.addons.join("Meters_Old").exists());
+        assert!(!w.addons.join("Gauges").exists());
+        assert!(!w.addons.join(".addonium").exists());
+    }
+
+    #[test]
+    fn what_fits_the_addon() {
+        let s = |l: &[&str]| l.iter().map(|x| (*x).to_owned()).collect::<Vec<_>>();
+        let fits = |current: &[&str], main, folders: &[&str]| {
+            fits_the_addon(&s(current), main, &s(folders)).is_ok()
+        };
+        assert!(fits(&[], None, &["Anything"]), "a new install");
+        assert!(
+            fits(&["A", "A_Old"], Some("A"), &["A", "A_New"]),
+            "modules come and go"
+        );
+        assert!(
+            fits(&["Meters"], Some("Meters"), &["meters"]),
+            "case differs"
+        );
+        assert!(
+            !fits(&["A", "A_Data"], Some("A"), &["A_Data", "B"]),
+            "main folder missing"
+        );
+        assert!(
+            fits(&["A", "A_Data"], None, &["A_Data", "B"]),
+            "no main: one shared folder"
+        );
+        assert!(!fits(&["A"], None, &["B"]), "nothing shared");
     }
 
     #[test]
