@@ -61,4 +61,5 @@ Some updates can't be installed:
 ## Coming later
 
 Choosing beta or alpha releases, pinning an addon to its current version, rolling back to the
-previous version, removing addons, and finding and installing new addons.
+previous version, and finding and installing new addons. Removing an addon is described in
+[Your addons](your-addons.md#removing-an-addon).

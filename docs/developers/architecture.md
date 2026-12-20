@@ -368,6 +368,15 @@ entry points are `install(downloader, plan, progress)` and `recover(addons_dir)`
   (`CheckScope::installed`).
 - `recover` runs over every game version on a background thread at startup.
 
+**Removing** (`remove`, #25) moves an addon's folders to the Trash, one by one, straight from
+`AddOns`, so Finder's Put Back restores them where they were. Folder names are checked first:
+plain names of existing entries only, and a link goes to the Trash, not its target. Nothing moves
+unless every check passes. Moving several items to the Trash can't be atomic, so a failure part
+way names the folders already there. `to_trash` uses `NSFileManager trashItemAtURL` (objc2,
+without `unsafe`). Other platforms report it as unsupported for now. The command `remove_addon`
+backs up `WTF` first when backups are on, then `Store::forget_addon` drops the addon's mappings,
+installed record and ignore choice.
+
 **WTF backups** (`backup`, #24) are taken before each batch of addon changes when the
 `backups` preference is on:
 - One zip per backup, at `<backup folder>/<game folder>/WTF-<UTC time>.zip`. The backup folder

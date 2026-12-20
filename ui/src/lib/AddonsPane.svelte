@@ -21,6 +21,7 @@
     preferences,
     setAddonIgnored,
     launcherGames,
+    removeAddon,
     updateAddons,
     openSourceLink,
     type AddonCheck,
@@ -221,6 +222,33 @@
       toast(typeof e === 'string' ? e : 'Couldn’t update the addons. Nothing was changed.', 'error')
     } finally {
       updating = {}
+    }
+  }
+
+  /** The addon whose "move to the Trash?" question is showing, and the one being removed. */
+  let confirmingRemove = $state<string | null>(null)
+  let removing = $state<string | null>(null)
+
+  async function remove(a: InstalledAddon) {
+    const folder = selected
+    if (!folder || removing || busyUpdating || checking) return
+    removing = a.id
+    try {
+      await removeAddon(folder, a.id)
+      if (selected !== folder) return
+      const [fresh, list] = await Promise.all([addonScan(folder), addonReviews(folder)])
+      if (selected !== folder) return
+      scan = fresh
+      setReviews(list)
+      toast(`Moved ${displayTitle(a)} to the Trash.`)
+    } catch (e) {
+      toast(
+        `Couldn’t remove ${displayTitle(a)}: ${typeof e === 'string' ? e : 'something went wrong'}.`,
+        'error',
+      )
+    } finally {
+      removing = null
+      confirmingRemove = null
     }
   }
 
@@ -845,6 +873,45 @@
                     Addonium won’t check or update it. Useful if another program manages it.
                   {/if}
                 </p>
+                <div class="remove">
+                  {#if confirmingRemove === a.id}
+                    <div role="alertdialog" aria-label={`Remove ${displayTitle(a)}?`}>
+                      <p class="hint">
+                        Move {displayTitle(a)} to the Trash?
+                        {a.folders.length === 1
+                          ? 'Its folder goes'
+                          : `Its ${String(a.folders.length)} folders go`} to the Trash, where Finder’s
+                        <strong>Put Back</strong> can restore {a.folders.length === 1
+                          ? 'it'
+                          : 'them'}. Your addon settings stay as they are.
+                      </p>
+                      <div class="actions">
+                        <button
+                          class="danger"
+                          disabled={removing !== null || busyUpdating || checking}
+                          onclick={() => remove(a)}
+                        >
+                          {removing === a.id ? 'Moving to the Trash…' : 'Move to Trash'}
+                        </button>
+                        <button
+                          disabled={removing !== null}
+                          onclick={() => (confirmingRemove = null)}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  {:else}
+                    <div class="actions">
+                      <button
+                        disabled={removing !== null || busyUpdating || checking || !!updating[a.id]}
+                        onclick={() => (confirmingRemove = a.id)}
+                      >
+                        Remove…
+                      </button>
+                    </div>
+                  {/if}
+                </div>
                 {#if showAdvanced}
                   <table>
                     <caption class="muted">{plural(a.folders.length, 'folder')}</caption>
@@ -1049,6 +1116,22 @@
     display: flex;
     gap: 8px;
     margin-top: 8px;
+  }
+
+  .remove {
+    margin: 4px 0 8px;
+  }
+
+  .remove .hint {
+    margin: 6px 0 0;
+    font-size: 12px;
+  }
+
+  .actions button.danger {
+    font-weight: 600;
+    border-color: #d93025;
+    background: #d93025;
+    color: white;
   }
 
   .origin .update {

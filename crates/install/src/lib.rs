@@ -20,6 +20,7 @@
 
 pub mod backup;
 mod extract;
+pub mod remove;
 mod swap;
 mod verify;
 
