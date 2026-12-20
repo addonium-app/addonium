@@ -14,7 +14,7 @@ first time you open Addonium, right after the welcome screen. You can change it 
 | **CurseForge** | Your own API key (free) |
 | **Wago Addons** | Your own API key (for Wago's Patreon supporters) |
 | **WoWInterface** | Nothing. Just turn it on. |
-| **GitHub** | Coming in a later version |
+| **GitHub** | Nothing. A free token is optional. |
 
 Turn on at least one source to continue.
 
@@ -40,6 +40,21 @@ higher. The cheaper **Supporter** tier doesn't include a key. The key is shown o
    that, then open the page again.
 3. Copy the API key shown on the page.
 4. Paste it into Addonium and choose **Verify**.
+
+## Adding a GitHub token (optional)
+
+GitHub works without a key, but without one it allows only 60 checks an hour. That's enough for a
+handful of addons from GitHub. A free token raises the limit to 5,000.
+
+1. Open [new fine-grained token](https://github.com/settings/personal-access-tokens/new) on
+   GitHub and sign in.
+2. Give it a name. Under **Repository access**, leave **Public repositories**. It needs no
+   permissions.
+3. Choose **Generate token** and copy it.
+4. In Addonium, choose **Add a GitHub token (optional)**, paste it and choose **Verify**.
+
+GitHub addons are found through your old addon manager's records and through links on other
+sources. Addonium only installs files the author uploaded to a release.
 
 ## What happens to your key
 

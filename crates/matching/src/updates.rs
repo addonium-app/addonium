@@ -137,7 +137,7 @@ pub fn can_fetch(clients: &Clients, source: Source) -> bool {
         Source::Curseforge => clients.curseforge.is_some(),
         Source::Wago => clients.wago.is_some(),
         Source::Wowinterface => clients.wowinterface.is_some(),
-        Source::Github => false,
+        Source::Github => clients.github.is_some(),
     }
 }
 
@@ -178,8 +178,10 @@ pub async fn fetch_releases(
                     Some(c) => Some(c.releases(&project, family).await),
                     None => None,
                 },
-                // No GitHub client yet (#92).
-                Source::Github => None,
+                Source::Github => match &clients.github {
+                    Some(c) => Some(c.releases(&project, family).await),
+                    None => None,
+                },
             };
             (source, project, outcome)
         })

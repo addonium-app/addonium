@@ -17,6 +17,7 @@ use std::path::Path;
 
 use addonium_core::{Confidence, InstalledAddon, MatchedBy, Source, SourceIdList};
 use addonium_sources::curseforge::{Curseforge, FingerprintHit, FolderFingerprint};
+use addonium_sources::github::Github;
 use addonium_sources::wago::{Wago, WagoFolder, WagoHit};
 use addonium_sources::wowinterface::{ProjectFolders, Wowinterface};
 use addonium_sources::{Distribution, Project, Release, SourceClient, SourceError};
@@ -226,6 +227,7 @@ pub struct Clients {
     pub curseforge: Option<Curseforge>,
     pub wowinterface: Option<Wowinterface>,
     pub wago: Option<Wago>,
+    pub github: Option<Github>,
 }
 
 fn normalized(text: &str) -> String {
@@ -1649,6 +1651,7 @@ mod flow {
             .mount(&cf_server)
             .await;
         let clients = Clients {
+            github: None,
             curseforge: Some(
                 Curseforge::with_base_url(&cf_server.uri(), Secret::new("synthetic-key-123"))
                     .expect("cf"),
@@ -1712,6 +1715,7 @@ mod flow {
             .mount(&cf_server)
             .await;
         let clients = Clients {
+            github: None,
             curseforge: Some(
                 Curseforge::with_base_url(&cf_server.uri(), Secret::new("synthetic-key-123"))
                     .expect("cf"),
@@ -1769,6 +1773,7 @@ mod flow {
             .await;
         let wowi = wowi_server().await;
         let clients = Clients {
+            github: None,
             curseforge: Some(
                 Curseforge::with_base_url(&cf_server.uri(), Secret::new("synthetic-key-123"))
                     .expect("cf"),

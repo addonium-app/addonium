@@ -13,6 +13,7 @@ use addonium_core::{
 };
 use addonium_sources::Secret;
 use addonium_sources::curseforge::Curseforge;
+use addonium_sources::github::Github;
 use addonium_sources::wago::Wago;
 use addonium_sources::wowinterface::Wowinterface;
 use addonium_sources::{Release, SourceError};
@@ -334,8 +335,8 @@ pub async fn check(
 
 impl Clients {
     /// Clients for the enabled sources. A source that needs a key and has none is left out (the
-    /// settings turn such sources off; see `addonium_sources::setup::reconcile`). GitHub has no
-    /// client yet (#92).
+    /// settings turn such sources off; see `addonium_sources::setup::reconcile`). GitHub's token
+    /// is optional.
     ///
     /// # Errors
     ///
@@ -344,6 +345,7 @@ impl Clients {
         enabled: &[Source],
         curseforge_key: Option<Secret>,
         wago_key: Option<&Secret>,
+        github_token: Option<Secret>,
     ) -> Result<Self, addonium_sources::SourceError> {
         let on = |s: Source| enabled.contains(&s);
         Ok(Self {
@@ -357,6 +359,11 @@ impl Clients {
             },
             wowinterface: if on(Source::Wowinterface) {
                 Some(Wowinterface::new()?)
+            } else {
+                None
+            },
+            github: if on(Source::Github) {
+                Some(Github::new(github_token)?)
             } else {
                 None
             },
@@ -651,14 +658,20 @@ mod tests {
     #[test]
     fn clients_only_for_enabled_sources_with_keys() {
         let key = || Some(Secret::new("k".to_owned()));
-        let all = Clients::for_sources(&ORDER, key(), key().as_ref()).expect("clients");
+        let all = Clients::for_sources(&ORDER, key(), key().as_ref(), key()).expect("clients");
         assert!(all.curseforge.is_some() && all.wago.is_some() && all.wowinterface.is_some());
+        assert!(all.github.is_some());
 
-        let no_keys = Clients::for_sources(&ORDER, None, None).expect("clients");
+        let no_keys = Clients::for_sources(&ORDER, None, None, None).expect("clients");
         assert!(no_keys.curseforge.is_none() && no_keys.wago.is_none());
-        assert!(no_keys.wowinterface.is_some());
+        assert!(
+            no_keys.wowinterface.is_some() && no_keys.github.is_some(),
+            "neither needs a key"
+        );
 
-        let wowi_off = Clients::for_sources(&[Source::Curseforge], key(), None).expect("clients");
+        let wowi_off =
+            Clients::for_sources(&[Source::Curseforge], key(), None, None).expect("clients");
         assert!(wowi_off.curseforge.is_some() && wowi_off.wowinterface.is_none());
+        assert!(wowi_off.github.is_none());
     }
 }

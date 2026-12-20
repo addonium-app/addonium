@@ -98,6 +98,23 @@ To help Addonium find the alternative reliably, put every project ID you have (`
 `X-WoWI-ID`, `X-Curse-Project-ID`) in your TOC, and keep the source link on your CurseForge
 project up to date.
 
+## Publishing on GitHub
+
+Addonium installs addons from **files uploaded to a GitHub release**. It never uses the source
+archives GitHub generates for every tag, because they lack the libraries your packager adds and
+still contain `@project-version@`. A repository with tags but no release files has nothing
+Addonium can install.
+
+- **Best: use the [BigWigs packager](https://github.com/BigWigsMods/packager)** and let it upload
+  `release.json`. Addonium reads it to pick the right file for each game version.
+- **Otherwise, name files by game version:** `MyAddon-1.2.zip` for Retail and
+  `MyAddon-1.2-classic.zip`, `-bcc`, `-wrath`, `-cata` or `-mists` for the others. A release with a
+  single unmarked zip is offered for every game version. `-nolib` files are ignored.
+- **Channels:** mark test builds as a GitHub prerelease, or put `beta` or `alpha` in the tag
+  (`v1.2.0-beta1`).
+- **Link your repository** from your CurseForge project's source link. Addonium uses it to offer
+  your GitHub releases when CurseForge can't deliver the addon.
+
 ## Optional integration features
 
 - [TOC fields reference](toc-fields.md), including the planned **user-triggered data upload** action.

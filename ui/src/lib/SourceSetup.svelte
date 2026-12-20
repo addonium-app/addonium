@@ -30,6 +30,8 @@
     name: string
     intro: string
     steps: Part[][]
+    /** What the key is called in its field's label. */
+    keyName?: string
   }
 
   const pasteAndVerify: Part[] = ['Paste it below and choose ', { strong: 'Verify' }, '.']
@@ -77,8 +79,25 @@
     },
     github: {
       name: 'GitHub',
-      intro: 'Addons published as GitHub releases. Coming in a later version.',
-      steps: [],
+      intro:
+        'GitHub doesn’t need a key. Turn it on to use addons published as GitHub releases. A free token is optional: it lets Addonium check more often (5,000 times an hour instead of 60).',
+      keyName: 'GitHub token',
+      steps: [
+        [
+          'Open ',
+          { link: 'github-token', text: 'new fine-grained token' },
+          ' on GitHub and sign in.',
+        ],
+        [
+          'Give it a name, and under ',
+          { strong: 'Repository access' },
+          ' leave ',
+          { strong: 'Public repositories' },
+          '. It needs no permissions.',
+        ],
+        ['Choose ', { strong: 'Generate token' }, ' and copy it.'],
+        pasteAndVerify,
+      ],
     },
   }
 
@@ -86,6 +105,8 @@
   let selected = $state<Source>('curseforge')
   let keyInput = $state('')
   let replacing = $state(false)
+  /** Whether the optional key's form is open. */
+  let addingKey = $state(false)
   let busy = $state(false)
   /** An error to show next to the controls; confirmations are toasts. */
   let error = $state<string | null>(null)
@@ -96,7 +117,13 @@
     current !== undefined &&
       current.available &&
       current.key !== 'none' &&
-      (!current.hasKey || replacing),
+      (replacing || (!current.hasKey && (current.key === 'required' || addingKey))),
+  )
+  /** Whether the on/off switch is shown: always, unless a required key is still missing. */
+  const showingToggle = $derived(
+    current !== undefined &&
+      current.available &&
+      !(current.key === 'required' && (!current.hasKey || replacing)),
   )
 
   function update(next: SourceState[]) {
@@ -115,6 +142,7 @@
     selected = source
     keyInput = ''
     replacing = false
+    addingKey = false
     error = null
   }
 
@@ -153,6 +181,7 @@
     if (saved) {
       keyInput = ''
       replacing = false
+      addingKey = false
     }
   }
 
@@ -216,7 +245,28 @@
         <p>{about.intro}</p>
       {/if}
 
-      {#if about.steps.length > 0 && current.available && (!current.hasKey || replacing)}
+      {#if showingToggle}
+        <label class="toggle">
+          <input
+            type="checkbox"
+            checked={current.enabled}
+            disabled={busy}
+            onchange={(e) => {
+              const on = e.currentTarget.checked
+              void run(() => setSourceEnabled(current.source, on))
+            }}
+          />
+          Use {about.name}
+        </label>
+      {/if}
+
+      {#if current.available && current.key === 'optional' && !current.hasKey && !addingKey}
+        <button class="link" onclick={() => (addingKey = true)}>
+          Add a {about.keyName ?? 'key'} (optional)
+        </button>
+      {/if}
+
+      {#if about.steps.length > 0 && showingForm}
         <ol class="steps">
           {#each about.steps as step, i (i)}
             <li>
@@ -237,37 +287,9 @@
         </ol>
       {/if}
 
-      {#if !current.available}
-        <!-- Nothing to set up yet. -->
-      {:else if current.key === 'none'}
-        <label class="toggle">
-          <input
-            type="checkbox"
-            checked={current.enabled}
-            disabled={busy}
-            onchange={(e) => {
-              const on = e.currentTarget.checked
-              void run(() => setSourceEnabled(current.source, on))
-            }}
-          />
-          Use {about.name}
-        </label>
-      {:else if current.hasKey && !replacing}
-        <label class="toggle">
-          <input
-            type="checkbox"
-            checked={current.enabled}
-            disabled={busy}
-            onchange={(e) => {
-              const on = e.currentTarget.checked
-              void run(() => setSourceEnabled(current.source, on))
-            }}
-          />
-          Use {about.name}
-        </label>
-      {:else}
+      {#if showingForm}
         <form onsubmit={verify}>
-          <label for="key-{current.source}">{about.name} API key</label>
+          <label for="key-{current.source}">{about.keyName ?? `${about.name} API key`}</label>
           {#if error}
             <p class="error field-error" id="key-error-{current.source}" role="alert">{error}</p>
           {/if}
@@ -295,6 +317,8 @@
         </form>
         {#if replacing}
           <button class="link" onclick={() => (replacing = false)}>Keep the saved key</button>
+        {:else if addingKey}
+          <button class="link" onclick={() => (addingKey = false)}>Not now</button>
         {/if}
       {/if}
 

@@ -255,11 +255,18 @@ pub fn read_wowup(found: &FoundManager) -> Result<Vec<ImportedRecord>, ImportErr
     for addon in addons.into_values() {
         let mut ids: Vec<(Source, String)> = Vec::new();
         let mut push = |provider: &str, id: &str| {
-            if let Some(source) = wowup_source(provider)
-                && !id.trim().is_empty()
+            let Some(source) = wowup_source(provider) else {
+                return;
+            };
+            // GitHub records may hold the repository's URL; Addonium's ID is `owner/repo`.
+            let id = match source {
+                Source::Github => addonium_sources::github::repo_path(id),
+                _ => Some(id.trim().to_owned()).filter(|i| !i.is_empty()),
+            };
+            if let Some(id) = id
                 && !ids.iter().any(|(s, _)| *s == source)
             {
-                ids.push((source, id.trim().to_owned()));
+                ids.push((source, id));
             }
         };
         if let Some(id) = addon.external_id.as_deref() {
@@ -388,8 +395,17 @@ mod tests {
         let names: Vec<&str> = records.iter().map(|r| r.name.as_str()).collect();
         assert_eq!(
             names,
-            vec!["Example Cooldowns", "Example Quest Helper"],
+            vec![
+                "Example Cooldowns",
+                "Example Quest Helper",
+                "Example Meters"
+            ],
             "Unknown and unsupported-only records are skipped"
+        );
+        assert_eq!(
+            records[2].ids,
+            vec![(Source::Github, "example/meters".to_owned())],
+            "a GitHub record's repository URL becomes owner/repo"
         );
         let cooldowns = &records[0];
         assert_eq!(cooldowns.ids, vec![(Source::Wago, "exAmPl3a".to_owned())]);

@@ -1,0 +1,13 @@
+{
+  "id": 900001,
+  "name": "meters",
+  "full_name": "example/meters",
+  "private": false,
+  "owner": { "login": "example", "id": 900002, "type": "User" },
+  "html_url": "https://github.com/example/meters",
+  "description": "Example damage meters.",
+  "fork": false,
+  "archived": false,
+  "default_branch": "main",
+  "stargazers_count": 12
+}
