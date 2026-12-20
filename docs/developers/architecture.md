@@ -343,6 +343,16 @@ entry points are `install(downloader, plan, progress)` and `recover(addons_dir)`
    The main folder is the current one if it's still there, otherwise the folder the others are
    named after.
 
+**WTF backups** (`backup`, #24) are taken before each batch of addon changes when the
+`backups` preference is on:
+- One zip per backup, at `<backup folder>/<game folder>/WTF-<UTC time>.zip`. The backup folder
+  is the user's choice, or `<app data>/backups/` by default.
+- Written to `….zip.partial`, synced, then renamed. A leftover partial file never counts as a
+  backup and is removed by the next backup.
+- After each backup, only the newest `backups_keep` are kept. Other files in the folder are left
+  alone.
+- Symbolic links inside `WTF` are skipped, never followed. `WTF` itself is only read.
+
 `recover` runs at startup:
 - Operations with a journal get their `old/` folders moved back, and release folders that didn't
   exist before are removed.
