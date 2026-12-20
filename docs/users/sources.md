@@ -56,6 +56,18 @@ handful of addons from GitHub. A free token raises the limit to 5,000.
 GitHub addons are found through your old addon manager's records and through links on other
 sources. Addonium only installs files the author uploaded to a release.
 
+## Bringing your keys from instawow
+
+If you use instawow, Addonium can take your CurseForge, Wago Addons and GitHub keys from it.
+
+1. Below the list of sources, choose **Import keys from instawow…**.
+2. Read what happens, then choose **Import keys**.
+
+Addonium reads instawow's settings file once, and nothing else in it matters to Addonium. It
+checks each key with its site and stores the ones that work in your keychain. If you already
+added a key for a source here, Addonium keeps yours. You see what happened for each source, but
+never the keys. Nothing in instawow changes.
+
 ## What happens to your key
 
 - **Verify** sends one request to that site, to check that the key works. Nothing else is sent.

@@ -27,7 +27,8 @@ instawow's folders in `~/Library/Application Support`.
   and version) and **which game installs** it knew about. For instawow, that's each profile's
   list and AddOns folder.
 - It **never** reads the manager's other settings, which may hold your keys (instawow keeps its
-  access tokens in its main settings file, which Addonium doesn't open).
+  access tokens in its main settings file). The one exception is when you choose **Import keys
+  from instawow** in the sources settings (see [Connecting your sources](sources.md)).
 - It **changes nothing** in the other manager, and leaves your addon files and game settings as
   they are. You can keep using the other manager, or remove it, as you like.
 - Records whose folders are no longer installed aren't used.

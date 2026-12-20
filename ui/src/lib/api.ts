@@ -16,6 +16,8 @@ import type { InstallState } from './bindings/InstallState'
 import type { InterfaceStatus } from './bindings/InterfaceStatus'
 import type { LocalStatus } from './bindings/LocalStatus'
 import type { KeyRequirement } from './bindings/KeyRequirement'
+import type { KeyImport } from './bindings/KeyImport'
+import type { KeyImportReport } from './bindings/KeyImportReport'
 import type { KnownManager } from './bindings/KnownManager'
 import type { ManagerSummary } from './bindings/ManagerSummary'
 import type { OnboardingState } from './bindings/OnboardingState'
@@ -40,6 +42,8 @@ export type {
   InstalledAddon,
   InstallState,
   InterfaceStatus,
+  KeyImport,
+  KeyImportReport,
   KeyRequirement,
   KnownManager,
   LocalStatus,
@@ -176,6 +180,15 @@ export function reconcileSources(): Promise<Source[]> {
  */
 export function saveSourceKey(source: Source, key: string): Promise<SourceState[]> {
   return invoke<SourceState[]>('save_source_key', { source, key })
+}
+
+/**
+ * Imports the CurseForge, Wago and GitHub keys instawow keeps: reads its settings file once,
+ * verifies each key with its source and stores the ones that work. Sources that already have a
+ * key keep it. Only results come back, never keys. Rejects with a message to show the user.
+ */
+export function importInstawowKeys(): Promise<KeyImportReport> {
+  return invoke<KeyImportReport>('import_instawow_keys')
 }
 
 /** Removes a source's key from the Keychain; a source that needs one is turned off. */
