@@ -281,8 +281,24 @@ impl SourceClient for Wago {
         project_id: &str,
         family: ClientFamily,
     ) -> Result<Vec<Release>, SourceError> {
+        Ok(self.project_and_releases(project_id, family).await?.1)
+    }
+}
+
+impl Wago {
+    /// A project and its recent releases for a client family, from one request where the family
+    /// has a Wago game type (the project alone otherwise).
+    ///
+    /// # Errors
+    ///
+    /// See [`SourceError`].
+    pub async fn project_and_releases(
+        &self,
+        project_id: &str,
+        family: ClientFamily,
+    ) -> Result<(Project, Vec<Release>), SourceError> {
         let Some(game_type) = game_type(family) else {
-            return Ok(Vec::new());
+            return Ok((self.project(project_id).await?, Vec::new()));
         };
         let addon = self.details(project_id, game_type).await?;
         let mut releases: Vec<Release> = addon
@@ -296,7 +312,7 @@ impl SourceClient for Wago {
             })
             .collect();
         releases.sort_by_key(|r| r.channel);
-        Ok(releases)
+        Ok((addon.to_project(), releases))
     }
 }
 

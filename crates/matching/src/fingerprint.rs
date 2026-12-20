@@ -113,6 +113,93 @@ fn index_files(folder: &Path) -> io::Result<BTreeMap<String, PathBuf>> {
     Ok(index)
 }
 
+/// The version of the hashing rules in this file. Bump it whenever a change alters what
+/// [`folder_hashes`] returns for the same files: hashes kept from older rules then count as
+/// stale and are computed again (#166).
+pub const HASH_RULES: u32 = 1;
+
+/// Nanoseconds since the Unix epoch (negative before it), saturating.
+fn epoch_ns(time: std::time::SystemTime) -> i64 {
+    match time.duration_since(std::time::UNIX_EPOCH) {
+        Ok(after) => i64::try_from(after.as_nanos()).unwrap_or(i64::MAX),
+        Err(before) => i64::try_from(before.duration().as_nanos()).map_or(i64::MIN, |n| -n),
+    }
+}
+
+/// The status-change time, where the platform has one.
+#[cfg(unix)]
+fn ctime_ns(meta: &fs::Metadata) -> Option<i64> {
+    use std::os::unix::fs::MetadataExt;
+    Some(
+        meta.ctime()
+            .saturating_mul(1_000_000_000)
+            .saturating_add(meta.ctime_nsec()),
+    )
+}
+
+#[cfg(not(unix))]
+fn ctime_ns(_meta: &fs::Metadata) -> Option<i64> {
+    None
+}
+
+#[cfg(unix)]
+fn inode(meta: &fs::Metadata) -> u64 {
+    std::os::unix::fs::MetadataExt::ino(meta)
+}
+
+#[cfg(not(unix))]
+fn inode(_meta: &fs::Metadata) -> u64 {
+    0
+}
+
+/// The [`FolderSignature`](addonium_core::FolderSignature) of an addon folder: its files are
+/// listed and `stat`ed the way [`folder_hashes`] walks them (same depth, symbolic links not
+/// followed), but never read. The folders inside count towards the newest times too, so a
+/// rename shows.
+///
+/// # Errors
+///
+/// When the folder can't be read, or holds more files than hashing would walk.
+pub fn folder_signature(folder: &Path) -> io::Result<addonium_core::FolderSignature> {
+    let top = fs::metadata(folder)?;
+    let mut signature = addonium_core::FolderSignature {
+        file_count: 0,
+        total_size: 0,
+        newest_mtime_ns: top.modified().map_or(i64::MIN, epoch_ns),
+        newest_ctime_ns: ctime_ns(&top),
+        inode: inode(&top),
+    };
+    let note_times = |meta: &fs::Metadata, signature: &mut addonium_core::FolderSignature| {
+        if let Ok(modified) = meta.modified() {
+            signature.newest_mtime_ns = signature.newest_mtime_ns.max(epoch_ns(modified));
+        }
+        signature.newest_ctime_ns = match (signature.newest_ctime_ns, ctime_ns(meta)) {
+            (Some(a), Some(b)) => Some(a.max(b)),
+            _ => None,
+        };
+    };
+    let mut stack = vec![(folder.to_path_buf(), 0_usize)];
+    while let Some((dir, depth)) = stack.pop() {
+        for entry in fs::read_dir(&dir)? {
+            let entry = entry?;
+            let kind = entry.file_type()?;
+            if kind.is_dir() && depth < MAX_DEPTH {
+                note_times(&entry.metadata()?, &mut signature);
+                stack.push((entry.path(), depth + 1));
+            } else if kind.is_file() {
+                let meta = entry.metadata()?;
+                signature.file_count += 1;
+                signature.total_size = signature.total_size.saturating_add(meta.len());
+                note_times(&meta, &mut signature);
+                if signature.file_count > MAX_FILES as u64 {
+                    return Err(io::Error::other("too many files in the addon folder"));
+                }
+            }
+        }
+    }
+    Ok(signature)
+}
+
 /// Resolves `reference` (as written in a TOC or XML file) against the directory `base`
 /// (lower-cased, relative to the addon folder, `""` for the root). `..` is honoured but can't
 /// leave the addon folder.
