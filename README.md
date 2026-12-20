@@ -42,7 +42,9 @@ a signed and notarized `.dmg` for Apple Silicon Macs.
 **New on `main`, in the next preview:**
 
 - **Rollback:** **Roll back to** the release you had before, downloaded again from the addon's
-  source. Sources that keep only their newest release (Wago, WoWInterface) usually can't.
+  source. For sources that keep only their newest release (Wago, WoWInterface, Tukui), Addonium
+  can keep the previous version on disk if you turn that on for the source.
+- **Tukui:** ElvUI and Tukui from tukui.org, with the Tukui team's permission.
 - **Removing addons:** to the Trash, after you confirm.
 - **Safer updates:** an update that would remove folders asks first and moves them to the Trash,
   and an update whose folders don't fit the addon is refused.
@@ -50,16 +52,15 @@ a signed and notarized `.dmg` for Apple Silicon Macs.
   it.
 
 **Coming next:** release channels and pinning, search and install, GitLab Releases, the launcher
-(Battle.net and patch status), news and the sync folder. Tukui (ElvUI, Tukui) is built and waits
-for the Tukui team's permission to ship.
+(Battle.net and patch status), news and the sync folder.
 
 ## Why
 
 If you use addons from several sites, you probably run several managers. Addonium brings them
 together in one app and adds the things players on macOS keep missing:
 
-- **All your sources in one place:** CurseForge, Wago Addons, WoWInterface, GitHub Releases and,
-  later, GitLab Releases and Tukui, in the order you prefer.
+- **All your sources in one place:** CurseForge, Wago Addons, WoWInterface, GitHub Releases, Tukui
+  and, later, GitLab Releases, in the order you prefer.
 - **Adopts what you already have:** finds your WoW installs and existing addons, matches them to
   their sources and asks you to confirm before taking over.
 - **Safe updates:** atomic installs, one-click rollback, and a backup of your `WTF` settings before

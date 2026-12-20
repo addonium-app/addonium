@@ -15,7 +15,7 @@ first time you open Addonium, right after the welcome screen. You can change it 
 | **Wago Addons** | Your own API key (for Wago's Patreon supporters) |
 | **WoWInterface** | Nothing. Just turn it on. |
 | **GitHub** | Nothing. A free token is optional. |
-| **Tukui** (ElvUI and Tukui) | Coming in a later version |
+| **Tukui** (ElvUI and Tukui) | Nothing. Just turn it on. |
 
 Turn on at least one source to continue.
 
