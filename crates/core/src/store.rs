@@ -188,8 +188,14 @@ pub enum StoreError {
         #[source]
         source: std::io::Error,
     },
+    #[error("couldn't write {path}: {source}")]
+    Write {
+        path: String,
+        #[source]
+        source: std::io::Error,
+    },
     #[error(
-        "the state database was written by a newer version of Addonium (schema {found}, this version understands {supported}); please update Addonium"
+        "the state database was written by a newer version of Addonium (schema {found}, this version understands {supported}). Install the latest Addonium from addonium.app"
     )]
     SchemaTooNew { found: i64, supported: i64 },
     #[error("database error: {0}")]
@@ -313,6 +319,43 @@ impl Store {
     /// # Errors
     ///
     /// Fails only if SQLite or a migration fails.
+    /// Copies the database at `from` to `to` without changing `from`: SQLite's online backup,
+    /// so the copy is consistent even while another process has `from` open. Written to a
+    /// temporary file first, then renamed into place. The copy keeps `from`'s schema version;
+    /// opening it migrates the copy only.
+    ///
+    /// # Errors
+    ///
+    /// When `from` can't be read or `to` can't be written. `to` is then left as it was.
+    pub fn copy_database(from: &Path, to: &Path) -> Result<(), StoreError> {
+        if let Some(dir) = to.parent() {
+            std::fs::create_dir_all(dir).map_err(|source| StoreError::CreateDir {
+                path: dir.display().to_string(),
+                source,
+            })?;
+        }
+        let source = Connection::open_with_flags(from, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        let tmp = to.with_extension("db.tmp");
+        let _ = std::fs::remove_file(&tmp);
+        let copied = source
+            .backup(
+                rusqlite::MAIN_DB,
+                &tmp,
+                None::<fn(rusqlite::backup::Progress)>,
+            )
+            .map_err(StoreError::from)
+            .and_then(|()| {
+                std::fs::rename(&tmp, to).map_err(|source| StoreError::Write {
+                    path: to.display().to_string(),
+                    source,
+                })
+            });
+        if copied.is_err() {
+            let _ = std::fs::remove_file(&tmp);
+        }
+        copied
+    }
+
     pub fn open_in_memory() -> Result<Self, StoreError> {
         Self::init(Connection::open_in_memory()?)
     }
@@ -1436,6 +1479,32 @@ mod tests {
                 .is_err(),
             "an empty release ID is refused"
         );
+    }
+
+    #[test]
+    fn copy_database_copies_without_touching_the_original() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let from = dir.path().join("state.db");
+        let to = dir.path().join("dev").join("state.db");
+        let original = Store::open(&from).expect("open");
+        original
+            .set_extra_installs(&["/Games/World of Warcraft".to_owned()])
+            .expect("write");
+        // The original stays open, as a running release would keep it.
+        Store::copy_database(&from, &to).expect("copy");
+        let copy = Store::open(&to).expect("open copy");
+        assert_eq!(
+            copy.extra_installs().expect("read"),
+            ["/Games/World of Warcraft"]
+        );
+        copy.set_extra_installs(&[]).expect("write copy");
+        assert_eq!(original.extra_installs().expect("read").len(), 1);
+        assert!(!to.with_extension("db.tmp").exists());
+
+        let missing = dir.path().join("missing.db");
+        let other = dir.path().join("other.db");
+        assert!(Store::copy_database(&missing, &other).is_err());
+        assert!(!other.exists());
     }
 
     #[test]

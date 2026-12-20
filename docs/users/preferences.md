@@ -34,6 +34,15 @@ new version, the bottom bar shows **Update to …**. Click it to read what's new
 **Install now** or **Later**. While it installs, the bar shows how far along it is, and you can
 keep using Addonium until it restarts.
 
+### If Addonium says it can't start
+
+If Addonium shows **Addonium couldn't start** and quits, the message says why. *Written by a newer
+version of Addonium* means your settings were saved by a newer Addonium than the one you opened,
+for example after you went back to an older copy. Download the latest version from
+[addonium.app](https://addonium.app) and open that instead. Your settings and addons are kept.
+
+<!-- screenshot: the "Addonium couldn't start" dialog -->
+
 ## Addon updates
 
 **Check for addon updates when Addonium starts** (off until you turn it on). Each time you open

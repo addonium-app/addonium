@@ -238,13 +238,80 @@ async fn choose_backup_folder(app: AppHandle) -> Result<Option<String>, String> 
     pick_folder(&app, "Choose where to keep backups").await
 }
 
+/// Addonium's data folder: the state database and default backups. Debug builds use a `dev`
+/// folder inside it, so a migration on a branch never touches the installed release's
+/// database: migrations only go forward, and an older release refuses a newer database (#189).
+fn data_dir<R: tauri::Runtime, M: Manager<R>>(app: &M) -> tauri::Result<std::path::PathBuf> {
+    let dir = app.path().app_data_dir()?;
+    Ok(if cfg!(debug_assertions) {
+        dir.join("dev")
+    } else {
+        dir
+    })
+}
+
 /// The default backup folder: `backups` in the app's data folder.
 fn default_backup_folder(app: &AppHandle) -> Result<std::path::PathBuf, String> {
-    Ok(app
-        .path()
-        .app_data_dir()
-        .map_err(|e| e.to_string())?
-        .join("backups"))
+    Ok(data_dir(app).map_err(|e| e.to_string())?.join("backups"))
+}
+
+/// A debug build's first run starts from a copy of the release's database, so it has the same
+/// sources and addons. The release's file isn't changed. Without one, or if the copy fails, it
+/// starts fresh.
+#[cfg(debug_assertions)]
+fn seed_dev_database(app: &tauri::App, dev_db: &std::path::Path) {
+    if dev_db.exists() {
+        return;
+    }
+    let Ok(release_db) = app.path().app_data_dir().map(|d| d.join("state.db")) else {
+        return;
+    };
+    if release_db.exists()
+        && let Err(e) = Store::copy_database(&release_db, dev_db)
+    {
+        eprintln!("Starting with an empty dev database: couldn't copy the release's: {e}");
+    }
+}
+
+/// Opens the state, keychain and recovery that commands need.
+fn start(app: &tauri::App) -> Result<(), String> {
+    // The state database (ADR-0009), opened once and shared with commands, which use it off the
+    // async runtime threads.
+    let path = data_dir(app).map_err(|e| e.to_string())?.join("state.db");
+    #[cfg(debug_assertions)]
+    seed_dev_database(app, &path);
+    let store = Store::open(&path).map_err(|e| e.to_string())?;
+    // Installs the user added join every discovery.
+    if let Ok(mut extras) = EXTRA_ROOTS.lock() {
+        *extras = store
+            .extra_installs()
+            .unwrap_or_default()
+            .into_iter()
+            .map(std::path::PathBuf::from)
+            .collect();
+    }
+    app.manage(Arc::new(Mutex::new(store)));
+    app.manage(Arc::new(Mutex::new(ScanCache::default())));
+    app.manage(CheckedReviews::default());
+    app.manage(open_secrets()?);
+    // Undo any install a crash or power loss interrupted, before anything reads the addon
+    // folders (ADR-0013). Off the main thread; failures leave the staging for the next start.
+    std::thread::spawn(recover_interrupted_installs);
+    Ok(())
+}
+
+/// Says why Addonium can't start, in a native dialog, and quits. A failed setup would otherwise
+/// panic with the message on stderr only, so the app just vanished (#189). Runs on the main
+/// thread, during setup, before any window is shown.
+fn startup_failed(message: &str) -> ! {
+    eprintln!("Addonium couldn't start: {message}");
+    let _ = rfd::MessageDialog::new()
+        .set_level(rfd::MessageLevel::Error)
+        .set_title("Addonium couldn't start")
+        .set_description(message)
+        .set_buttons(rfd::MessageButtons::Ok)
+        .show();
+    std::process::exit(1)
 }
 
 /// Where backups go: the user's chosen folder, or the default.
@@ -1737,27 +1804,9 @@ pub fn run() {
         // Only the backend opens dialogs (the sync folder picker); the UI has no dialog permission.
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
-            // The state database (ADR-0009), opened once and shared with commands, which use it
-            // off the async runtime threads.
-            let path = app.path().app_data_dir()?.join("state.db");
-            let store = Store::open(&path)?;
-            // Installs the user added join every discovery.
-            if let Ok(mut extras) = EXTRA_ROOTS.lock() {
-                *extras = store
-                    .extra_installs()
-                    .unwrap_or_default()
-                    .into_iter()
-                    .map(std::path::PathBuf::from)
-                    .collect();
+            if let Err(message) = start(app) {
+                startup_failed(&message);
             }
-            app.manage(Arc::new(Mutex::new(store)));
-            app.manage(Arc::new(Mutex::new(ScanCache::default())));
-            app.manage(CheckedReviews::default());
-            app.manage(open_secrets()?);
-            // Undo any install a crash or power loss interrupted, before anything reads the
-            // addon folders (ADR-0013). Off the main thread; failures leave the staging for
-            // the next start.
-            std::thread::spawn(recover_interrupted_installs);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

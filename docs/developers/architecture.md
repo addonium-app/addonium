@@ -73,8 +73,12 @@ built-in `core` library. Folder names stay short.
 ## State database
 
 The local state lives in one SQLite file (ADR-0009):
-`~/Library/Application Support/app.addonium.addonium/state.db`.
+`~/Library/Application Support/app.addonium.addonium/state.db` (`dev/state.db` in debug builds,
+seeded from the release's on first run; see [Local development setup](setup.md#where-things-go)).
 
+- If setup fails, for example on a database from a newer schema, `startup_failed` shows the error
+  in a native dialog (`rfd`, on the main thread before the event loop) and exits. Otherwise Tauri
+  would panic with the message on stderr only.
 - `addonium-core::Store` opens it at startup, in WAL mode with foreign keys on. The app shares one
   `Store` behind a mutex, and commands use it off the async runtime threads
   (`spawn_blocking`).
