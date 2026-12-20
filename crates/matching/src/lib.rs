@@ -6,6 +6,7 @@ mod fingerprint;
 pub mod import;
 mod pipeline;
 mod review;
+pub mod update;
 pub mod updates;
 
 pub use fingerprint::{

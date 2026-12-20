@@ -21,6 +21,7 @@
     preferences,
     setAddonIgnored,
     launcherGames,
+    updateAddons,
     openSourceLink,
     type AddonCheck,
     type AddonStatus,
@@ -32,6 +33,7 @@
     type Proposal,
     type Source,
     type SourceLink,
+    type UpdateProgress,
   } from './api'
   import { toast } from './toast.svelte'
   import { describeCheckedOn } from './updates.svelte'
@@ -151,6 +153,84 @@
   const updateCount = $derived(
     (scan?.addons ?? []).filter((a) => rowStatus(a, reviews[a.id]) === 'updateAvailable').length,
   )
+
+  /** Whether Addonium can install the addon's update: confirmed, newer, and downloadable. */
+  const canUpdate = (a: InstalledAddon, r: AddonReview | undefined) =>
+    !a.ignored &&
+    r?.confirmed != null &&
+    r.update?.status === 'updateAvailable' &&
+    r.update.latest != null &&
+    !r.update.latest.withheld
+
+  /** What "Update all" updates: everything updatable except locally modified addons. */
+  const updatable = $derived(
+    (scan?.addons ?? []).filter(
+      (a) => canUpdate(a, reviews[a.id]) && reviews[a.id]?.local.kind !== 'modifiedLocally',
+    ),
+  )
+
+  /** Rows being updated, by main folder, with how far they got. */
+  let updating = $state<Record<string, UpdateProgress | { kind: 'queued' }>>({})
+  const busyUpdating = $derived(Object.keys(updating).length > 0)
+  /** The locally modified addon whose "replace my changes?" question is showing. */
+  let confirmingOverwrite = $state<string | null>(null)
+
+  function progressText(p: UpdateProgress | { kind: 'queued' } | undefined): string {
+    switch (p?.kind) {
+      case undefined:
+        return ''
+      case 'queued':
+        return 'Waiting…'
+      case 'downloading':
+        return p.total
+          ? `Downloading ${String(Math.floor((p.received / p.total) * 100))}%`
+          : 'Downloading…'
+      default:
+        return 'Installing…'
+    }
+  }
+
+  /** Updates addons (by main folder); `overwrite` are modified ones the user agreed to replace. */
+  async function runUpdates(addons: string[], overwrite: string[] = []) {
+    const folder = selected
+    if (!folder || addons.length === 0 || busyUpdating || checking) return
+    confirmingOverwrite = null
+    updating = Object.fromEntries(addons.map((a) => [a, { kind: 'queued' as const }]))
+    try {
+      const batch = await updateAddons(folder, addons, overwrite, (p) => {
+        if (selected !== folder) return
+        if (p.kind === 'updated' || p.kind === 'failed') {
+          updating = Object.fromEntries(Object.entries(updating).filter(([k]) => k !== p.addon))
+        } else {
+          updating[p.addon] = p
+        }
+      })
+      if (selected !== folder) return
+      const [fresh, list] = await Promise.all([addonScan(folder), addonReviews(folder)])
+      if (selected !== folder) return
+      scan = fresh
+      setReviews(list)
+      if (batch.updated.length > 0) {
+        toast(`Updated ${plural(batch.updated.length, 'addon')}.`)
+      }
+      for (const f of batch.failed) {
+        const name = scan.addons.find((a) => a.id === f.addon)?.title ?? f.addon
+        toast(`Couldn’t update ${name}: ${f.message}. Nothing was changed.`, 'error')
+      }
+    } catch (e) {
+      toast(typeof e === 'string' ? e : 'Couldn’t update the addons. Nothing was changed.', 'error')
+    } finally {
+      updating = {}
+    }
+  }
+
+  function updateOne(a: InstalledAddon) {
+    if (reviews[a.id]?.local.kind === 'modifiedLocally') {
+      confirmingOverwrite = a.id
+      return
+    }
+    void runUpdates([a.id])
+  }
 
   const channelName = { stable: '', beta: 'beta ', alpha: 'alpha ' } as const
 
@@ -437,7 +517,20 @@
       {#if updateCount > 0}
         · {plural(updateCount, 'update')} available
       {/if}
-      <button class="check" disabled={checking} onclick={check} aria-live="polite">
+      {#if updatable.length > 0 || busyUpdating}
+        <button
+          class="primary update-all"
+          disabled={busyUpdating || checking}
+          onclick={() => runUpdates(updatable.map((a) => a.id))}
+        >
+          {#if busyUpdating}
+            Updating…
+          {:else}
+            Update {updatable.length === 1 ? '1 addon' : `all ${String(updatable.length)}`}
+          {/if}
+        </button>
+      {/if}
+      <button class="check" disabled={checking || busyUpdating} onclick={check} aria-live="polite">
         {#if checking}
           Checking for updates…
           <span class="spin" aria-hidden="true"><LoaderCircle size={14} /></span>
@@ -508,6 +601,10 @@
                   <span class="spin row-spin" title="Checking…">
                     <LoaderCircle size={18} aria-label="Checking" />
                   </span>
+                {:else if updating[a.id]}
+                  <span class="spin row-spin" title={progressText(updating[a.id])}>
+                    <LoaderCircle size={18} aria-label="Updating" />
+                  </span>
                 {:else}
                   <StatusIcon status={rowStatus(a, r)} />
                 {/if}
@@ -517,6 +614,9 @@
                   {#if a.ignored}<span class="tag">Ignored</span>{/if}
                   {#if !a.ignored && r?.local.kind === 'modifiedLocally'}
                     <span class="tag warn">Modified locally</span>
+                  {/if}
+                  {#if updating[a.id]}
+                    <span class="tag" aria-live="polite">{progressText(updating[a.id])}</span>
                   {/if}
                 </span>
                 <span class="cell">{a.version ?? '—'}</span>
@@ -618,8 +718,7 @@
                             <strong>{u.latest.version}</strong>{when}.
                           {:else if u.status === 'updateAvailable'}
                             <span class="update">Update available:</span>
-                            <strong>{u.latest.version}</strong>{when}. Installing it comes in a
-                            later update.
+                            <strong>{u.latest.version}</strong>{when}.
                           {:else}
                             Latest {channelName[u.latest.channel]}release:
                             <strong>{u.latest.version}</strong>{when}. Addonium can’t tell whether
@@ -633,6 +732,44 @@
                         </p>
                       {:else if r?.confirmed && r.proposals.length}
                         <p class="muted hint">Check again to see its latest release.</p>
+                      {/if}
+                      {#if canUpdate(a, r) && r?.update?.latest}
+                        {#if confirmingOverwrite === a.id}
+                          <div
+                            class="overwrite"
+                            role="alertdialog"
+                            aria-label="Replace local changes?"
+                          >
+                            <p class="hint warn">
+                              Updating replaces the files you changed with
+                              {r.update.latest.version}. Your addon settings stay as they are.
+                            </p>
+                            <div class="actions">
+                              <button
+                                class="primary"
+                                disabled={busyUpdating || checking}
+                                onclick={() => runUpdates([a.id], [a.id])}
+                              >
+                                Replace and update
+                              </button>
+                              <button onclick={() => (confirmingOverwrite = null)}>Cancel</button>
+                            </div>
+                          </div>
+                        {:else}
+                          <div class="actions">
+                            <button
+                              class="primary"
+                              disabled={busyUpdating || checking}
+                              onclick={() => {
+                                updateOne(a)
+                              }}
+                            >
+                              {updating[a.id]
+                                ? progressText(updating[a.id])
+                                : `Update to ${r.update.latest.version}`}
+                            </button>
+                          </div>
+                        {/if}
                       {/if}
                       {#if r?.local.kind === 'modifiedLocally'}
                         <p class="hint warn">
@@ -870,6 +1007,48 @@
 
   .origin-text > :first-child + .hint {
     margin-top: 0;
+  }
+
+  /* Update all sits at the right end of the line, before the check button. */
+  .update-all {
+    margin-left: auto;
+  }
+
+  .update-all + .check {
+    margin-left: 12px;
+  }
+
+  .update-all,
+  .actions button {
+    flex: none;
+    font: inherit;
+    font-size: 12px;
+    padding: 4px 12px;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: none;
+    color: inherit;
+    cursor: pointer;
+  }
+
+  .update-all,
+  .actions button.primary {
+    font-weight: 600;
+    border-color: var(--accent);
+    background: var(--accent);
+    color: white;
+  }
+
+  .update-all:disabled,
+  .actions button:disabled {
+    opacity: 0.6;
+    cursor: default;
+  }
+
+  .actions {
+    display: flex;
+    gap: 8px;
+    margin-top: 8px;
   }
 
   .origin .update {

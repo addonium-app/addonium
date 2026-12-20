@@ -7,6 +7,7 @@ name = "addonium"
 version = "0.1.1"
 dependencies = [
  "addonium-core",
+ "addonium-install",
  "addonium-launcher",
  "addonium-matching",
  "addonium-sources",
@@ -66,6 +67,7 @@ name = "addonium-matching"
 version = "0.1.1"
 dependencies = [
  "addonium-core",
+ "addonium-install",
  "addonium-sources",
  "addonium-toc",
  "futures-util",
@@ -77,6 +79,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "wiremock",
+ "zip",
 ]
 
 [[package]]

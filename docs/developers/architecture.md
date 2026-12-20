@@ -351,6 +351,19 @@ entry points are `install(downloader, plan, progress)` and `recover(addons_dir)`
    The main folder is the current one if it's still there, otherwise the folder the others are
    named after.
 
+**Updating** (#25) joins these pieces:
+- `addonium_matching::update::update_addons` takes each addon's confirmed mapping, fetches its
+  releases, picks the newest on its channel and runs `install`, three at a time.
+- The Tauri command `update_addons` wraps it:
+  1. Refuses unconfirmed addons, and locally modified ones the user didn't agree to overwrite.
+  2. Backs up `WTF` once, if backups are on. A failed backup stops the batch.
+  3. Records each success with `Store::record_install`. A renamed main folder takes its mapping
+     along.
+  4. Marks this session's review as up to date.
+- Checks then treat a recorded install as the files' release while the TOC version matches
+  (`CheckScope::installed`).
+- `recover` runs over every game version on a background thread at startup.
+
 **WTF backups** (`backup`, #24) are taken before each batch of addon changes when the
 `backups` preference is on:
 - One zip per backup, at `<backup folder>/<game folder>/WTF-<UTC time>.zip`. The backup folder

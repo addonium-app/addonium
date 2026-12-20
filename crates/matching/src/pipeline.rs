@@ -1826,6 +1826,7 @@ mod flow {
                 imported: &[],
                 order: &addonium_core::DEFAULT_SOURCE_ORDER,
                 mappings: &[],
+                installed: &[],
             },
             &|p| seen.lock().expect("lock").push(p),
         )
@@ -1841,6 +1842,91 @@ mod flow {
         assert_eq!(seen[1].review.prepared_updates.len(), 1);
         // The last message matches the final result.
         assert_eq!(seen[1].review, run.reviews[0]);
+    }
+
+    /// A WoWInterface addon has no fingerprints, and its TOC version ("r1-old") says nothing
+    /// about the source's "2.4.0". What Addonium recorded at install decides instead.
+    #[tokio::test]
+    async fn a_recorded_install_counts_as_the_installed_release() {
+        let wowi = wowi_server().await;
+        Mock::given(path("/v4/game/WOW/filedetails/90001.json"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(fixture("wowinterface", "filedetails.json")),
+            )
+            .mount(&wowi)
+            .await;
+        let clients = Clients {
+            github: None,
+            tukui: None,
+            curseforge: None,
+            wowinterface: Some(Wowinterface::with_base_url(&wowi.uri()).expect("wowi")),
+            wago: None,
+        };
+        let addons = [(
+            input(
+                "ExampleMapPins",
+                &[("ExampleMapPins", None), ("ExampleMapPins_Data", None)],
+                SourceIdList::default(),
+            ),
+            Some("r1-old".to_owned()),
+        )];
+        let mapping = addonium_core::Mapping {
+            game_folder: "_retail_".into(),
+            addon: "ExampleMapPins".into(),
+            source: Source::Wowinterface,
+            project_id: "90001".into(),
+            channel: addonium_core::Channel::Stable,
+            matched_by: MatchedBy::User,
+            confirmed: true,
+        };
+        let record = |toc_version: &str| addonium_core::InstalledRelease {
+            game_folder: "_retail_".into(),
+            addon: "ExampleMapPins".into(),
+            source: Source::Wowinterface,
+            project_id: "90001".into(),
+            release_id: "0123456789abcdef0123456789abcdef".into(),
+            version: "2.4.0".into(),
+            folders: vec!["ExampleMapPins".into(), "ExampleMapPins_Data".into()],
+            toc_version: Some(toc_version.into()),
+            installed_ms: 0.0,
+            previous_release_id: None,
+            previous_version: None,
+        };
+        let status = |installed: Vec<addonium_core::InstalledRelease>| {
+            let (clients, addons, mapping) = (&clients, &addons, &mapping);
+            async move {
+                let run = crate::check(
+                    clients,
+                    crate::CheckScope {
+                        game_folder: "_retail_",
+                        family: ClientFamily::Retail,
+                        addons,
+                        imported: &[],
+                        order: &addonium_core::DEFAULT_SOURCE_ORDER,
+                        mappings: std::slice::from_ref(mapping),
+                        installed: &installed,
+                    },
+                    &|_| {},
+                )
+                .await;
+                run.reviews[0].update.as_ref().map(|u| u.status)
+            }
+        };
+        assert_eq!(
+            status(vec![]).await,
+            Some(addonium_core::UpdateStatus::UpdateAvailable),
+            "by version text alone"
+        );
+        assert_eq!(
+            status(vec![record("r1-old")]).await,
+            Some(addonium_core::UpdateStatus::UpToDate)
+        );
+        assert_eq!(
+            status(vec![record("changed since")]).await,
+            Some(addonium_core::UpdateStatus::UpdateAvailable),
+            "the files changed since the install: the record no longer counts"
+        );
     }
 
     #[tokio::test]

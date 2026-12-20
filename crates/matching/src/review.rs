@@ -8,8 +8,8 @@
 use std::collections::HashMap;
 
 use addonium_core::{
-    AddonReview, Channel, CheckProgress, Confidence, ConfirmedSource, LocalStatus, Mapping,
-    Proposal, Source,
+    AddonReview, Channel, CheckProgress, Confidence, ConfirmedSource, InstalledRelease,
+    LocalStatus, Mapping, Proposal, Source,
 };
 use addonium_sources::Secret;
 use addonium_sources::curseforge::Curseforge;
@@ -260,6 +260,8 @@ pub struct CheckScope<'a> {
     pub order: &'a [Source],
     /// The game version's stored mappings.
     pub mappings: &'a [Mapping],
+    /// What Addonium installed in this game version (ADR-0013).
+    pub installed: &'a [InstalledRelease],
 }
 
 /// Checks a game version's addons: matches them, then fetches the releases of the confirmed
@@ -277,6 +279,7 @@ pub async fn check(
         imported,
         order,
         mappings,
+        installed,
     } = scope;
     let inputs: Vec<AddonInput> = addons.iter().map(|(a, _)| a.clone()).collect();
     let versions: HashMap<String, Option<String>> = addons
@@ -291,9 +294,16 @@ pub async fn check(
             .any(|m| m.addon == review.addon && crate::updates::can_fetch(clients, m.source));
         on_progress(CheckProgress { review, pending });
     };
-    let report =
+    let mut report =
         crate::match_addons_progressively(clients, family, &inputs, imported, order, &on_match)
             .await;
+    for found in &mut report.matches {
+        if found.local == LocalState::Unknown
+            && let Some(release) = installed_release(installed, &found.addon, &versions)
+        {
+            found.local = release;
+        }
+    }
     let mut reviews = reviews(&report.matches, mappings, order);
     // Only addons that were checked: ignored ones keep no update information.
     let prospective: Vec<Mapping> = prospective_mappings(game_folder, &reviews, mappings)
@@ -332,6 +342,26 @@ pub async fn check(
         }
     }
     CheckRun { reviews, failures }
+}
+
+/// What Addonium installed for `addon`, as the files' release, while its TOC still shows the
+/// version recorded right after the install. Sources without fingerprints (WoWInterface, GitHub,
+/// Tukui) get an exact answer this way.
+fn installed_release(
+    installed: &[InstalledRelease],
+    addon: &str,
+    versions: &HashMap<String, Option<String>>,
+) -> Option<LocalState> {
+    let record = installed.iter().find(|r| r.addon == addon)?;
+    let toc_version = versions.get(addon)?;
+    (record.toc_version.is_some() && *toc_version == record.toc_version).then(|| {
+        LocalState::Release {
+            source: record.source,
+            project_id: record.project_id.clone(),
+            release_id: record.release_id.clone(),
+            version: record.version.clone(),
+        }
+    })
 }
 
 impl Clients {
