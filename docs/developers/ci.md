@@ -46,6 +46,10 @@ Notes:
   `ui/dist/index.html` instead of a real UI build.
 - **Toolchain:** `rust-toolchain.toml` pins the exact Rust version; `rustup` installs it in CI and
   locally on first use. Node comes from `.nvmrc`, docs tooling from `docs/requirements.txt`.
+- **No npm install scripts:** the UI job runs `npm ci --ignore-scripts`, so a compromised package
+  can't run code at install time. The only package with an install script is `fsevents`, which is
+  optional and macOS-only. A new dependency that needs its install script would have to be
+  reviewed and the flag reconsidered.
 - Superseded runs on the same branch are cancelled; workflows get read-only repository access.
 
 ## Release workflow
@@ -56,11 +60,13 @@ what the script checks and the secrets it uses are in [Signing](signing.md#relea
 
 | Trigger | Job | What it does |
 |---|---|---|
-| A pushed `v*` tag | `macOS: build, sign, notarize` | Builds on `macos-15` (Apple Silicon), signs, notarizes, staples, verifies, creates a **draft** release |
+| A pushed `v*` tag | `macOS: build, sign, notarize` | Builds on `macos-15` (Apple Silicon), signs, notarizes, staples, verifies, then publishes the release and runs the website's deploy workflow, so the updater manifest lists it (ADR-0008) |
 | Manual run (Actions → Release → Run workflow), mode `rehearse` | the same job | The same build and checks, no release: tests the setup |
-| A release is published | `Redeploy addonium.app` | Runs the website's deploy workflow, so the updater manifest lists the release (ADR-0008) |
 
-**The `release` environment** guards every job:
+A release needs one approval: publishing and the website deploy run in the approved job, after
+every check passed.
+
+**The `release` environment** guards the job:
 
 - **Approval:** the maintainer approves each run (Review deployments). Self-review is allowed,
   since there's one maintainer.
@@ -70,12 +76,11 @@ what the script checks and the secrets it uses are in [Signing](signing.md#relea
 - **Secrets and variables** by name: see the inventory in [Signing](signing.md#secrets-inventory).
 
 Hardening: actions pinned to commit SHAs, `persist-credentials: false`, read-only token except
-for creating the release (`contents: write`), no build caches, secrets passed only to the step
+for creating and publishing the release (`contents: write`), no build caches, secrets passed only to the step
 that needs them, never echoed (the script never traces), and the certificate kept in a temporary
 keychain deleted at the end of the job. Review the logs whenever the workflow changes.
 
-A tag runs the workflow file as it is at the tagged commit; a published release runs it as it is
-on `main`.
+A tag runs the workflow file as it is at the tagged commit.
 
 ## Documentation site
 
@@ -118,3 +123,5 @@ Secrets are caught in two places:
 
 Third-party actions are pinned to full commit SHAs with the release tag in a comment, for example
 `actions/checkout@<sha> # v7.0.1`. Dependabot (`github-actions` ecosystem) proposes updates weekly.
+For every ecosystem (cargo, npm, actions) it waits 7 days after a release before proposing it, so a
+malicious release is usually found and pulled first. Security updates aren't delayed.

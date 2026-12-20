@@ -12,6 +12,7 @@
 use std::path::Path;
 
 use addonium_core::{Mapping, Source, UpdateProgress};
+use addonium_install::keep::KeptRelease;
 use addonium_install::{Installed, Plan, Stage};
 use addonium_sources::Release;
 use addonium_sources::download::Downloader;
@@ -35,6 +36,8 @@ pub struct UpdateItem {
     /// Whether folders the new release no longer has may go to the Trash: the user agreed, or
     /// Addonium installed the current folders from this source itself.
     pub remove_dropped: bool,
+    /// Keep the version being replaced, as this release, for rolling back (#177).
+    pub keep: Option<KeptRelease>,
 }
 
 /// A finished update.
@@ -98,10 +101,10 @@ pub struct Previous {
     pub version: String,
 }
 
-/// Rolls one addon back to `previous`, a release Addonium installed before (spec §6.2): it's
-/// downloaded again from the confirmed source, since nothing large is kept locally (ADR-0013).
-/// If the source no longer lists that release, nothing changes. `on_progress` hears about it as
-/// it goes.
+/// Rolls one addon back to `previous`, a release Addonium installed before (spec §6.2). A kept
+/// copy of it (#177, ADR-0014) is put back without downloading; otherwise it's downloaded again
+/// from the confirmed source. If the source no longer lists that release, nothing changes.
+/// `on_progress` hears about it as it goes.
 ///
 /// # Errors
 ///
@@ -115,6 +118,39 @@ pub async fn roll_back(
     on_progress: &(dyn Fn(UpdateProgress) + Sync),
 ) -> Result<Updated, NotUpdated> {
     let source = item.mapping.source;
+    let mapping = &item.mapping;
+    if addonium_install::keep::kept(addons_dir, &item.addon).is_some_and(|k| {
+        k.release.source == source
+            && k.release.project_id == mapping.project_id
+            && k.release.release_id == previous.release_id
+    }) {
+        on_progress(UpdateProgress::Installing {
+            addon: item.addon.clone(),
+        });
+        let result = addonium_install::restore_kept(
+            addons_dir,
+            &item.addon,
+            &item.folders,
+            Some(family),
+            item.keep.as_ref(),
+            None,
+        )
+        .map(|(release, installed)| Updated {
+            addon: item.addon.clone(),
+            source,
+            project_id: mapping.project_id.clone(),
+            release_id: release.release_id,
+            version: release.version,
+            installed,
+        })
+        .map_err(|e| NotUpdated {
+            addon: item.addon.clone(),
+            message: e.to_string(),
+            would_remove: vec![],
+        });
+        report(&result, on_progress);
+        return result;
+    }
     let pick = |releases: &[Release]| -> Result<Release, String> {
         releases
             .iter()
@@ -269,6 +305,7 @@ async fn install_one(
             auth: auth.as_ref(),
             remove_dropped: item.remove_dropped,
             trash: None,
+            keep: item.keep.as_ref(),
         },
         &progress,
     )
@@ -349,6 +386,7 @@ mod tests {
             addon: "ExampleMapPins".into(),
             folders: vec!["ExampleMapPins".into(), "ExampleMapPins_Old".into()],
             remove_dropped: false,
+            keep: None,
             mapping: Mapping {
                 game_folder: "_retail_".into(),
                 addon: "ExampleMapPins".into(),
@@ -451,6 +489,74 @@ mod tests {
                 version: "2.4.0".into()
             })
         );
+    }
+
+    /// A kept copy of the previous release (#177) is put back without asking any source: every
+    /// client here is off. The version rolled back from is kept in turn.
+    #[tokio::test]
+    async fn rolling_back_to_a_kept_copy_needs_no_source() {
+        use addonium_install::keep::{KEPT, Kept};
+        let clients = Clients {
+            curseforge: None,
+            wago: None,
+            wowinterface: None,
+            github: None,
+            tukui: None,
+        };
+        let dir = addons_dir();
+        let kept_dir = dir.path().join(KEPT).join("ExampleMapPins");
+        let old = kept_dir.join("folders/ExampleMapPins");
+        std::fs::create_dir_all(&old).expect("mkdir");
+        std::fs::write(old.join("ExampleMapPins.toc"), "## Version: 0.9\n").expect("write");
+        let kept = Kept {
+            release: KeptRelease {
+                source: Source::Wowinterface,
+                project_id: item().mapping.project_id,
+                release_id: "r-0.9".to_owned(),
+                version: "0.9".to_owned(),
+            },
+            folders: vec!["ExampleMapPins".to_owned()],
+        };
+        std::fs::write(
+            kept_dir.join("kept.json"),
+            serde_json::to_vec(&kept).expect("json"),
+        )
+        .expect("write");
+        let current = KeptRelease {
+            source: Source::Wowinterface,
+            project_id: item().mapping.project_id,
+            release_id: "r-1.0".to_owned(),
+            version: "1.0".to_owned(),
+        };
+        let mut rolling = item();
+        rolling.keep = Some(current.clone());
+        rolling.remove_dropped = true;
+        let downloader = Downloader::for_local_tests().expect("downloader");
+        let done = roll_back(
+            &clients,
+            &downloader,
+            dir.path(),
+            ClientFamily::Retail,
+            (
+                &rolling,
+                &Previous {
+                    release_id: "r-0.9".to_owned(),
+                    version: "0.9".to_owned(),
+                },
+            ),
+            &|_| {},
+        )
+        .await
+        .expect("rolled back");
+        assert_eq!(done.version, "0.9");
+        assert_eq!(done.release_id, "r-0.9");
+        assert_eq!(done.installed.toc_version.as_deref(), Some("0.9"));
+        assert_eq!(
+            done.installed.kept_dropped,
+            vec!["ExampleMapPins_Old".to_owned()]
+        );
+        let now_kept = addonium_install::keep::kept(dir.path(), "ExampleMapPins").expect("kept");
+        assert_eq!(now_kept.release, current);
     }
 
     #[tokio::test]
@@ -568,6 +674,7 @@ mod tests {
             addon: "ExampleBossTimers".into(),
             folders: vec!["ExampleBossTimers".into()],
             remove_dropped: true,
+            keep: None,
             mapping: Mapping {
                 game_folder: "_retail_".into(),
                 addon: "ExampleBossTimers".into(),

@@ -9,6 +9,8 @@
     removeSourceKey,
     saveSourceKey,
     setSourceEnabled,
+    setSourceKeepPrevious,
+    keptPreviousBytes,
     setSourceOrder,
     sourceSetup,
     type HelpTopic,
@@ -131,6 +133,33 @@
       (replacing || (!current.hasKey && (current.key === 'required' || addingKey))),
   )
   /** Whether the on/off switch is shown: always, unless a required key is still missing. */
+  /** Disk space the kept previous versions of the shown source use, once known. */
+  let keptBytes = $state<number | null>(null)
+  $effect(() => {
+    const source = current?.source
+    const keeping = current?.keepPrevious === true
+    keptBytes = null
+    if (!source || !keeping) return
+    let stale = false
+    keptPreviousBytes(source)
+      .then((n) => {
+        if (!stale) keptBytes = n
+      })
+      .catch(() => {
+        // The size is a nicety; the setting works without it.
+      })
+    return () => {
+      stale = true
+    }
+  })
+
+  const sizeText = (n: number) =>
+    n < 1024 * 1024
+      ? `${String(Math.max(1, Math.round(n / 1024)))} KB`
+      : n < 1024 * 1024 * 1024
+        ? `${String(Math.round(n / (1024 * 1024)))} MB`
+        : `${(n / (1024 * 1024 * 1024)).toFixed(1)} GB`
+
   const showingToggle = $derived(
     current !== undefined &&
       current.available &&
@@ -345,6 +374,30 @@
           />
           Use {about.name}
         </label>
+      {/if}
+
+      {#if current.keepPrevious !== null && current.enabled}
+        <label class="toggle keep">
+          <input
+            type="checkbox"
+            checked={current.keepPrevious}
+            disabled={busy}
+            onchange={(e) => {
+              const on = e.currentTarget.checked
+              void run(
+                () => setSourceKeepPrevious(current.source, on),
+                on ? undefined : 'Kept versions deleted.',
+              )
+            }}
+          />
+          Keep the previous version for rollback
+        </label>
+        <p class="private">
+          {about.name} only offers each addon’s newest release. To let you roll an addon back, Addonium
+          can keep a copy of the version each update replaces. That uses extra disk space: about as much
+          again as those addons{#if keptBytes !== null && keptBytes > 0}, {sizeText(keptBytes)} right
+            now{/if}. Turning this off deletes the kept copies; your addons stay as they are.
+        </p>
       {/if}
 
       {#if current.available && current.key === 'optional' && !current.hasKey && !addingKey}
@@ -586,6 +639,10 @@
     align-items: center;
     gap: 8px;
     font-weight: 500;
+  }
+
+  .toggle.keep {
+    margin-top: 14px;
   }
 
   .field {

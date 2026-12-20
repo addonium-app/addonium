@@ -20,6 +20,7 @@
 
 pub mod backup;
 mod extract;
+pub mod keep;
 pub mod remove;
 mod swap;
 mod verify;
@@ -100,6 +101,10 @@ pub struct Plan<'a> {
     /// Moves a dropped folder to the Trash: [`remove::to_trash`] when `None` (tests pass a
     /// stand-in).
     pub trash: Option<fn(&Path) -> std::io::Result<()>>,
+    /// Keep the version being replaced, as this release, for rolling back (#177): set when the
+    /// user keeps previous versions for the source and Addonium installed the current folders.
+    /// Folders the release drops are then kept with it instead of going to the Trash.
+    pub keep: Option<&'a keep::KeptRelease>,
 }
 
 /// How far an install got, for progress display.
@@ -122,6 +127,10 @@ pub struct Installed {
     pub dropped: Vec<String>,
     /// Dropped folders that couldn't be moved to the Trash: still in `AddOns`.
     pub left_in_place: Vec<String>,
+    /// Whether the replaced version was kept for rolling back ([`Plan::keep`]).
+    pub kept: bool,
+    /// Folders the release no longer has, kept with the previous version.
+    pub kept_dropped: Vec<String>,
 }
 
 /// Downloads, verifies and installs `plan.release` over the addon's current folders.
@@ -162,11 +171,12 @@ async fn install_with(
         if !dropped.is_empty() && !plan.remove_dropped {
             return Err(InstallError::WouldRemove { folders: dropped });
         }
-        // Dropped folders stay out of the swap; they go to the Trash once it succeeded.
-        let kept: Vec<String> = plan
+        // Dropped folders stay out of the swap and go to the Trash once it succeeded, unless the
+        // previous version is kept: then they're kept with it.
+        let swapped: Vec<String> = plan
             .current
             .iter()
-            .filter(|c| !dropped.contains(c))
+            .filter(|c| plan.keep.is_some() || !dropped.contains(c))
             .cloned()
             .collect();
         // A poisoned lock only means another install panicked; the disk state is still checked.
@@ -177,7 +187,7 @@ async fn install_with(
         if !conflicts.is_empty() {
             return Err(InstallError::Conflict { folders: conflicts });
         }
-        match swap::swap(plan.addons_dir, &op, &kept, &folders, hook) {
+        match swap::swap(plan.addons_dir, &op, &swapped, &folders, hook) {
             Ok(()) => Ok((folders, dropped)),
             Err(swap::SwapStop::Failed(e)) => Err(e),
             // Only tests crash on purpose; leave everything for `recover`.
@@ -190,19 +200,18 @@ async fn install_with(
     .await;
     match result {
         Ok((folders, dropped)) => {
-            op.discard();
             let main = main_folder(&folders, plan.current_main);
             let toc_version = toc_version(&plan.addons_dir.join(&main), &main, plan.family);
             let trash = plan.trash.unwrap_or(remove::to_trash);
-            let (moved, left_in_place) = dropped
-                .into_iter()
-                .partition(|name| trash(&plan.addons_dir.join(name)).is_ok());
+            let after = set_aside(plan.addons_dir, op, &main, plan.keep, dropped, trash);
             Ok(Installed {
                 folders,
                 main,
                 toc_version,
-                dropped: moved,
-                left_in_place,
+                dropped: after.trashed,
+                left_in_place: after.left_in_place,
+                kept: after.kept,
+                kept_dropped: after.kept_dropped,
             })
         }
         Err(e) => {
@@ -212,6 +221,160 @@ async fn install_with(
             Err(e)
         }
     }
+}
+
+/// What happened to the replaced version after a swap.
+struct SetAside {
+    kept: bool,
+    kept_dropped: Vec<String>,
+    trashed: Vec<String>,
+    left_in_place: Vec<String>,
+}
+
+/// After a successful swap: commits it, then keeps the replaced version (`op`'s `old/`) as
+/// `keep` when asked, and moves `dropped` folders to the Trash unless they were kept. The
+/// operation folder is deleted at the end.
+///
+/// The swap is committed (its journal deleted) before anything leaves `old/`, so a crash from
+/// here on never makes `recover` undo the finished swap with half of the old version.
+fn set_aside(
+    addons_dir: &Path,
+    op: swap::Operation,
+    main: &str,
+    keep: Option<&keep::KeptRelease>,
+    dropped: Vec<String>,
+    trash: fn(&Path) -> std::io::Result<()>,
+) -> SetAside {
+    let old = op.dir.join("old");
+    let kept = keep.is_some_and(|release| {
+        op.commit().is_ok() && {
+            let names: Vec<String> = std::fs::read_dir(&old)
+                .map(|entries| {
+                    let mut names: Vec<String> = entries
+                        .flatten()
+                        .filter_map(|e| e.file_name().to_str().map(str::to_owned))
+                        .collect();
+                    names.sort();
+                    names
+                })
+                .unwrap_or_default();
+            !names.is_empty() && keep::keep(addons_dir, main, release.clone(), &old, &names).is_ok()
+        }
+    });
+    let mut out = SetAside {
+        kept,
+        kept_dropped: Vec::new(),
+        trashed: Vec::new(),
+        left_in_place: Vec::new(),
+    };
+    for name in dropped {
+        if kept {
+            out.kept_dropped.push(name);
+            continue;
+        }
+        // Not kept: a dropped folder is in `old/` if keeping was tried, else still in `AddOns`.
+        let in_old = old.join(&name);
+        let path = if in_old.exists() {
+            in_old
+        } else {
+            addons_dir.join(&name)
+        };
+        if trash(&path).is_ok() {
+            out.trashed.push(name);
+        } else {
+            // Back into `AddOns` rather than deleted with the operation folder.
+            if path.starts_with(&old) {
+                let _ = std::fs::rename(&path, addons_dir.join(&name));
+            }
+            out.left_in_place.push(name);
+        }
+    }
+    op.discard();
+    out
+}
+
+/// Puts `addon`'s kept copy (its previous version) back in place of its `current` folders,
+/// without downloading (#177). The replaced version is kept in turn as `keep_current`, so
+/// rolling back again goes forward; without it, folders the kept copy lacks go to the Trash.
+///
+/// # Errors
+///
+/// When there's no kept copy, its folders would replace another addon's, or the swap fails.
+/// The addon is then as it was, and the kept copy is still there.
+pub fn restore_kept(
+    addons_dir: &Path,
+    addon: &str,
+    current: &[String],
+    family: Option<ClientFamily>,
+    keep_current: Option<&keep::KeptRelease>,
+    trash: Option<fn(&Path) -> std::io::Result<()>>,
+) -> Result<(keep::KeptRelease, Installed), InstallError> {
+    let op = swap::Operation::create(addons_dir)?;
+    let _guard = SWAP_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let kept = match keep::take(addons_dir, addon, &op.new_dir()) {
+        Ok(kept) => kept,
+        Err(e) => {
+            op.discard();
+            return Err(e);
+        }
+    };
+    let give_back = |op: swap::Operation, kept: &keep::Kept| {
+        let _ = keep::keep(
+            addons_dir,
+            addon,
+            kept.release.clone(),
+            &op.new_dir(),
+            &kept.folders,
+        );
+        op.discard();
+    };
+    let folders = kept.folders.clone();
+    let conflicts = outside_the_addon(addons_dir, current, &folders);
+    if !conflicts.is_empty() {
+        give_back(op, &kept);
+        return Err(InstallError::Conflict { folders: conflicts });
+    }
+    let dropped = dropped_folders(current, &folders);
+    let swapped: Vec<String> = current
+        .iter()
+        .filter(|c| keep_current.is_some() || !dropped.contains(c))
+        .cloned()
+        .collect();
+    if let Err(stop) = swap::swap(addons_dir, &op, &swapped, &folders, &|_| swap::Fault::None) {
+        give_back(op, &kept);
+        return Err(match stop {
+            swap::SwapStop::Failed(e) => e,
+            swap::SwapStop::Crashed => {
+                InstallError::io("restoring", &std::io::Error::other("interrupted"))
+            }
+        });
+    }
+    let main = main_folder(&folders, Some(addon));
+    let toc_version = toc_version(&addons_dir.join(&main), &main, family);
+    let after = set_aside(
+        addons_dir,
+        op,
+        &main,
+        keep_current,
+        dropped,
+        trash.unwrap_or(remove::to_trash),
+    );
+    let mut folders = folders;
+    folders.sort();
+    Ok((
+        kept.release,
+        Installed {
+            folders,
+            main,
+            toc_version,
+            dropped: after.trashed,
+            left_in_place: after.left_in_place,
+            kept: after.kept,
+            kept_dropped: after.kept_dropped,
+        },
+    ))
 }
 
 /// The addon's `current` folders that the release's `folders` don't include.
@@ -288,6 +451,12 @@ async fn download(
         .await?;
     file.sync_all()
         .map_err(|e| InstallError::io("saving the download", &e))
+}
+
+/// Whether `name` is a plain addon folder name: one path component that isn't hidden, so joining
+/// it to a folder can't leave that folder. Names read back from disk are checked with it.
+pub(crate) fn is_folder_name(name: &str) -> bool {
+    !name.is_empty() && !name.starts_with('.') && !name.contains(['/', '\\', '\0'])
 }
 
 /// Release folders that already exist in `addons_dir` but aren't one of the addon's `current`
@@ -466,6 +635,7 @@ mod tests {
                 auth: None,
                 remove_dropped: true,
                 trash: Some(fake_trash),
+                keep: None,
             },
             &|s| stages.lock().expect("lock").push(s),
         )
@@ -479,6 +649,8 @@ mod tests {
                 toc_version: Some("2.0".to_owned()),
                 dropped: vec!["Meters_Old".to_owned()],
                 left_in_place: vec![],
+                kept: false,
+                kept_dropped: vec![],
             }
         );
         assert_eq!(
@@ -516,6 +688,7 @@ mod tests {
                 auth: None,
                 remove_dropped: true,
                 trash: Some(fake_trash),
+                keep: None,
             },
             &|_| {},
             hook,
@@ -640,6 +813,7 @@ mod tests {
                                 auth: None,
                                 remove_dropped: true,
                                 trash: Some(fake_trash),
+                                keep: None,
                             },
                             &|_| {},
                         ))
@@ -680,6 +854,7 @@ mod tests {
                     auth: None,
                     remove_dropped: true,
                     trash: Some(fake_trash),
+                    keep: None,
                 },
                 &|_| {},
             )
@@ -713,6 +888,7 @@ mod tests {
             auth: None,
             remove_dropped,
             trash: Some(trash),
+            keep: None,
         };
         let current = current();
         let err = install(
@@ -762,6 +938,122 @@ mod tests {
         assert_eq!(
             std::fs::read(w.addons.join("Meters/Meters.toc")).expect("new"),
             b"## Version: 2.0\n"
+        );
+    }
+
+    /// With keeping on (#177), an update keeps the whole replaced version, dropped folders
+    /// included, and restoring it swaps the two versions, so restoring again goes forward.
+    #[tokio::test]
+    async fn keeps_the_previous_version_and_restores_it_both_ways() {
+        let w = world(RELEASE).await;
+        let release = release(Some(format!("{}/f.zip", w.server.uri())), &w.bytes);
+        let downloader = Downloader::for_local_tests().expect("downloader");
+        let v1 = keep::KeptRelease {
+            source: addonium_core::Source::Wago,
+            project_id: "1".to_owned(),
+            release_id: "10".to_owned(),
+            version: "1.0".to_owned(),
+        };
+        let current = current();
+        let done = install(
+            &downloader,
+            Plan {
+                addons_dir: &w.addons,
+                release: &release,
+                current: &current,
+                current_main: Some("Meters"),
+                family: None,
+                auth: None,
+                remove_dropped: true,
+                trash: Some(fake_trash),
+                keep: Some(&v1),
+            },
+            &|_| {},
+        )
+        .await
+        .expect("installs");
+        assert!(done.kept);
+        assert_eq!(
+            done.dropped,
+            Vec::<String>::new(),
+            "nothing went to the Trash"
+        );
+        assert_eq!(done.kept_dropped, vec!["Meters_Old".to_owned()]);
+        assert!(!w.addons.join("Meters_Old").exists());
+        assert!(
+            !w.addons.join(".addonium").exists(),
+            "staging is cleaned up"
+        );
+        let k = keep::kept(&w.addons, "Meters").expect("kept");
+        assert_eq!(k.release, v1);
+        assert_eq!(k.folders, current);
+
+        // Back to 1.0, keeping 2.0.
+        let v2 = keep::KeptRelease {
+            release_id: "11".to_owned(),
+            version: "2.0".to_owned(),
+            ..v1.clone()
+        };
+        let now = done.folders.clone();
+        let (restored, back) =
+            restore_kept(&w.addons, "Meters", &now, None, Some(&v2), Some(fake_trash))
+                .expect("restored");
+        assert_eq!(restored, v1);
+        assert_eq!(back.folders, current);
+        assert_eq!(back.toc_version.as_deref(), Some("1.0"));
+        assert_eq!(back.kept_dropped, vec!["Meters_Config".to_owned()]);
+        assert!(w.addons.join("Meters_Old/Meters_Old.toc").exists());
+        assert!(!w.addons.join("Meters_Config").exists());
+        assert_eq!(keep::kept(&w.addons, "Meters").expect("kept").release, v2);
+
+        // And forward again.
+        let (restored, forward) = restore_kept(
+            &w.addons,
+            "Meters",
+            &current,
+            None,
+            Some(&v1),
+            Some(fake_trash),
+        )
+        .expect("restored");
+        assert_eq!(restored, v2);
+        assert_eq!(forward.toc_version.as_deref(), Some("2.0"));
+        assert!(w.addons.join("Meters_Config/Meters_Config.toc").exists());
+        assert_eq!(keep::kept(&w.addons, "Meters").expect("kept").release, v1);
+        assert!(
+            w.addons.join("Other/Other.toc").exists(),
+            "other addons untouched"
+        );
+        assert!(!w.addons.join(".addonium").exists());
+    }
+
+    /// Restoring onto another addon's folder is refused, and the kept copy stays.
+    #[tokio::test]
+    async fn restoring_over_another_addon_changes_nothing() {
+        let w = world(RELEASE).await;
+        let staging = w.addons.join(".addonium/t/old");
+        std::fs::create_dir_all(staging.join("Other")).expect("mkdir");
+        let v1 = keep::KeptRelease {
+            source: addonium_core::Source::Wago,
+            project_id: "1".to_owned(),
+            release_id: "10".to_owned(),
+            version: "1.0".to_owned(),
+        };
+        keep::keep(&w.addons, "Meters", v1, &staging, &["Other".to_owned()]).expect("kept");
+        let err = restore_kept(
+            &w.addons,
+            "Meters",
+            &current(),
+            None,
+            None,
+            Some(fake_trash),
+        )
+        .expect_err("refused");
+        assert!(matches!(err, InstallError::Conflict { .. }), "{err:?}");
+        assert!(keep::kept(&w.addons, "Meters").is_some());
+        assert_eq!(
+            std::fs::read(w.addons.join("Meters/Meters.toc")).expect("old"),
+            b"## Version: 1.0\n"
         );
     }
 

@@ -34,6 +34,8 @@ pub enum SetupError {
     Unavailable(&'static str),
     #[error("{0} doesn't use a key.")]
     NoKey(&'static str),
+    #[error("{0} lists older releases, so rolling back downloads them; nothing needs keeping.")]
+    KeepNotNeeded(&'static str),
     #[error("Couldn't save the setting: {0}")]
     Store(#[from] StoreError),
 }
@@ -47,6 +49,17 @@ pub fn display_name(source: Source) -> &'static str {
         Source::Wowinterface => "WoWInterface",
         Source::Github => "GitHub",
         Source::Tukui => "Tukui",
+    }
+}
+
+/// Whether the source lists a project's older releases, so rolling back can download one again.
+/// Wago lists the newest release per channel, WoWInterface and Tukui only the current one: rolling
+/// back on those needs a kept copy (#177, ADR-0014).
+#[must_use]
+pub fn lists_older_releases(source: Source) -> bool {
+    match source {
+        Source::Curseforge | Source::Github => true,
+        Source::Wago | Source::Wowinterface | Source::Tukui => false,
     }
 }
 
@@ -77,6 +90,7 @@ fn explain(source: Source, error: &SourceError) -> String {
 pub fn states(store: &Store) -> Result<Vec<SourceState>, SetupError> {
     let enabled = store.enabled_sources()?;
     let with_keys = store.sources_with_keys()?;
+    let keep = store.keep_previous_sources()?;
     store
         .source_order()?
         .into_iter()
@@ -92,6 +106,7 @@ pub fn states(store: &Store) -> Result<Vec<SourceState>, SetupError> {
                 has_key: source.key_requirement() != KeyRequirement::None
                     && with_keys.contains(&source),
                 available: source.available(),
+                keep_previous: (!lists_older_releases(source)).then(|| keep.contains(&source)),
             })
         })
         .collect()
@@ -258,6 +273,26 @@ pub fn set_enabled(store: &Store, source: Source, enabled: bool) -> Result<(), S
         sources.push(source);
     }
     store.set_enabled_sources(&sources)?;
+    Ok(())
+}
+
+/// Turns keeping previous versions for rolling back on or off for a source (#177). Only sources
+/// that don't list older releases offer it. Deleting kept copies when it's turned off is the
+/// caller's job (they're in each game version's `AddOns`).
+///
+/// # Errors
+///
+/// When the source lists older releases, or on a database error.
+pub fn set_keep_previous(store: &Store, source: Source, keep: bool) -> Result<(), SetupError> {
+    if lists_older_releases(source) {
+        return Err(SetupError::KeepNotNeeded(display_name(source)));
+    }
+    let mut sources = store.keep_previous_sources()?;
+    sources.retain(|s| *s != source);
+    if keep {
+        sources.push(source);
+    }
+    store.set_keep_previous_sources(&sources)?;
     Ok(())
 }
 
