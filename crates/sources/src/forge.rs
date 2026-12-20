@@ -15,7 +15,7 @@ use addonium_toc::ClientFamily;
 use serde::Deserialize;
 
 use crate::Channel;
-use crate::model::Release;
+use crate::model::{FileHash, Release};
 
 /// A file uploaded to a release.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -25,6 +25,8 @@ pub(crate) struct Asset {
     pub name: String,
     /// Where to download it (without a key).
     pub url: String,
+    pub size: Option<u64>,
+    pub hash: Option<FileHash>,
 }
 
 /// A release on a forge, in forge-independent terms.
@@ -226,6 +228,8 @@ pub(crate) fn to_release(
         game_versions,
         // Forges don't list a file's folders.
         modules: Vec::new(),
+        size: asset.size,
+        hash: asset.hash.clone(),
     }
 }
 
@@ -238,6 +242,8 @@ mod tests {
             id: name.to_owned(),
             name: name.to_owned(),
             url: format!("https://example.invalid/{name}"),
+            size: None,
+            hash: None,
         }
     }
 

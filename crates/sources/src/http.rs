@@ -67,7 +67,7 @@ pub struct Http {
 // We use it deliberately: it's the provider the Tauri updater installs (one shared crypto stack),
 // and the alternative (aws-lc-rs) adds a large C build. Revisit with ADR-0010's follow-up.
 #[allow(deprecated)]
-fn ensure_crypto_provider() {
+pub(crate) fn ensure_crypto_provider() {
     if rustls::crypto::CryptoProvider::get_default().is_none() {
         let _ = rustls::crypto::ring::default_provider().install_default();
     }

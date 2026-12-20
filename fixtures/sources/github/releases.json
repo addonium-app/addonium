@@ -21,6 +21,7 @@
     "published_at": "2026-12-11T14:40:00Z",
     "assets": [
       { "id": 3001, "name": "Meters-v3.0.0.zip", "state": "uploaded", "size": 120000,
+        "digest": "sha256:abababababababababababababababababababababababababababababababab",
         "browser_download_url": "{web}/example/meters/releases/download/v3.0.0/Meters-v3.0.0.zip" },
       { "id": 3002, "name": "Meters-v3.0.0-classic.zip", "state": "uploaded", "size": 110000,
         "browser_download_url": "{web}/example/meters/releases/download/v3.0.0/Meters-v3.0.0-classic.zip" },
