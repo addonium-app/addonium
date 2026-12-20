@@ -91,7 +91,8 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-      - run: npm ci
+      # No install scripts: only fsevents has one, and it's optional and macOS-only.
+      - run: npm ci --ignore-scripts
       - run: npm run lint
       - run: npm run check
       - run: npm run build -w ui
