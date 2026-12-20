@@ -276,6 +276,8 @@ impl SourceClient for Wowinterface {
                     fingerprint: None,
                 })
                 .collect(),
+            size: None,
+            hash: None,
         }])
     }
 }

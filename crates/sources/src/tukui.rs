@@ -196,6 +196,8 @@ impl SourceClient for Tukui {
                     fingerprint: None,
                 })
                 .collect(),
+            size: None,
+            hash: None,
         }])
     }
 }

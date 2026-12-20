@@ -10,6 +10,7 @@
 //! - Calls happen only because the user asked (hard rule 8).
 
 pub mod curseforge;
+pub mod download;
 mod error;
 mod forge;
 pub mod github;
@@ -32,7 +33,7 @@ pub use keychain::{
     BUNDLE_ACCOUNT, BundledStore, KEYCHAIN_SERVICE, MemoryStore, SecretStore, SecretStoreError,
     Vault, account, validate_key,
 };
-pub use model::{Distribution, Module, Project, Release};
+pub use model::{Distribution, FileHash, HashAlgorithm, Module, Project, Release};
 pub use secret::{Secret, redact};
 pub use time::rfc3339_ms;
 

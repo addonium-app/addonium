@@ -471,6 +471,8 @@ impl WireRelease {
             download_url: link,
             game_versions,
             modules: modules.to_vec(),
+            size: None,
+            hash: None,
         }
     }
 }

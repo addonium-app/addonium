@@ -325,6 +325,40 @@ be read is reported, and the others still count. Other managers follow (#145).
 
 Run it against a real install with the opt-in `live_matching` test (see [Testing](testing.md)).
 
+## Installing
+
+`addonium-install` installs a release over an addon's folders atomically (ADR-0013). The app's
+entry points are `install(downloader, plan, progress)` and `recover(addons_dir)`.
+
+1. **Download** with `addonium_sources::download::Downloader`, never a source client. It has no
+   key, allows HTTPS only (redirects included), counts bytes as they arrive against a cap, and
+   leaves URLs out of error messages. The file goes to `AddOns/.addonium/<op>/download.zip`.
+2. **Verify** the size and hash the source lists. `Release` carries `size` and `hash`:
+   CurseForge's `fileLength` and SHA-1, GitHub's asset `size` and `sha256:` digest.
+3. **Extract** into `new/`:
+   - Absolute paths, `..`, symlinks, and names that differ only in case are refused.
+   - Entries and unpacked bytes are capped.
+   - Every top-level folder must hold its own TOC. One wrapper folder is unwrapped.
+   - Loose files, `__MACOSX` and dot-folders are dropped.
+4. **Refuse conflicts:** a release folder that already exists in AddOns but isn't one of the
+   addon's current folders stops the install. Folders are compared by identity on disk (device
+   and inode), not by name, because macOS volumes ignore case and Unicode normalisation.
+5. **Swap** under `journal.json`:
+   - The addon's current folders, and existing folders the release also has, move to `old/`.
+   - The release's folders move in.
+   - An error undoes the moves in reverse.
+6. **Clean up** the operation folder. Then read the main folder's `## Version` (`Installed`).
+   The main folder is the current one if it's still there, otherwise the folder the others are
+   named after.
+
+`recover` runs at startup:
+- Operations with a journal get their `old/` folders moved back, and release folders that didn't
+  exist before are removed.
+- Operations without one never started swapping and are deleted.
+
+Tests inject a failure or a simulated crash at every step and check that the old folders are
+byte-identical afterwards (after `recover`, for crashes).
+
 ## Source keys
 
 API keys for sources (CurseForge, Wago, GitHub) live **only in the operating system's credential

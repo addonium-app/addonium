@@ -1110,6 +1110,8 @@ mod tests {
                     fingerprint: Some(*fp),
                 })
                 .collect(),
+            size: None,
+            hash: None,
         }
     }
 

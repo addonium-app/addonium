@@ -12,7 +12,7 @@ use reqwest::header::HeaderName;
 use serde::Deserialize;
 
 use crate::forge::{self, Asset, ForgeRelease, Manifest};
-use crate::model::{Distribution, Project, Release};
+use crate::model::{Distribution, FileHash, HashAlgorithm, Project, Release};
 use crate::time::rfc3339_ms;
 use crate::{Http, Policy, Secret, Source, SourceClient, SourceError};
 
@@ -211,6 +211,11 @@ struct WireAsset {
     browser_download_url: String,
     #[serde(default)]
     state: Option<String>,
+    #[serde(default)]
+    size: Option<u64>,
+    /// `sha256:<hex>`, on assets uploaded since mid-2025.
+    #[serde(default)]
+    digest: Option<String>,
 }
 
 impl WireRelease {
@@ -229,6 +234,12 @@ impl WireRelease {
                     id: a.id.to_string(),
                     name: a.name,
                     url: a.browser_download_url,
+                    size: a.size.filter(|s| *s > 0),
+                    hash: a
+                        .digest
+                        .as_deref()
+                        .and_then(|d| d.strip_prefix("sha256:"))
+                        .and_then(|hex| FileHash::new(HashAlgorithm::Sha256, hex)),
                 })
                 .collect(),
         }
@@ -333,6 +344,13 @@ mod tests {
         assert_eq!(newest.game_versions, vec!["12.1.0", "5.5.1"]);
         assert_eq!(newest.channel, Channel::Stable);
         assert_eq!(newest.id, "3001");
+        assert_eq!(newest.size, Some(120_000));
+        assert_eq!(
+            newest.hash,
+            FileHash::new(HashAlgorithm::Sha256, &"ab".repeat(32)),
+            "from the asset's digest"
+        );
+        assert_eq!(retail[1].hash, None, "older uploads have no digest");
         assert_eq!(
             newest.download_url,
             Some(format!(

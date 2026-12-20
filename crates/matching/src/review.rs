@@ -600,6 +600,8 @@ mod tests {
             download_url: Some("https://example.invalid/a.zip".to_owned()),
             game_versions: vec![],
             modules: vec![],
+            size: None,
+            hash: None,
         }]
     }
 

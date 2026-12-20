@@ -15,7 +15,7 @@ use addonium_toc::ClientFamily;
 use reqwest::header::HeaderName;
 use serde::Deserialize;
 
-use crate::model::{Distribution, Module, Project, Release};
+use crate::model::{Distribution, FileHash, HashAlgorithm, Module, Project, Release};
 use crate::time::rfc3339_ms;
 use crate::{Channel, Http, Policy, Secret, Source, SourceClient, SourceError};
 
@@ -354,6 +354,17 @@ struct WireFile {
     modules: Vec<WireModule>,
     #[serde(default = "available_by_default")]
     is_available: bool,
+    #[serde(default)]
+    file_length: Option<u64>,
+    #[serde(default)]
+    hashes: Vec<WireHash>,
+}
+
+#[derive(Deserialize)]
+struct WireHash {
+    value: String,
+    /// 1 is SHA-1, 2 is MD5.
+    algo: u8,
 }
 
 #[derive(Deserialize)]
@@ -386,6 +397,12 @@ impl WireFile {
                     fingerprint: m.fingerprint.and_then(|f| u32::try_from(f).ok()),
                 })
                 .collect(),
+            size: self.file_length.filter(|s| *s > 0),
+            hash: self
+                .hashes
+                .iter()
+                .filter(|h| h.algo == 1)
+                .find_map(|h| FileHash::new(HashAlgorithm::Sha1, &h.value)),
         }
     }
 }
@@ -550,6 +567,12 @@ mod tests {
             "the unavailable file is left out"
         );
         assert_eq!(releases[2].released_ms, Some(1_797_099_663_000.0));
+        assert_eq!(releases[0].size, Some(1000), "fileLength");
+        assert_eq!(
+            releases[0].hash,
+            FileHash::new(HashAlgorithm::Sha1, &"0".repeat(40)),
+            "the SHA-1 of hashes (algo 1)"
+        );
         assert_eq!(
             releases[2].modules,
             vec![

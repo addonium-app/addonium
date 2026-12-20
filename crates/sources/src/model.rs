@@ -41,6 +41,36 @@ pub struct Module {
     pub fingerprint: Option<u32>,
 }
 
+/// A hash algorithm a source uses for its files.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum HashAlgorithm {
+    Sha1,
+    Sha256,
+}
+
+/// A file's hash as the source publishes it, in lowercase hex.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileHash {
+    pub algorithm: HashAlgorithm,
+    pub hex: String,
+}
+
+impl FileHash {
+    /// A hash from the source's text, if it's hex of the algorithm's length.
+    #[must_use]
+    pub fn new(algorithm: HashAlgorithm, hex: &str) -> Option<Self> {
+        let hex = hex.trim().to_ascii_lowercase();
+        let len = match algorithm {
+            HashAlgorithm::Sha1 => 40,
+            HashAlgorithm::Sha256 => 64,
+        };
+        (hex.len() == len && hex.bytes().all(|b| b.is_ascii_hexdigit()))
+            .then_some(Self { algorithm, hex })
+    }
+}
+
 /// One downloadable release (a "file" on CurseForge).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -58,6 +88,10 @@ pub struct Release {
     /// Game versions the source lists for it, as the source writes them.
     pub game_versions: Vec<String>,
     pub modules: Vec<Module>,
+    /// The download's size in bytes, when the source lists it.
+    pub size: Option<u64>,
+    /// The download's hash, when the source lists one.
+    pub hash: Option<FileHash>,
 }
 
 impl Release {
