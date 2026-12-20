@@ -11,6 +11,9 @@ theme:
   name: material
   logo: assets/brand/mark-symbol.svg
   favicon: assets/brand/mark-symbol.svg
+  # System fonts: Material's default loads Roboto from Google, which would send every
+  # visitor's IP address there (#139).
+  font: false
   features:
     - navigation.tabs
     - navigation.sections
