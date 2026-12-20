@@ -30,8 +30,8 @@ pub use review::{
     SourceFailure, UpdateCheck, UpdateStatus,
 };
 pub use setup::{
-    BACKUPS_KEEP, KeyRequirement, KnownManager, ManagerSummary, OnboardingState, Preferences,
-    SourceState,
+    BACKUPS_KEEP, KeyImport, KeyImportOutcome, KeyImportReport, KeyRequirement, KnownManager,
+    ManagerSummary, OnboardingState, Preferences, SourceState,
 };
 pub use store::{SOURCE_ORDER, SOURCES_ENABLED, Store, StoreError};
 pub use sync::{remove_sync_file, sync_file_name};

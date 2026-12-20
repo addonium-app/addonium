@@ -8,7 +8,11 @@
 //! switched on ([`key_for`]). Whether a key is stored is recorded in the settings, so listing and
 //! toggling sources never touch the keychain (no permission prompt, no secret in memory).
 
-use addonium_core::{KeyRequirement, Source, SourceState, Store, StoreError};
+use std::future::Future;
+
+use addonium_core::{
+    KeyImport, KeyImportOutcome, KeyRequirement, Source, SourceState, Store, StoreError,
+};
 use thiserror::Error;
 
 use crate::curseforge::Curseforge;
@@ -128,6 +132,50 @@ pub async fn verify_key(source: Source, raw: &str) -> Result<Secret, SetupError>
     };
     verified.map_err(|e| SetupError::Source(explain(source, &e)))?;
     Ok(key)
+}
+
+/// The sources whose keys can be imported from another manager, in the order results are shown.
+const IMPORTABLE: [Source; 3] = [Source::Curseforge, Source::Wago, Source::Github];
+
+/// Checks keys brought over from another manager (#152). Sources in `with_keys` keep their key;
+/// every other key is verified with `verify` (normally [`verify_key`]), one request each. Returns
+/// the verified keys, for [`save_key`], and a result per importable source. Results never hold a
+/// key: a rejection carries [`verify_key`]'s redacted explanation.
+pub async fn check_imported_keys<F, Fut>(
+    found: Vec<(Source, Secret)>,
+    with_keys: &[Source],
+    verify: F,
+) -> (Vec<(Source, Secret)>, Vec<KeyImport>)
+where
+    F: Fn(Source, Secret) -> Fut,
+    Fut: Future<Output = Result<Secret, SetupError>>,
+{
+    let mut found = found;
+    let mut verified = Vec::new();
+    let mut results = Vec::new();
+    for source in IMPORTABLE {
+        let outcome = match found.iter().position(|(s, _)| *s == source) {
+            None => KeyImportOutcome::Missing,
+            Some(_) if with_keys.contains(&source) => KeyImportOutcome::Kept,
+            Some(i) => {
+                let (_, key) = found.swap_remove(i);
+                match verify(source, key).await {
+                    Ok(key) => {
+                        verified.push((source, key));
+                        KeyImportOutcome::Imported
+                    }
+                    Err(e) => KeyImportOutcome::Rejected {
+                        message: match e {
+                            SetupError::Source(message) => message,
+                            other => other.to_string(),
+                        },
+                    },
+                }
+            }
+        };
+        results.push(KeyImport { source, outcome });
+    }
+    (verified, results)
 }
 
 /// Sources without a key verification path never reach the match in [`verify_key`]; kept as a
@@ -461,6 +509,66 @@ mod tests {
             verify_key(Source::Github, "  ").await,
             Err(SetupError::Key(SecretStoreError::Empty))
         ));
+    }
+
+    #[tokio::test]
+    async fn imported_keys_are_verified_and_existing_ones_kept() {
+        let found = vec![
+            (Source::Github, Secret::new("gh-imported-1")),
+            (Source::Curseforge, Secret::new("cf-imported-1")),
+            (Source::Wago, Secret::new("wago-imported-1")),
+        ];
+        let asked = std::sync::Mutex::new(Vec::new());
+        let (verified, results) = check_imported_keys(found, &[Source::Wago], |source, key| {
+            asked.lock().expect("lock").push(source);
+            async move {
+                if source == Source::Github {
+                    Err(SetupError::Source(format!(
+                        "GitHub didn't accept this key ({} redacted)",
+                        key.expose().len()
+                    )))
+                } else {
+                    Ok(key)
+                }
+            }
+        })
+        .await;
+        assert_eq!(
+            results,
+            vec![
+                KeyImport {
+                    source: Source::Curseforge,
+                    outcome: KeyImportOutcome::Imported
+                },
+                KeyImport {
+                    source: Source::Wago,
+                    outcome: KeyImportOutcome::Kept
+                },
+                KeyImport {
+                    source: Source::Github,
+                    outcome: KeyImportOutcome::Rejected {
+                        message: "GitHub didn't accept this key (13 redacted)".into()
+                    }
+                },
+            ]
+        );
+        assert_eq!(
+            *asked.lock().expect("lock"),
+            vec![Source::Curseforge, Source::Github],
+            "a source that already has a key isn't asked"
+        );
+        assert_eq!(verified.len(), 1);
+        assert_eq!(verified[0].0, Source::Curseforge);
+        assert_eq!(verified[0].1.expose(), "cf-imported-1");
+
+        let (none, results) =
+            check_imported_keys(Vec::new(), &[], |_, key| async move { Ok(key) }).await;
+        assert!(none.is_empty());
+        assert!(
+            results
+                .iter()
+                .all(|r| r.outcome == KeyImportOutcome::Missing)
+        );
     }
 
     #[test]

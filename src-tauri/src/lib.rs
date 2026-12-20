@@ -100,6 +100,37 @@ async fn save_source_key(
     .await
 }
 
+/// Imports the source keys instawow keeps (#152), because the user clicked Import: reads
+/// instawow's settings file once, verifies each key with its source (one request each), and
+/// stores the ones that work. Sources that already have a key keep it. Keys are never returned.
+#[tauri::command]
+async fn import_instawow_keys(app: AppHandle) -> Result<addonium_core::KeyImportReport, String> {
+    let home = app.path().home_dir().map_err(|e| e.to_string())?;
+    let found = blocking(move || {
+        addonium_matching::import::instawow_keys(&home).map_err(|e| e.to_string())
+    })
+    .await?;
+    let with_keys = with_store(&app, |store, _| {
+        store.sources_with_keys().map_err(|e| e.to_string())
+    })
+    .await?;
+    let (verified, results) =
+        setup::check_imported_keys(found, &with_keys, |source, key| async move {
+            setup::verify_key(source, key.expose()).await
+        })
+        .await;
+    with_store(&app, move |store, secrets| {
+        for (source, key) in &verified {
+            setup::save_key(store, secrets, *source, key).map_err(|e| e.to_string())?;
+        }
+        Ok(addonium_core::KeyImportReport {
+            results,
+            states: setup::states(store).map_err(|e| e.to_string())?,
+        })
+    })
+    .await
+}
+
 /// Removes a source's key from the Keychain (a source that requires one is turned off).
 #[tauri::command]
 async fn remove_source_key(app: AppHandle, source: Source) -> Result<Vec<SourceState>, String> {
@@ -1104,6 +1135,7 @@ pub fn run() {
             remove_install,
             known_managers,
             import_summary,
+            import_instawow_keys,
             use_imports,
             set_use_imports,
             save_source_key,

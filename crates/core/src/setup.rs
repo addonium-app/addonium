@@ -55,6 +55,39 @@ pub struct SourceState {
     pub available: bool,
 }
 
+/// What happened to one key brought over from another addon manager (#152). Never the key.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase", tag = "kind")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub enum KeyImportOutcome {
+    /// Verified with the source and stored in the Keychain.
+    Imported,
+    /// Addonium already had a key for this source, so it was kept.
+    Kept,
+    /// The source didn't accept it, or it couldn't be checked; the message says which.
+    Rejected { message: String },
+    /// The other manager has no key for this source.
+    Missing,
+}
+
+/// One source's result from importing keys.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct KeyImport {
+    pub source: Source,
+    pub outcome: KeyImportOutcome,
+}
+
+/// The results of importing keys, and the sources' states afterwards.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct KeyImportReport {
+    pub results: Vec<KeyImport>,
+    pub states: Vec<SourceState>,
+}
+
 /// How far the user got in onboarding, so quitting mid-way resumes.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]

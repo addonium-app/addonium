@@ -11,8 +11,9 @@
 //! Rules: everything is read-only, and only the fields needed are read. From WowUp's
 //! `preferences.json` that's the `wow_installations` setting alone. From instawow, each profile's
 //! `config.json` and package database; its top-level `config.json`, which holds access tokens,
-//! is never opened. Other settings (which may hold the user's keys) are never used, and nothing
-//! read here is logged or stored.
+//! is opened only by [`instawow_keys`], when the user asks to import those keys (#152). Other
+//! settings (which may hold the user's keys) are never used, and nothing read here is logged or
+//! stored.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -517,6 +518,55 @@ fn read_instawow_db(
     Ok(records)
 }
 
+/// instawow's settings file: only the access tokens are deserialised.
+#[derive(Deserialize)]
+struct InstawowSettings {
+    #[serde(default)]
+    access_tokens: Option<InstawowTokens>,
+}
+
+#[derive(Deserialize)]
+struct InstawowTokens {
+    #[serde(default)]
+    cfcore: Option<String>,
+    #[serde(default)]
+    wago_addons: Option<String>,
+    #[serde(default)]
+    github: Option<String>,
+}
+
+/// The source keys instawow keeps, as [`Secret`](addonium_sources::Secret)s, for the user's
+/// explicit **Import keys from instawow** (#152). Reads instawow's settings file under `home` and
+/// nothing else. Empty values are left out. Nothing is validated or stored here.
+///
+/// # Errors
+///
+/// When the file can't be read or isn't JSON of the expected shape. The error never quotes the
+/// file: serde's messages can contain values, and here the values are keys.
+pub fn instawow_keys(home: &Path) -> Result<Vec<(Source, addonium_sources::Secret)>, ImportError> {
+    let path = Manager::Instawow.data_dir(home).join("config.json");
+    let file = path.display().to_string();
+    let settings: InstawowSettings =
+        serde_json::from_slice(&read_capped(&path)?).map_err(|_| ImportError::Format {
+            file,
+            detail: "its access tokens couldn't be read".to_owned(),
+        })?;
+    let Some(tokens) = settings.access_tokens else {
+        return Ok(Vec::new());
+    };
+    Ok([
+        (Source::Curseforge, tokens.cfcore),
+        (Source::Wago, tokens.wago_addons),
+        (Source::Github, tokens.github),
+    ]
+    .into_iter()
+    .filter_map(|(source, value)| {
+        let value = value?.trim().to_owned();
+        (!value.is_empty()).then(|| (source, addonium_sources::Secret::new(value)))
+    })
+    .collect())
+}
+
 /// The records for one game version folder, from every manager found under `home`, and the
 /// managers that couldn't be read (their records are left out).
 #[must_use]
@@ -707,6 +757,48 @@ mod tests {
                 .any(|r| r.manager == Manager::Instawow && r.name == "Example Meters")
         );
         assert!(!retail.iter().any(|r| r.name == "Example Map Pins"));
+    }
+
+    #[test]
+    fn instawow_keys_are_read_only_on_request_and_never_quoted() {
+        let (dir, _) = home();
+        let keys = instawow_keys(dir.path()).expect("keys");
+        assert_eq!(
+            keys.iter()
+                .map(|(s, k)| (*s, k.expose()))
+                .collect::<Vec<_>>(),
+            vec![
+                (Source::Curseforge, "DECOY-cfcore-token"),
+                (Source::Wago, "DECOY-wago-token"),
+                (Source::Github, "DECOY-github-token"),
+            ]
+        );
+        assert!(
+            !format!("{keys:?}").contains("DECOY"),
+            "keys debug-print redacted"
+        );
+        let config = dir
+            .path()
+            .join("Library/Application Support/instawow/config.json");
+        // A value of the wrong type: serde would quote it, the error mustn't.
+        fs::write(
+            &config,
+            r#"{"access_tokens": {"cfcore": ["DECOY-in-a-list"]}}"#,
+        )
+        .expect("write");
+        let err = instawow_keys(dir.path()).expect_err("refused");
+        assert!(!err.to_string().contains("DECOY"), "{err}");
+        fs::write(
+            &config,
+            r#"{"auto_update_check": true, "access_tokens": {"github": " "}}"#,
+        )
+        .expect("write");
+        assert!(instawow_keys(dir.path()).expect("ok").is_empty());
+        fs::remove_file(&config).expect("remove");
+        assert!(matches!(
+            instawow_keys(dir.path()),
+            Err(ImportError::Read { .. })
+        ));
     }
 
     #[test]

@@ -284,7 +284,8 @@ finds their data folders under the home folder and `read` dispatches per manager
   repository ID in `id`, so `slug` (`owner/repo`) is used. CurseForge versions are stored as
   `<display name>_<file ID>`, and the suffix is dropped. `pkg_options.any_release_type` (allows
   prereleases) maps to the beta channel. The top-level `config.json` holds access tokens and is
-  never opened.
+  never opened for records; only the user's **Import keys from instawow** reads it (see Source
+  keys).
 
 Records become `MatchedBy::Imported` evidence:
 
@@ -331,6 +332,14 @@ item holding every source's key (account `source-keys`).
 - **Permission prompts in development:** "Always Allow" is tied to the app's code signature. Each
   rebuild of the unsigned dev binary counts as a new app, so the prompt returns after rebuilds.
   Release builds are signed and keep their identity across updates.
+- **Importing keys from instawow** (#152) happens only when the user clicks **Import keys** in
+  the sources step or Settings, after a panel says which file is read. `import::instawow_keys`
+  deserialises only `access_tokens` (`cfcore`, `wago_addons`, `github`) and wraps each value in a
+  `Secret` at once. Its parse errors never quote the file, since serde's messages can contain
+  values. `setup::check_imported_keys` skips sources that already have a key and verifies the
+  rest like a pasted key (one request each). The command stores the verified keys with
+  `save_key`. The UI gets a `KeyImportOutcome` per source (imported, kept, rejected with the
+  redacted explanation, missing), never a key.
 - Inspect or remove the item with Keychain Access, or with
   `security find-generic-password -s app.addonium.addonium -a source-keys`.
 
