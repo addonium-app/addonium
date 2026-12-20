@@ -27,7 +27,7 @@ impl Source {
         match self {
             Self::Curseforge | Self::Wago => KeyRequirement::Required,
             Self::Github => KeyRequirement::Optional,
-            Self::Wowinterface => KeyRequirement::None,
+            Self::Wowinterface | Self::Tukui => KeyRequirement::None,
         }
     }
 
@@ -38,6 +38,9 @@ impl Source {
         // it as coming soon and it can't be turned on.
         match self {
             Self::Curseforge | Self::Wago | Self::Wowinterface | Self::Github => true,
+            // Tukui's API needs permission from Tukui staff (ADR-0012, #143). Until it's granted,
+            // only development builds offer it; release builds show it as coming soon.
+            Self::Tukui => cfg!(debug_assertions),
         }
     }
 }

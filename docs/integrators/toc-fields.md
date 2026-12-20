@@ -19,7 +19,7 @@
 | `## Version`, `## Author` | Shown in the list and details |
 | `## Interface` | Compatibility with each game version ("Out of date" when it isn't listed) |
 | `## AllowLoadGameType` | "Not for this game version" when it excludes the game |
-| `## X-Curse-Project-ID`, `## X-Wago-ID`, `## X-WoWI-ID` | Grouping today; matching to the source when matching ships |
+| `## X-Curse-Project-ID`, `## X-Wago-ID`, `## X-WoWI-ID`, `## X-Tukui-ProjectID` | Grouping, and matching to that source |
 | `## X-Part-Of`, `## Group` | Grouping: names the addon a folder belongs to |
 | `## Dependencies`, `## RequiredDeps` | Grouping (with a shared name stem); dependency warnings later |
 | `## OptionalDeps` | Read; dependency warnings later |

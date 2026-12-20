@@ -283,6 +283,7 @@
     wago: 'Wago',
     wowinterface: 'WoWInterface',
     github: 'GitHub',
+    tukui: 'Tukui',
   }
 
   const selectedGame = $derived(games?.find((g) => g.folder === selected) ?? null)

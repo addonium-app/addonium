@@ -19,6 +19,7 @@ mod model;
 mod secret;
 pub mod setup;
 mod time;
+pub mod tukui;
 pub mod wago;
 pub mod wowinterface;
 
@@ -266,6 +267,42 @@ mod live {
             assert!(
                 releases.iter().any(|r| !r.withheld()),
                 "BigWigs publishes {family:?} files"
+            );
+        }
+    }
+
+    /// One request for Tukui's list. Opt-in, and only with Tukui's permission to use the API:
+    /// `cargo test -p addonium-sources tukui_client -- --ignored --nocapture`
+    #[tokio::test]
+    #[ignore = "talks to the real Tukui API"]
+    async fn tukui_client() {
+        let tukui = super::tukui::Tukui::new().expect("client");
+        let elvui = tukui.project("elvui").await.expect("ElvUI");
+        assert_eq!(elvui.id, "-2");
+        let folders = tukui
+            .projects_with_folders(&["ElvUI".to_owned()], ClientFamily::Retail)
+            .await
+            .expect("folders");
+        println!(
+            "{} folders: {:?}",
+            elvui.name,
+            folders.first().map(|f| &f.folders)
+        );
+        for family in [
+            ClientFamily::Retail,
+            ClientFamily::Mists,
+            ClientFamily::Vanilla,
+        ] {
+            let releases = tukui.releases("-2", family).await.expect("releases");
+            for r in &releases {
+                println!(
+                    "{family:?}: {} {:?} {:?}",
+                    r.version, r.released_ms, r.game_versions
+                );
+            }
+            assert!(
+                releases.iter().any(|r| !r.withheld()),
+                "ElvUI supports {family:?}"
             );
         }
     }

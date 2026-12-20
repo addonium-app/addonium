@@ -45,6 +45,7 @@ pub enum Source {
     Wago,
     Wowinterface,
     Github,
+    Tukui,
 }
 
 /// A link to the addon's page on a source site.
@@ -83,6 +84,8 @@ pub struct SourceIdList {
     pub curseforge: Option<String>,
     pub wago: Option<String>,
     pub wowinterface: Option<String>,
+    /// `X-Tukui-ProjectID` (ElvUI declares `-2`).
+    pub tukui: Option<String>,
 }
 
 /// One folder in `Interface/AddOns`.

@@ -87,8 +87,9 @@ The local state lives in one SQLite file (ADR-0009):
 - **Settings** are a key/value table with JSON values (`Store::setting` / `set_setting`). Keys are
   namespaced, for example `launcher.order`. Secrets never go here (hard rule 5): API keys live in
   the Keychain.
-- **Sources:** `sources.order` (the user's order; defaults to CurseForge, Wago, WoWInterface,
-  GitHub, with sources missing from a stored order appended) and `sources.enabled`. **No source is
+- **Sources:** `sources.order` (the user's order; defaults to Tukui, CurseForge, Wago,
+  WoWInterface, GitHub, with sources missing from a stored order appended, so an older order keeps
+  its sequence) and `sources.enabled`. **No source is
   enabled until the user chooses in onboarding**, so nothing is contacted before they agree.
 - **Mappings** (migration 2, table `mapping`) record which source project each installed addon
   comes from: one row per game version folder, addon (its group's root folder) and source, with
@@ -155,6 +156,22 @@ lives in memory only; it's never stored.
   which becomes not found. Release IDs are the archive checksum, since WoWInterface has no file
   IDs.
 - The file list sends `null` for some lists and strings; those are read as empty.
+
+**Tukui** (`tukui::Tukui`, `api.tukui.org/v1`, no key; ADR-0012, #143):
+
+- **Development builds only** until Tukui staff grant permission to use the API:
+  `Source::Tukui.available()` is `cfg!(debug_assertions)`, and `Clients::for_sources` builds no
+  Tukui client when it's unavailable.
+- **One list** (`/v1/addons`, ElvUI and Tukui today) holds every addon's current version,
+  folders (`directories`) and supported patches. It's fetched once per client, like WoWInterface's
+  file list. Projects are found by ID (`-2`) or slug (`elvui`).
+- **Matching:** the TOC's `X-Tukui-ProjectID` (High), and projects listing the main folder
+  (High when unique with exactly the installed folders, else Medium). That's the same rule as
+  WoWInterface (`decide_listed`).
+- **One current stable release**, with the version as its ID. `patch` strings become interface
+  numbers, then client families (`5.5.4` → Mists). `last_update` is a date, read as midnight UTC.
+- **Download URLs carry a per-request token.** They're kept out of debug output and never
+  stored. Tukui publishes no checksum.
 
 **GitHub Releases** (`github::Github`, `api.github.com`, optional token sent as
 `Authorization: Bearer <token>`):

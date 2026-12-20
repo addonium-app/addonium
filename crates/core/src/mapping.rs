@@ -83,6 +83,7 @@ impl StoredName for Source {
         Self::Wago,
         Self::Wowinterface,
         Self::Github,
+        Self::Tukui,
     ];
     fn stored(self) -> &'static str {
         match self {
@@ -90,6 +91,7 @@ impl StoredName for Source {
             Self::Wago => "wago",
             Self::Wowinterface => "wowinterface",
             Self::Github => "github",
+            Self::Tukui => "tukui",
         }
     }
 }
@@ -126,8 +128,11 @@ impl StoredName for MatchedBy {
     }
 }
 
-/// The default source order: what onboarding proposes.
-pub const DEFAULT_SOURCE_ORDER: [Source; 4] = [
+/// The default source order: what onboarding proposes (ADR-0012). Tukui's catalogue is only
+/// ElvUI and Tukui, so putting it first changes nothing for other addons. A stored order keeps
+/// its sequence; sources it doesn't list are added at the end.
+pub const DEFAULT_SOURCE_ORDER: [Source; 5] = [
+    Source::Tukui,
     Source::Curseforge,
     Source::Wago,
     Source::Wowinterface,

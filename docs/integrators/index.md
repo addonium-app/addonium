@@ -16,8 +16,8 @@ Each candidate project gets a confidence:
 |---|---|
 | CurseForge fingerprints or Wago hashes: every installed folder is exactly in one release | **Certain** |
 | CurseForge fingerprints or Wago hashes: the main folder is exactly in a release | High |
-| A project ID in your TOC (`X-Curse-Project-ID`, `X-WoWI-ID`) | High |
-| WoWInterface lists a file with exactly your folders, and only one project does | High |
+| A project ID in your TOC (`X-Curse-Project-ID`, `X-WoWI-ID`, `X-Tukui-ProjectID`) | High |
+| WoWInterface or Tukui lists a file with exactly your folders, and only one project does | High |
 | Another addon manager (WowUp) recorded this project for the addon | High |
 | Several projects contain your main folder | Medium |
 | A name search finds a project with exactly your addon's title | Medium |

@@ -837,6 +837,7 @@ mod tests {
             vec![
                 Source::Wowinterface,
                 Source::Curseforge,
+                Source::Tukui,
                 Source::Wago,
                 Source::Github
             ],
@@ -858,6 +859,25 @@ mod tests {
             )
             .expect("raw");
         assert_eq!(raw, r#"["wowinterface","curseforge","wowinterface"]"#);
+    }
+
+    #[test]
+    fn an_order_saved_before_tukui_keeps_its_sequence() {
+        let store = Store::open_in_memory().expect("opens");
+        let before_tukui = [
+            Source::Github,
+            Source::Wago,
+            Source::Curseforge,
+            Source::Wowinterface,
+        ];
+        store.set_source_order(&before_tukui).expect("set");
+        let mut expected = before_tukui.to_vec();
+        expected.push(Source::Tukui);
+        assert_eq!(
+            store.source_order().expect("order"),
+            expected,
+            "new sources go last, so nobody's order changes (ADR-0012)"
+        );
     }
 
     #[test]

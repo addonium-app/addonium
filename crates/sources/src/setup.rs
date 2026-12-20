@@ -46,6 +46,7 @@ pub fn display_name(source: Source) -> &'static str {
         Source::Wago => "Wago Addons",
         Source::Wowinterface => "WoWInterface",
         Source::Github => "GitHub",
+        Source::Tukui => "Tukui",
     }
 }
 
@@ -128,7 +129,7 @@ pub async fn verify_key(source: Source, raw: &str) -> Result<Secret, SetupError>
                 .verify()
                 .await
         }
-        Source::Wowinterface => unreachable_source(source),
+        Source::Wowinterface | Source::Tukui => unreachable_source(source),
     };
     verified.map_err(|e| SetupError::Source(explain(source, &e)))?;
     Ok(key)
@@ -317,6 +318,14 @@ mod tests {
     use super::*;
     use crate::MemoryStore;
 
+    /// One source's (source, enabled, has key), wherever it is in the order.
+    fn state_of(states: &[SourceState], source: Source) -> (Source, bool, bool) {
+        summary(states)
+            .into_iter()
+            .find(|(s, _, _)| *s == source)
+            .expect("listed")
+    }
+
     fn summary(states: &[SourceState]) -> Vec<(Source, bool, bool)> {
         states
             .iter()
@@ -331,15 +340,32 @@ mod tests {
         assert_eq!(
             summary(&states),
             vec![
+                (Source::Tukui, false, false),
                 (Source::Curseforge, false, false),
                 (Source::Wago, false, false),
                 (Source::Wowinterface, false, false),
                 (Source::Github, false, false),
-            ]
+            ],
+            "Tukui first for new setups (ADR-0012)"
         );
-        assert!(states.iter().all(|s| s.available));
-        assert_eq!(states[3].key, KeyRequirement::Optional);
-        assert_eq!(states[2].key, KeyRequirement::None);
+        for state in &states {
+            let expected = state.source != Source::Tukui || cfg!(debug_assertions);
+            assert_eq!(state.available, expected, "{:?}", state.source);
+        }
+        assert_eq!(
+            states
+                .iter()
+                .find(|s| s.source == Source::Github)
+                .map(|s| s.key),
+            Some(KeyRequirement::Optional)
+        );
+        assert_eq!(
+            states
+                .iter()
+                .find(|s| s.source == Source::Wowinterface)
+                .map(|s| s.key),
+            Some(KeyRequirement::None)
+        );
     }
 
     #[test]
@@ -348,10 +374,10 @@ mod tests {
         let secrets = MemoryStore::default();
         save_key(&store, &secrets, Source::Wago, &Secret::new("wago-key-123")).expect("save");
         let s = states(&store).expect("states");
-        assert_eq!(summary(&s)[1], (Source::Wago, true, true));
+        assert_eq!(state_of(&s, Source::Wago), (Source::Wago, true, true));
         remove_key(&store, &secrets, Source::Wago).expect("remove");
         assert_eq!(
-            summary(&states(&store).expect("states"))[1],
+            state_of(&states(&store).expect("states"), Source::Wago),
             (Source::Wago, false, false)
         );
     }
@@ -386,12 +412,12 @@ mod tests {
         )
         .expect("save");
         assert_eq!(
-            summary(&states(&store).expect("states"))[3],
+            state_of(&states(&store).expect("states"), Source::Github),
             (Source::Github, true, true)
         );
         remove_key(&store, &secrets, Source::Github).expect("remove");
         assert_eq!(
-            summary(&states(&store).expect("states"))[3],
+            state_of(&states(&store).expect("states"), Source::Github),
             (Source::Github, true, false),
             "the token is optional, so GitHub stays on"
         );
@@ -414,6 +440,7 @@ mod tests {
             vec![
                 Source::Wowinterface,
                 Source::Wago,
+                Source::Tukui,
                 Source::Curseforge,
                 Source::Github
             ]
@@ -432,7 +459,7 @@ mod tests {
         .expect("save");
         // These functions take no secret store at all: they can't read the keychain.
         let s = states(&store).expect("states");
-        assert_eq!(summary(&s)[1], (Source::Wago, true, true));
+        assert_eq!(state_of(&s, Source::Wago), (Source::Wago, true, true));
         set_enabled(&store, Source::Wago, false).expect("off");
         set_enabled(&store, Source::Wago, true).expect("on again: the key is recorded");
         set_order(&store, &[Source::Wago]).expect("order");
@@ -489,7 +516,7 @@ mod tests {
         );
         let s = states(&store).expect("states");
         assert_eq!(
-            summary(&s)[0],
+            state_of(&s, Source::Curseforge),
             (Source::Curseforge, false, false),
             "record corrected"
         );

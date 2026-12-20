@@ -209,14 +209,15 @@ struct WowupExternalId {
     provider_name: String,
 }
 
-/// WowUp's provider names for the sources Addonium supports. Others (`WowUpHub`, `TukUI`,
-/// `Unknown`, …) are skipped.
+/// WowUp's provider names for the sources Addonium supports. Others (`WowUpHub`, `Unknown`, …)
+/// are skipped.
 fn wowup_source(provider: &str) -> Option<Source> {
     match provider {
         "Curse" | "CurseForge" => Some(Source::Curseforge),
         "Wago" => Some(Source::Wago),
         "WowInterface" | "WoWInterface" => Some(Source::Wowinterface),
         "GitHub" => Some(Source::Github),
+        "TukUI" => Some(Source::Tukui),
         _ => None,
     }
 }
@@ -380,7 +381,8 @@ fn instawow_id(source: &str, id: &str, slug: &str) -> Option<(Source, String)> {
         "wowi" => Some((Source::Wowinterface, id.to_owned())),
         "wago" => Some((Source::Wago, id.to_owned())),
         "github" => addonium_sources::github::repo_path(slug).map(|r| (Source::Github, r)),
-        // `tukui` waits for its client (#143); `instawow` is its own WeakAuras companion.
+        "tukui" => Some((Source::Tukui, id.to_owned())),
+        // `instawow` is its own WeakAuras companion.
         _ => None,
     }
     .filter(|(_, id)| !id.is_empty())
@@ -708,9 +710,10 @@ mod tests {
                     "example/meters-gh",
                     Some("v1.4.0")
                 ),
+                ("ElvUI", Source::Tukui, "-2", Some("16.04")),
                 ("Example Wago Thing", Source::Wago, "exAmPl3c", Some("r12")),
             ],
-            "Tukui (no client yet) and packages without folders are skipped"
+            "packages without folders are skipped"
         );
         let pins = &records[0];
         assert_eq!(pins.folders, vec!["ExampleMapPins", "ExampleMapPins_Data"]);
@@ -733,7 +736,7 @@ mod tests {
             "any release type allows prereleases"
         );
         assert_eq!(records[2].channel, Channel::Stable);
-        assert_eq!(records[3].channel, Channel::Stable, "no options row");
+        assert_eq!(records[4].channel, Channel::Stable, "no options row");
         assert!(
             !format!("{records:?}").contains("DECOY"),
             "instawow's access tokens are never read"
@@ -851,12 +854,14 @@ mod tests {
             vec![
                 "Example Cooldowns",
                 "Example Quest Helper",
+                "Example UI",
                 "Example Meters"
             ],
             "Unknown and unsupported-only records are skipped"
         );
+        assert_eq!(records[2].ids, vec![(Source::Tukui, "-2".to_owned())]);
         assert_eq!(
-            records[2].ids,
+            records[3].ids,
             vec![(Source::Github, "example/meters".to_owned())],
             "a GitHub record's repository URL becomes owner/repo"
         );

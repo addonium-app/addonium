@@ -36,7 +36,10 @@ fn stem(name: &str) -> &str {
 }
 
 fn has_any_id(ids: &SourceIds) -> bool {
-    ids.curseforge.is_some() || ids.wago.is_some() || ids.wowinterface.is_some()
+    ids.curseforge.is_some()
+        || ids.wago.is_some()
+        || ids.wowinterface.is_some()
+        || ids.tukui.is_some()
 }
 
 /// Merges `b` into `a` if they don't conflict; `None` on conflict.
@@ -51,6 +54,7 @@ fn merge_ids(a: &SourceIds, b: &SourceIds) -> Option<SourceIds> {
         curseforge: pick(&a.curseforge, &b.curseforge)?,
         wago: pick(&a.wago, &b.wago)?,
         wowinterface: pick(&a.wowinterface, &b.wowinterface)?,
+        tukui: pick(&a.tukui, &b.tukui)?,
     })
 }
 
@@ -126,7 +130,8 @@ pub fn group_folders(folders: &[FolderInput<'_>]) -> Vec<Group> {
             let (a, b) = (&own_ids[i], &own_ids[j]);
             let shared = (a.curseforge.is_some() && a.curseforge == b.curseforge)
                 || (a.wago.is_some() && a.wago == b.wago)
-                || (a.wowinterface.is_some() && a.wowinterface == b.wowinterface);
+                || (a.wowinterface.is_some() && a.wowinterface == b.wowinterface)
+                || (a.tukui.is_some() && a.tukui == b.tukui);
             if shared {
                 g.link(i, j, GroupReason::SharedSourceId);
             }

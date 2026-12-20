@@ -14,6 +14,7 @@ use addonium_core::{
 use addonium_sources::Secret;
 use addonium_sources::curseforge::Curseforge;
 use addonium_sources::github::Github;
+use addonium_sources::tukui::Tukui;
 use addonium_sources::wago::Wago;
 use addonium_sources::wowinterface::Wowinterface;
 use addonium_sources::{Release, SourceError};
@@ -367,6 +368,12 @@ impl Clients {
             } else {
                 None
             },
+            // Not offered in release builds until Tukui grants permission (#143).
+            tukui: if on(Source::Tukui) && Source::Tukui.available() {
+                Some(Tukui::new()?)
+            } else {
+                None
+            },
         })
     }
 }
@@ -378,7 +385,7 @@ mod tests {
     use addonium_core::{Channel, DEFAULT_SOURCE_ORDER, MatchedBy};
     use addonium_sources::{Distribution, Project};
 
-    const ORDER: [Source; 4] = DEFAULT_SOURCE_ORDER;
+    const ORDER: [Source; 5] = DEFAULT_SOURCE_ORDER;
 
     fn candidate(source: Source, id: &str, confidence: Confidence, withheld: bool) -> Candidate {
         Candidate {

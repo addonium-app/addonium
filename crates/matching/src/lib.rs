@@ -122,6 +122,7 @@ mod live_pipeline {
         };
         let clients = Clients {
             github: None,
+            tukui: None,
             curseforge: Some(Curseforge::new(Secret::new(key)).expect("cf")),
             wowinterface: Some(Wowinterface::new().expect("wowi")),
             // Optional: ADDONIUM_WAGO_KEY="$(op read 'op://Addonium/Addonium Wago API key/password')"
