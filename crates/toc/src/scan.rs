@@ -169,6 +169,7 @@ pub fn scan_addons(addons_dir: &Path, game_version: Option<&str>) -> std::io::Re
                         .wowinterface
                         .take()
                         .or_else(|| s.wowinterface.map(|v| v.to_string()));
+                    ids.tukui = ids.tukui.take().or_else(|| s.tukui.map(|v| v.to_string()));
                     Some(AddonFolder {
                         name: name.clone(),
                         title: toc.title(None).unwrap_or_else(|| name.clone()),
@@ -378,6 +379,7 @@ mod tests {
             curseforge: Some("3358".to_owned()),
             wago: Some("qv633o6b".to_owned()),
             wowinterface: Some("25792".to_owned()),
+            tukui: Some("-2".to_owned()),
         };
         assert_eq!(
             source_links(&ids),
@@ -396,6 +398,7 @@ mod tests {
             curseforge: None,
             wago: Some("../x".to_owned()),
             wowinterface: Some("12a".to_owned()),
+            tukui: None,
         };
         assert!(
             source_links(&odd).is_empty(),

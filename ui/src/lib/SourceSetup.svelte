@@ -79,6 +79,12 @@
       intro: 'WoWInterface doesn’t need a key. Turn it on to use addons published there.',
       steps: [],
     },
+    tukui: {
+      name: 'Tukui',
+      intro:
+        'Tukui doesn’t need a key. Turn it on to get ElvUI and Tukui straight from tukui.org, where their authors publish them.',
+      steps: [],
+    },
     github: {
       name: 'GitHub',
       intro:

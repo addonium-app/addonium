@@ -18,6 +18,7 @@ use std::path::Path;
 use addonium_core::{Confidence, InstalledAddon, MatchedBy, Source, SourceIdList};
 use addonium_sources::curseforge::{Curseforge, FingerprintHit, FolderFingerprint};
 use addonium_sources::github::Github;
+use addonium_sources::tukui::Tukui;
 use addonium_sources::wago::{Wago, WagoFolder, WagoHit};
 use addonium_sources::wowinterface::{ProjectFolders, Wowinterface};
 use addonium_sources::{Distribution, Project, Release, SourceClient, SourceError};
@@ -203,6 +204,10 @@ pub struct Evidence {
     pub wowi_projects: HashMap<String, Project>,
     /// WoWInterface projects containing one of the installed root folders.
     pub wowi_folders: Vec<ProjectFolders>,
+    /// Tukui projects by ID (from TOC IDs).
+    pub tukui_projects: HashMap<String, Project>,
+    /// Tukui projects containing one of the installed root folders.
+    pub tukui_folders: Vec<ProjectFolders>,
     /// Name-search results per addon.
     pub searched: HashMap<String, Vec<Project>>,
     /// Other managers' records for this game version (#105).
@@ -228,6 +233,7 @@ pub struct Clients {
     pub wowinterface: Option<Wowinterface>,
     pub wago: Option<Wago>,
     pub github: Option<Github>,
+    pub tukui: Option<Tukui>,
 }
 
 fn normalized(text: &str) -> String {
@@ -492,15 +498,40 @@ fn combine_local(states: Vec<LocalState>, order: &[Source]) -> LocalState {
 
 /// WoWInterface candidates for one addon.
 fn decide_wowinterface(addon: &AddonInput, ev: &Evidence) -> Vec<Candidate> {
+    decide_listed(
+        Source::Wowinterface,
+        addon,
+        addon.ids.wowinterface.as_deref(),
+        &ev.wowi_projects,
+        &ev.wowi_folders,
+    )
+}
+
+/// Tukui candidates for one addon.
+fn decide_tukui(addon: &AddonInput, ev: &Evidence) -> Vec<Candidate> {
+    decide_listed(
+        Source::Tukui,
+        addon,
+        addon.ids.tukui.as_deref(),
+        &ev.tukui_projects,
+        &ev.tukui_folders,
+    )
+}
+
+/// Candidates from a source that lists each project's folders (WoWInterface, Tukui): the TOC's
+/// project ID, then projects containing the main folder (High when the only one and its folders
+/// are exactly the installed ones).
+fn decide_listed(
+    source: Source,
+    addon: &AddonInput,
+    toc_id: Option<&str>,
+    projects: &HashMap<String, Project>,
+    listed: &[ProjectFolders],
+) -> Vec<Candidate> {
     let mut out = Vec::new();
-    if let Some(project) = addon
-        .ids
-        .wowinterface
-        .as_deref()
-        .and_then(|id| ev.wowi_projects.get(id))
-    {
+    if let Some(project) = toc_id.and_then(|id| projects.get(id)) {
         out.push(Candidate {
-            source: Source::Wowinterface,
+            source,
             project: project.clone(),
             matched_by: MatchedBy::TocId,
             confidence: Confidence::High,
@@ -515,8 +546,7 @@ fn decide_wowinterface(addon: &AddonInput, ev: &Evidence) -> Vec<Candidate> {
         .iter()
         .map(|f| f.name.to_lowercase())
         .collect();
-    let containing: Vec<&ProjectFolders> = ev
-        .wowi_folders
+    let containing: Vec<&ProjectFolders> = listed
         .iter()
         .filter(|p| p.folders.iter().any(|f| f.eq_ignore_ascii_case(&root.name)))
         .collect();
@@ -529,7 +559,7 @@ fn decide_wowinterface(addon: &AddonInput, ev: &Evidence) -> Vec<Candidate> {
             Confidence::Medium
         };
         out.push(Candidate {
-            source: Source::Wowinterface,
+            source,
             project: found.project.clone(),
             matched_by: MatchedBy::Folders,
             confidence,
@@ -553,6 +583,9 @@ fn imported_url(source: Source, id: &str, recorded: Option<&str>) -> Option<Stri
             .map(str::to_owned),
         Source::Github => recorded
             .filter(|u| u.starts_with("https://github.com/"))
+            .map(str::to_owned),
+        Source::Tukui => recorded
+            .filter(|u| u.starts_with("https://tukui.org/"))
             .map(str::to_owned),
     }
 }
@@ -620,6 +653,7 @@ fn decide_one(addon: &AddonInput, ev: &Evidence, order: &[Source]) -> AddonMatch
     candidates.extend(wago_candidates);
     let local = combine_local(vec![cf_local, wago_local], order);
     candidates.extend(decide_wowinterface(addon, ev));
+    candidates.extend(decide_tukui(addon, ev));
     candidates.extend(decide_imported(addon, ev));
     let names = [normalized(&search_text(addon)), normalized(&addon.addon)];
     for project in ev.searched.get(&addon.addon).into_iter().flatten() {
@@ -682,7 +716,7 @@ pub async fn gather(
     addons: &[AddonInput],
     imported: &[ImportedRecord],
 ) -> (Evidence, Vec<(Source, SourceError)>) {
-    let (cf, wowi, wago) = futures_util::join!(
+    let (cf, wowi, wago, tukui) = futures_util::join!(
         async {
             match &clients.curseforge {
                 Some(cf) => Some(gather_curseforge(cf, family, addons, imported).await),
@@ -698,6 +732,12 @@ pub async fn gather(
         async {
             match &clients.wago {
                 Some(wago) => Some(gather_wago(wago, family, addons).await),
+                None => None,
+            }
+        },
+        async {
+            match &clients.tukui {
+                Some(tukui) => Some(gather_tukui(tukui, family, addons).await),
                 None => None,
             }
         },
@@ -723,6 +763,11 @@ pub async fn gather(
         ev.wago_hits = part.wago_hits;
         ev.wago_projects = part.wago_projects;
         failures.extend(error.map(|e| (Source::Wago, e)));
+    }
+    if let Some((part, error)) = tukui {
+        ev.tukui_projects = part.tukui_projects;
+        ev.tukui_folders = part.tukui_folders;
+        failures.extend(error.map(|e| (Source::Tukui, e)));
     }
     (ev, failures)
 }
@@ -900,6 +945,36 @@ async fn gather_wowinterface(
     (ev, None)
 }
 
+async fn gather_tukui(
+    tukui: &Tukui,
+    family: ClientFamily,
+    addons: &[AddonInput],
+) -> (Evidence, Option<SourceError>) {
+    let mut ev = Evidence::default();
+    let ids: Vec<i64> = addons
+        .iter()
+        .filter_map(|a| a.ids.tukui.as_deref()?.parse().ok())
+        .collect();
+    // Both lookups use the one list, fetched once.
+    match tukui.projects_by_id(&ids).await {
+        Ok(projects) => {
+            for project in projects {
+                ev.tukui_projects.insert(project.id.clone(), project);
+            }
+        }
+        Err(e) => return (ev, Some(e)),
+    }
+    let roots: Vec<String> = addons
+        .iter()
+        .filter_map(|a| a.root().map(|r| r.name.clone()))
+        .collect();
+    match tukui.projects_with_folders(&roots, family).await {
+        Ok(found) => ev.tukui_folders = found,
+        Err(e) => return (ev, Some(e)),
+    }
+    (ev, None)
+}
+
 /// Matches addons for one game version: gathers evidence, decides, then searches by name for
 /// addons that need it (concurrently, every enabled source at once) and decides again.
 pub async fn match_addons(
@@ -1003,7 +1078,7 @@ mod tests {
     use super::*;
     use addonium_sources::{Channel, Module};
 
-    const ORDER: [Source; 4] = addonium_core::DEFAULT_SOURCE_ORDER;
+    const ORDER: [Source; 5] = addonium_core::DEFAULT_SOURCE_ORDER;
 
     fn project(source: Source, id: &str, name: &str) -> Project {
         Project {
@@ -1652,6 +1727,7 @@ mod flow {
             .await;
         let clients = Clients {
             github: None,
+            tukui: None,
             curseforge: Some(
                 Curseforge::with_base_url(&cf_server.uri(), Secret::new("synthetic-key-123"))
                     .expect("cf"),
@@ -1716,6 +1792,7 @@ mod flow {
             .await;
         let clients = Clients {
             github: None,
+            tukui: None,
             curseforge: Some(
                 Curseforge::with_base_url(&cf_server.uri(), Secret::new("synthetic-key-123"))
                     .expect("cf"),
@@ -1774,6 +1851,7 @@ mod flow {
         let wowi = wowi_server().await;
         let clients = Clients {
             github: None,
+            tukui: None,
             curseforge: Some(
                 Curseforge::with_base_url(&cf_server.uri(), Secret::new("synthetic-key-123"))
                     .expect("cf"),

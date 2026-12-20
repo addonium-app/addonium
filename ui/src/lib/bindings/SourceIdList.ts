@@ -3,4 +3,8 @@
 /**
  * Source project IDs declared in the TOC (strings, so large numbers survive JavaScript).
  */
-export type SourceIdList = { curseforge: string | null, wago: string | null, wowinterface: string | null, };
+export type SourceIdList = { curseforge: string | null, wago: string | null, wowinterface: string | null, 
+/**
+ * `X-Tukui-ProjectID` (ElvUI declares `-2`).
+ */
+tukui: string | null, };

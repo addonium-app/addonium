@@ -25,6 +25,8 @@ pub struct SourceIds {
     pub curseforge: Option<u64>,
     pub wago: Option<String>,
     pub wowinterface: Option<u64>,
+    /// `X-Tukui-ProjectID`: Tukui's IDs are negative (ElvUI is `-2`).
+    pub tukui: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -184,6 +186,7 @@ impl Toc {
                 .filter(|v| !v.is_empty() && v.chars().all(char::is_alphanumeric))
                 .map(str::to_owned),
             wowinterface: self.get("X-WoWI-ID").and_then(|v| v.parse().ok()),
+            tukui: self.get("X-Tukui-ProjectID").and_then(|v| v.parse().ok()),
         }
     }
 
@@ -293,6 +296,7 @@ mod tests {
                 curseforge: Some(123_456),
                 wago: Some("aB3dEf6G".to_owned()),
                 wowinterface: Some(98765),
+                tukui: None,
             }
         );
         assert_eq!(toc.part_of(), Some("CoreAddon"));

@@ -1,0 +1,39 @@
+[
+  {
+    "id": -2,
+    "slug": "exampleui",
+    "author": "ExampleAuthor",
+    "name": "ExampleUI",
+    "url": "https://tukui.example/v1/download/exampleui/synthetic-token-abc",
+    "version": "16.04",
+    "changelog_url": "https://tukui.example/v1/changelog/exampleui",
+    "ticket_url": "https://example.invalid/issues",
+    "git_url": "https://example.invalid/exampleui",
+    "patch": ["12.1.5", "1.60.1", "5.5.4", "1.15.9", "2.5.6"],
+    "last_update": "2026-12-02",
+    "web_url": "https://tukui.example/exampleui",
+    "donate_url": "https://example.invalid/donate",
+    "small_desc": "A synthetic interface replacement.",
+    "desc": "Long synthetic description.",
+    "screenshot_url": "https://example.invalid/shot.jpg",
+    "gallery_url": ["https://example.invalid/1.jpg"],
+    "logo_url": "https://example.invalid/logo.png",
+    "logo_square_url": "https://example.invalid/logo-square.png",
+    "directories": ["ExampleUI", "ExampleUI_Libraries", "ExampleUI_Options"]
+  },
+  {
+    "id": -1,
+    "slug": "examplesmall",
+    "author": "OtherAuthor",
+    "name": "Example Small UI",
+    "url": "https://tukui.example/v1/download/examplesmall/synthetic-token-def",
+    "version": "20.463",
+    "changelog_url": "https://tukui.example/v1/changelog/examplesmall",
+    "git_url": null,
+    "patch": ["5.5.0", "1.15.7"],
+    "last_update": "2025-12-05",
+    "web_url": "https://tukui.example/examplesmall",
+    "small_desc": "Another synthetic interface.",
+    "directories": ["ExampleSmall"]
+  }
+]

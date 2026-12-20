@@ -79,6 +79,7 @@
     wago: 'Wago Addons',
     wowinterface: 'WoWInterface',
     github: 'GitHub',
+    tukui: 'Tukui',
   }
 
   const steps = allSteps

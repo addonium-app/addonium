@@ -6,4 +6,5 @@ export const sourceName: Record<Source, string> = {
   wago: 'Wago Addons',
   wowinterface: 'WoWInterface',
   github: 'GitHub',
+  tukui: 'Tukui',
 }

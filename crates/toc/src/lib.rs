@@ -84,7 +84,8 @@ mod real_install {
                     with_ids += usize::from(
                         ids.curseforge.is_some()
                             || ids.wago.is_some()
-                            || ids.wowinterface.is_some(),
+                            || ids.wowinterface.is_some()
+                            || ids.tukui.is_some(),
                     );
                 }
             }
