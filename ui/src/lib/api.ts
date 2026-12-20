@@ -26,7 +26,9 @@ import type { Proposal } from './bindings/Proposal'
 import type { Source } from './bindings/Source'
 import type { SourceLink } from './bindings/SourceLink'
 import type { SourceState } from './bindings/SourceState'
+import type { UpdateBatch } from './bindings/UpdateBatch'
 import type { UpdateInfo } from './bindings/UpdateInfo'
+import type { UpdateProgress } from './bindings/UpdateProgress'
 import type { WowInstall } from './bindings/WowInstall'
 
 export type {
@@ -54,7 +56,9 @@ export type {
   Source,
   SourceLink,
   SourceState,
+  UpdateBatch,
   UpdateInfo,
+  UpdateProgress,
   WowInstall,
 }
 
@@ -99,6 +103,27 @@ export function checkAddons(
   const channel = new Channel<CheckProgress>()
   channel.onmessage = onProgress
   return invoke<AddonCheck>('check_addons', { folder, onProgress: channel })
+}
+
+/**
+ * Updates addons (by main folder) to the newest release on their channel, from their confirmed
+ * source. `overwriteModified` lists addons whose local changes the user agreed to replace.
+ * Backs up `WTF` first when backups are on. Only call it because the user asked (hard rule 8).
+ */
+export function updateAddons(
+  folder: string,
+  addons: string[],
+  overwriteModified: string[],
+  onProgress: (progress: UpdateProgress) => void = () => {},
+): Promise<UpdateBatch> {
+  const channel = new Channel<UpdateProgress>()
+  channel.onmessage = onProgress
+  return invoke<UpdateBatch>('update_addons', {
+    folder,
+    addons,
+    overwriteModified,
+    onProgress: channel,
+  })
 }
 
 /** This session's last check for the game version plus every confirmed mapping. No network. */

@@ -13,6 +13,7 @@ workspace = true
 
 [dependencies]
 addonium-core = { workspace = true }
+addonium-install = { workspace = true }
 addonium-sources = { workspace = true }
 addonium-toc = { workspace = true }
 futures-util = "0.3"
@@ -24,5 +25,6 @@ tempfile = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 wiremock = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

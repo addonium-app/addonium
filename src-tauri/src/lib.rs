@@ -689,6 +689,287 @@ fn checked_reviews(app: &AppHandle) -> CheckedReviews {
 }
 
 /// The game version discovery finds for `folder`, and its folder's path (validated IPC input).
+/// Undoes interrupted installs in every known game version (ADR-0013).
+fn recover_interrupted_installs() {
+    let Ok(installs) = discover_all() else {
+        return;
+    };
+    for install in installs {
+        for game in install.game_versions {
+            if let Some(addons_dir) = game.addons_dir {
+                let _ = addonium_install::recover(std::path::Path::new(&addons_dir));
+            }
+        }
+    }
+}
+
+/// Source clients for the enabled sources, with their keys from the keychain.
+fn clients_for(
+    store: &Store,
+    secrets: &dyn SecretStore,
+) -> Result<addonium_matching::Clients, String> {
+    let enabled = store.enabled_sources().map_err(|e| e.to_string())?;
+    let with_keys = store.sources_with_keys().map_err(|e| e.to_string())?;
+    // The keychain is read only for a key that's recorded: GitHub's is optional, and looking
+    // for one that isn't there could still show the keychain prompt.
+    let key = |source: Source| -> Result<Option<addonium_sources::Secret>, String> {
+        if enabled.contains(&source) && with_keys.contains(&source) {
+            setup::key_for(store, secrets, source).map_err(|e| e.to_string())
+        } else {
+            Ok(None)
+        }
+    };
+    addonium_matching::Clients::for_sources(
+        &enabled,
+        key(Source::Curseforge)?,
+        key(Source::Wago)?.as_ref(),
+        key(Source::Github)?,
+    )
+    .map_err(|e| e.to_string())
+}
+
+/// A game version's folder, `Interface/AddOns` and client family.
+fn game_context(
+    folder: &str,
+) -> Result<
+    (
+        GameVersion,
+        std::path::PathBuf,
+        std::path::PathBuf,
+        addonium_toc::ClientFamily,
+    ),
+    String,
+> {
+    use addonium_toc::{ClientFamily, interface_from_version};
+    let (game, game_dir) = find_game(folder)?;
+    let family = game
+        .version
+        .as_deref()
+        .and_then(interface_from_version)
+        .and_then(ClientFamily::for_interface)
+        .ok_or_else(|| "Addonium doesn't know this game version's version yet".to_owned())?;
+    let addons_dir = game
+        .addons_dir
+        .clone()
+        .map(std::path::PathBuf::from)
+        .ok_or_else(|| "this game version has no addons folder".to_owned())?;
+    Ok((game, game_dir, addons_dir, family))
+}
+
+fn now_ms() -> f64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0.0, |d| d.as_secs_f64() * 1000.0)
+}
+
+/// Updates addons of a game version to the newest release on their channel, from their
+/// confirmed source (#25, ADR-0013). Only called because the user asked (hard rule 8).
+///
+/// - `addons` are main folders. Each needs a confirmed source.
+/// - An addon this session's check found modified locally is updated only if it's also in
+///   `overwrite_modified`, which the user confirmed (spec §6.2).
+/// - When backups are on, `WTF` is backed up first; if that fails, nothing is updated.
+/// - Each success is recorded (the release, for rollback and exact update checks).
+#[tauri::command]
+async fn update_addons(
+    app: AppHandle,
+    folder: String,
+    addons: Vec<String>,
+    overwrite_modified: Vec<String>,
+    on_progress: Channel<addonium_core::UpdateProgress>,
+) -> Result<addonium_core::UpdateBatch, String> {
+    use addonium_core::{LocalStatus, UpdateBatch, UpdateFailure};
+    use addonium_matching::update::{UpdateItem, update_addons as run_updates};
+
+    if addons.is_empty() || addons.len() > 1000 {
+        return Err("choose which addons to update".to_owned());
+    }
+    let mut addons = addons;
+    addons.sort();
+    addons.dedup();
+    let cache = app.state::<Arc<Mutex<ScanCache>>>().inner().clone();
+    let store = store(&app);
+    let secrets = secrets(&app);
+    let checked = checked_reviews(&app);
+    let backup_default = default_backup_folder(&app)?;
+    let prep_folder = folder.clone();
+    let prep_store = store.clone();
+    let prep_checked = checked.clone();
+    let (items, mut failed, clients, addons_dir, family, backup) = blocking(move || {
+        let (game, game_dir, addons_dir, family) = game_context(&prep_folder)?;
+        let scan = cache
+            .lock()
+            .map_err(|_| "the addon cache is unavailable".to_owned())?
+            .scan(&addons_dir, game.version.as_deref())
+            .map_err(|e| e.to_string())?;
+        let store = prep_store
+            .lock()
+            .map_err(|_| "the state database is unavailable".to_owned())?;
+        let mappings = store.mappings(&prep_folder).map_err(|e| e.to_string())?;
+        let reviews = prep_checked
+            .lock()
+            .map_err(|_| "the check results are unavailable".to_owned())?
+            .get(&prep_folder)
+            .cloned()
+            .unwrap_or_default();
+        let mut items = Vec::new();
+        let mut failed = Vec::new();
+        for addon in &addons {
+            let refuse = |message: &str| UpdateFailure {
+                addon: addon.clone(),
+                message: message.to_owned(),
+            };
+            let Some(installed) = scan.addons.iter().find(|a| &a.id == addon) else {
+                failed.push(refuse("it's no longer in the AddOns folder"));
+                continue;
+            };
+            let Some(mapping) = mappings.iter().find(|m| &m.addon == addon && m.confirmed) else {
+                failed.push(refuse("confirm where it comes from first"));
+                continue;
+            };
+            let modified = reviews
+                .iter()
+                .any(|r| &r.addon == addon && r.local == LocalStatus::ModifiedLocally);
+            if modified && !overwrite_modified.contains(addon) {
+                failed.push(refuse(
+                    "its files were changed locally; confirm that the update may replace them",
+                ));
+                continue;
+            }
+            items.push(UpdateItem {
+                addon: addon.clone(),
+                folders: installed.folders.iter().map(|f| f.name.clone()).collect(),
+                mapping: mapping.clone(),
+            });
+        }
+        let clients = clients_for(&store, secrets.as_ref())?;
+        let prefs = store.preferences().map_err(|e| e.to_string())?;
+        drop(store);
+        let backup = if prefs.backups && !items.is_empty() {
+            let root = prefs
+                .backup_folder
+                .map_or(backup_default, std::path::PathBuf::from);
+            let dest = addonium_install::backup::folder_for(&root, &prep_folder);
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let now_secs = (now_ms() / 1000.0) as u64;
+            addonium_install::backup::back_up_wtf(&game_dir, &dest, prefs.backups_keep, now_secs)
+                .map_err(|e| {
+                    format!("Couldn't back up your addon settings, so nothing was updated: {e}")
+                })?
+                .map(|b| b.path.display().to_string())
+        } else {
+            None
+        };
+        Ok((items, failed, clients, addons_dir, family, backup))
+    })
+    .await?;
+
+    // Driven from a blocking thread, as in `check_addons` (rust-lang/rust#102211).
+    let run_dir = addons_dir.clone();
+    let results = blocking(move || {
+        let downloader =
+            addonium_sources::download::Downloader::new().map_err(|e| e.to_string())?;
+        Ok(tauri::async_runtime::block_on(run_updates(
+            &clients,
+            &downloader,
+            &run_dir,
+            family,
+            &items,
+            // The UI may have moved on; a lost progress message only delays a row.
+            &|progress| {
+                let _ = on_progress.send(progress);
+            },
+        )))
+    })
+    .await?;
+
+    blocking(move || {
+        let store = store
+            .lock()
+            .map_err(|_| "the state database is unavailable".to_owned())?;
+        let mut checked = checked
+            .lock()
+            .map_err(|_| "the check results are unavailable".to_owned())?;
+        let mut updated = Vec::new();
+        for result in results {
+            match result {
+                Err(e) => failed.push(UpdateFailure {
+                    addon: e.addon,
+                    message: e.message,
+                }),
+                Ok(done) => {
+                    record_update(&store, &mut checked, &folder, &done)?;
+                    updated.push(done.addon);
+                }
+            }
+        }
+        Ok(UpdateBatch {
+            updated,
+            failed,
+            backup,
+        })
+    })
+    .await
+}
+
+/// Records a finished update: the installed release, the mapping under a renamed main folder,
+/// and this session's review (now up to date).
+fn record_update(
+    store: &Store,
+    checked: &mut std::collections::HashMap<String, Vec<AddonReview>>,
+    folder: &str,
+    done: &addonium_matching::update::Updated,
+) -> Result<(), String> {
+    let main = &done.installed.main;
+    let renamed = *main != done.addon;
+    store
+        .record_install(
+            &addonium_core::InstalledRelease {
+                game_folder: folder.to_owned(),
+                addon: main.clone(),
+                source: done.source,
+                project_id: done.project_id.clone(),
+                release_id: done.release_id.clone(),
+                version: done.version.clone(),
+                folders: done.installed.folders.clone(),
+                toc_version: done.installed.toc_version.clone(),
+                installed_ms: now_ms(),
+                previous_release_id: None,
+                previous_version: None,
+            },
+            renamed.then_some(done.addon.as_str()),
+        )
+        .map_err(|e| e.to_string())?;
+    if renamed
+        && let Some(old) = store
+            .mappings(folder)
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .find(|m| m.addon == done.addon && m.confirmed)
+    {
+        store
+            .confirm_mapping(folder, main, old.source, &old.project_id, old.matched_by)
+            .map_err(|e| e.to_string())?;
+        store
+            .forget_mappings(folder, &done.addon)
+            .map_err(|e| e.to_string())?;
+    }
+    if let Some(review) = checked
+        .get_mut(folder)
+        .and_then(|reviews| reviews.iter_mut().find(|r| r.addon == done.addon))
+    {
+        review.addon.clone_from(main);
+        review.local = addonium_core::LocalStatus::Release {
+            source: done.source,
+            version: done.version.clone(),
+        };
+        if let Some(update) = review.update.as_mut() {
+            update.status = addonium_core::UpdateStatus::UpToDate;
+        }
+    }
+    Ok(())
+}
+
 fn find_game(folder: &str) -> Result<(GameVersion, std::path::PathBuf), String> {
     discover_all()?
         .into_iter()
@@ -715,7 +996,7 @@ async fn check_addons(
     folder: String,
     on_progress: tauri::ipc::Channel<addonium_core::CheckProgress>,
 ) -> Result<AddonCheck, String> {
-    use addonium_matching::{AddonInput, Clients};
+    use addonium_matching::AddonInput;
     use addonium_toc::{ClientFamily, interface_from_version};
 
     let cache = app.state::<Arc<Mutex<ScanCache>>>().inner().clone();
@@ -749,29 +1030,15 @@ async fn check_addons(
                     .ignore_choices(&prep_folder)
                     .map_err(|e| e.to_string())?,
             );
-            let enabled = store.enabled_sources().map_err(|e| e.to_string())?;
-            let with_keys = store.sources_with_keys().map_err(|e| e.to_string())?;
-            // The keychain is read only for a key that's recorded: GitHub's is optional, and
-            // looking for one that isn't there could still show the keychain prompt.
-            let key = |source: Source| -> Result<Option<addonium_sources::Secret>, String> {
-                if enabled.contains(&source) && with_keys.contains(&source) {
-                    setup::key_for(&store, secrets.as_ref(), source).map_err(|e| e.to_string())
-                } else {
-                    Ok(None)
-                }
-            };
-            let clients = Clients::for_sources(
-                &enabled,
-                key(Source::Curseforge)?,
-                key(Source::Wago)?.as_ref(),
-                key(Source::Github)?,
-            )
-            .map_err(|e| e.to_string())?;
+            let clients = clients_for(&store, secrets.as_ref())?;
             (
                 store.source_order().map_err(|e| e.to_string())?,
                 clients,
                 store.use_imports().map_err(|e| e.to_string())? == Some(true),
-                store.mappings(&prep_folder).map_err(|e| e.to_string())?,
+                (
+                    store.mappings(&prep_folder).map_err(|e| e.to_string())?,
+                    store.installed(&prep_folder).map_err(|e| e.to_string())?,
+                ),
             )
         };
         let wanted: Vec<_> = scan.addons.into_iter().filter(|a| !a.ignored).collect();
@@ -803,7 +1070,8 @@ async fn check_addons(
                 addons: &addons,
                 imported: &imported,
                 order: &order,
-                mappings: &mappings,
+                mappings: &mappings.0,
+                installed: &mappings.1,
             },
             // The UI may have moved on; a lost progress message only delays a row.
             &|progress| {
@@ -1107,6 +1375,10 @@ pub fn run() {
             app.manage(Arc::new(Mutex::new(ScanCache::default())));
             app.manage(CheckedReviews::default());
             app.manage(open_secrets()?);
+            // Undo any install a crash or power loss interrupted, before anything reads the
+            // addon folders (ADR-0013). Off the main thread; failures leave the staging for
+            // the next start.
+            std::thread::spawn(recover_interrupted_installs);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -1122,6 +1394,7 @@ pub fn run() {
             addons_last_checked,
             set_addon_ignored,
             check_addons,
+            update_addons,
             addon_reviews,
             confirm_addon_source,
             confirm_all_addon_sources,

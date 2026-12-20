@@ -173,6 +173,48 @@ pub struct AddonCheck {
     pub checked_ms: f64,
 }
 
+/// How one addon's update is going, sent while a batch of updates runs.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", tag = "kind")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub enum UpdateProgress {
+    /// Bytes received so far, and the download's size when the source lists it.
+    #[serde(rename_all = "camelCase")]
+    Downloading {
+        addon: String,
+        received: f64,
+        total: Option<f64>,
+    },
+    /// Downloaded; being checked and swapped in.
+    Installing { addon: String },
+    /// Finished: `addon` (the main folder before the update) now has `version`.
+    Updated { addon: String, version: String },
+    /// Not updated; the previous version is still in place. Already redacted.
+    Failed { addon: String, message: String },
+}
+
+/// One addon that couldn't be updated.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct UpdateFailure {
+    pub addon: String,
+    /// Already redacted (hard rule 5).
+    pub message: String,
+}
+
+/// The outcome of a batch of updates in one game version.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct UpdateBatch {
+    /// The addons that were updated, by their main folder before the update.
+    pub updated: Vec<String>,
+    pub failed: Vec<UpdateFailure>,
+    /// Where the `WTF` backup taken first was saved, if one was taken.
+    pub backup: Option<String>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

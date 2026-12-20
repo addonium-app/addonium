@@ -12,6 +12,7 @@ publish = false
 
 [workspace.dependencies]
 addonium-core = { path = "crates/core" }
+addonium-install = { path = "crates/install" }
 addonium-launcher = { path = "crates/launcher" }
 addonium-matching = { path = "crates/matching" }
 addonium-toc = { path = "crates/toc" }

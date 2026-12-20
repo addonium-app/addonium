@@ -33,7 +33,7 @@ fn on_channel(channel: Channel, release: Channel) -> bool {
 }
 
 /// The newest release on the channel (releases without a date count as oldest).
-fn latest_on_channel(releases: &[Release], channel: Channel) -> Option<&Release> {
+pub(crate) fn latest_on_channel(releases: &[Release], channel: Channel) -> Option<&Release> {
     releases
         .iter()
         .filter(|r| on_channel(channel, r.channel))

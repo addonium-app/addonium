@@ -330,9 +330,11 @@ Run it against a real install with the opt-in `live_matching` test (see [Testing
 `addonium-install` installs a release over an addon's folders atomically (ADR-0013). The app's
 entry points are `install(downloader, plan, progress)` and `recover(addons_dir)`.
 
-1. **Download** with `addonium_sources::download::Downloader`, never a source client. It has no
-   key, allows HTTPS only (redirects included), counts bytes as they arrive against a cap, and
-   leaves URLs out of error messages. The file goes to `AddOns/.addonium/<op>/download.zip`.
+1. **Download** with `addonium_sources::download::Downloader`, never a source client. It allows
+   HTTPS only (redirects included), counts bytes as they arrive against a cap, and leaves URLs
+   out of error messages. It sends no key, except Wago's: `Wago::download_auth` gives a
+   `DownloadAuth` that goes only to Wago's own origin. Redirects are followed one hop at a time
+   to enforce that. The file goes to `AddOns/.addonium/<op>/download.zip`.
 2. **Verify** the size and hash the source lists. `Release` carries `size` and `hash`:
    CurseForge's `fileLength` and SHA-1, GitHub's asset `size` and `sha256:` digest.
 3. **Extract** into `new/`:
@@ -341,7 +343,9 @@ entry points are `install(downloader, plan, progress)` and `recover(addons_dir)`
    - Every top-level folder must hold its own TOC. One wrapper folder is unwrapped.
    - Loose files, `__MACOSX` and dot-folders are dropped.
 4. **Refuse conflicts:** a release folder that already exists in AddOns but isn't one of the
-   addon's current folders stops the install. Folders are compared by identity on disk (device
+   addon's current folders stops the install. A process-wide lock is held from this check
+   through the swap, so two installs running at once can't both claim a free folder. Downloads
+   and extraction stay parallel. Folders are compared by identity on disk (device
    and inode), not by name, because macOS volumes ignore case and Unicode normalisation.
 5. **Swap** under `journal.json`:
    - The addon's current folders, and existing folders the release also has, move to `old/`.
@@ -350,6 +354,19 @@ entry points are `install(downloader, plan, progress)` and `recover(addons_dir)`
 6. **Clean up** the operation folder. Then read the main folder's `## Version` (`Installed`).
    The main folder is the current one if it's still there, otherwise the folder the others are
    named after.
+
+**Updating** (#25) joins these pieces:
+- `addonium_matching::update::update_addons` takes each addon's confirmed mapping, fetches its
+  releases, picks the newest on its channel and runs `install`, three at a time.
+- The Tauri command `update_addons` wraps it:
+  1. Refuses unconfirmed addons, and locally modified ones the user didn't agree to overwrite.
+  2. Backs up `WTF` once, if backups are on. A failed backup stops the batch.
+  3. Records each success with `Store::record_install`. A renamed main folder takes its mapping
+     along.
+  4. Marks this session's review as up to date.
+- Checks then treat a recorded install as the files' release while the TOC version matches
+  (`CheckScope::installed`).
+- `recover` runs over every game version on a background thread at startup.
 
 **WTF backups** (`backup`, #24) are taken before each batch of addon changes when the
 `backups` preference is on:

@@ -1,7 +1,8 @@
 # Your addons
 
 The **Addons** pane lists the addons you already have, for each game version. It finds out
-where each addon comes from, and you confirm it. Installing and updating come in a later update.
+where each addon comes from, and you confirm it. Then it can update them: see
+[Updating addons](updating.md).
 
 ## Choosing a game version
 
@@ -67,7 +68,8 @@ that release. When it can't tell that from the files, it compares version number
   with a later update.
 - If an addon's files were changed locally, Addonium can't tell whether you have the latest
   release, and says so.
-- Installing updates comes in a later update. For now, Addonium tells you which addons have one.
+- To install an update, open the row and click **Update to …**, or use **Update all** above the
+  list. See [Updating addons](updating.md).
 
 Addonium only checks when you click. It skips ignored addons, and it talks to each site directly
 with your own key: nothing goes through anyone else.

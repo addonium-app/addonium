@@ -88,5 +88,5 @@ your choices. Another computer can then set itself up the same way.
   confirm first, and only ever removes this computer's own file, never other computers' files.
 
 !!! note "In development"
-    Update checks, backups and the sync folder are being built. Your choices are saved now, and
-    each feature uses them as soon as it arrives.
+    Backups are taken before updates. Automatic update checks and the sync folder are still
+    being built. Your choices are saved now, and each feature uses them as soon as it arrives.

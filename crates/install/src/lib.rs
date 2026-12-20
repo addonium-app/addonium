@@ -27,11 +27,16 @@ use std::io::Write;
 use std::path::Path;
 
 use addonium_sources::Release;
-use addonium_sources::download::{DownloadError, Downloader};
+use addonium_sources::download::{DownloadAuth, DownloadError, Downloader};
 use addonium_toc::{ClientFamily, choose_toc, parse_toc};
 use thiserror::Error;
 
 pub use swap::recover;
+
+/// Held from the conflict check through the swap, so two installs running at once (in one batch
+/// or two) can't both decide a folder is free and then both claim it. Downloads and extraction
+/// run outside it.
+static SWAP_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// Largest download accepted when the source doesn't list the size.
 const MAX_DOWNLOAD: u64 = 16 * 1024 * 1024 * 1024;
@@ -77,6 +82,8 @@ pub struct Plan<'a> {
     pub current_main: Option<&'a str>,
     /// The game version's client family, to read the right TOC afterwards.
     pub family: Option<ClientFamily>,
+    /// The source's key, when its own site serves the download (Wago). Sent to that site only.
+    pub auth: Option<&'a DownloadAuth>,
 }
 
 /// How far an install got, for progress display.
@@ -125,11 +132,15 @@ async fn install_with(
     let op = swap::Operation::create(plan.addons_dir)?;
     let result = async {
         let archive = op.dir.join("download.zip");
-        download(downloader, url, &archive, plan.release, progress).await?;
+        download(downloader, url, plan.auth, &archive, plan.release, progress).await?;
         progress(Stage::Installing);
         verify::check(&archive, plan.release.size, plan.release.hash.as_ref())?;
         let folders = extract::extract(&archive, &op.new_dir(), extract::Limits::default())?;
         let _ = std::fs::remove_file(&archive);
+        // A poisoned lock only means another install panicked; the disk state is still checked.
+        let _guard = SWAP_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let conflicts = outside_the_addon(plan.addons_dir, plan.current, &folders);
         if !conflicts.is_empty() {
             return Err(InstallError::Conflict { folders: conflicts });
@@ -172,6 +183,7 @@ fn hook_crashed(e: &InstallError) -> bool {
 async fn download(
     downloader: &Downloader,
     url: &str,
+    auth: Option<&DownloadAuth>,
     archive: &Path,
     release: &Release,
     progress: &(dyn Fn(Stage) + Sync),
@@ -197,7 +209,7 @@ async fn download(
         Ok(())
     };
     downloader
-        .fetch(url, release.size.unwrap_or(MAX_DOWNLOAD), &mut sink)
+        .fetch_with(url, auth, release.size.unwrap_or(MAX_DOWNLOAD), &mut sink)
         .await?;
     file.sync_all()
         .map_err(|e| InstallError::io("saving the download", &e))
@@ -371,6 +383,7 @@ mod tests {
                 current: &current(),
                 current_main: Some("Meters"),
                 family: Some(ClientFamily::Retail),
+                auth: None,
             },
             &|s| stages.lock().expect("lock").push(s),
         )
@@ -416,6 +429,7 @@ mod tests {
                 current: &current(),
                 current_main: Some("Meters"),
                 family: None,
+                auth: None,
             },
             &|_| {},
             hook,
@@ -511,6 +525,52 @@ mod tests {
         );
         assert_eq!(recover(&w.addons).expect("recover"), 1);
         assert_untouched(&w.addons);
+    }
+
+    /// Two installs at once that both bring the same new folders: one wins, the other is refused
+    /// as a conflict, never half-applied over the winner.
+    #[test]
+    fn simultaneous_installs_never_claim_the_same_folder() {
+        let runtime = tokio::runtime::Runtime::new().expect("runtime");
+        let w = runtime.block_on(world(&[
+            ("Fresh/Fresh.toc", b"## Version: 1\n"),
+            ("Fresh_Data/Fresh_Data.toc", b""),
+        ]));
+        let release = release(Some(format!("{}/f.zip", w.server.uri())), &w.bytes);
+        let results: Vec<Result<Installed, InstallError>> = std::thread::scope(|scope| {
+            let handles: Vec<_> = (0..2)
+                .map(|_| {
+                    scope.spawn(|| {
+                        let rt = tokio::runtime::Runtime::new().expect("runtime");
+                        let downloader = Downloader::for_local_tests().expect("downloader");
+                        rt.block_on(install(
+                            &downloader,
+                            Plan {
+                                addons_dir: &w.addons,
+                                release: &release,
+                                current: &[],
+                                current_main: None,
+                                family: None,
+                                auth: None,
+                            },
+                            &|_| {},
+                        ))
+                    })
+                })
+                .collect();
+            handles
+                .into_iter()
+                .map(|h| h.join().expect("thread"))
+                .collect()
+        });
+        let won = results.iter().filter(|r| r.is_ok()).count();
+        let refused = results
+            .iter()
+            .filter(|r| matches!(r, Err(InstallError::Conflict { .. })))
+            .count();
+        assert_eq!((won, refused), (1, 1), "{results:?}");
+        assert!(w.addons.join("Fresh/Fresh.toc").exists());
+        assert!(!w.addons.join(".addonium").exists());
     }
 
     #[test]

@@ -45,8 +45,12 @@ Milestone M3 makes Addonium write to `Interface/AddOns` for the first time (#23)
 6. **Archive checks:** absolute paths, `..` components and symlinks are refused. Entry count and
    total extracted bytes are capped, counting the bytes actually written. Every top-level folder
    must contain a TOC. One wrapper folder is unwrapped, and loose top-level files are ignored.
-7. **Downloads use a keyless HTTP client**, so a source key never reaches a CDN after a redirect.
+7. **Downloads use their own HTTP client**, so a source key never reaches a CDN after a redirect.
    The URL comes from the source right before the install and is never stored.
+   *Amended in #158:* Wago's download links are on its own host and answer 401 without the key.
+   That one source's key is sent with the download, to the source's own origin only. Redirects
+   are followed one hop at a time, so the key is dropped as soon as a redirect leaves that origin.
+   Every other source's downloads still carry no key.
 8. **A record per installed addon** (`installed` table, schema 7): source, project, release ID,
    version, folders, the main TOC's `## Version` after the install, the time, and the previous
    release. It holds identifiers only (ADR-0010). Rollback re-downloads `previous_release_id`.

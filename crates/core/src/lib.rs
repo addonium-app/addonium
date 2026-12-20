@@ -29,7 +29,7 @@ pub use installed::InstalledRelease;
 pub use mapping::{Channel, Confidence, DEFAULT_SOURCE_ORDER, Mapping, MatchedBy};
 pub use review::{
     AddonCheck, AddonReview, CheckProgress, ConfirmedSource, LatestRelease, LocalStatus, Proposal,
-    SourceFailure, UpdateCheck, UpdateStatus,
+    SourceFailure, UpdateBatch, UpdateCheck, UpdateFailure, UpdateProgress, UpdateStatus,
 };
 pub use setup::{
     BACKUPS_KEEP, KeyImport, KeyImportOutcome, KeyImportReport, KeyRequirement, KnownManager,

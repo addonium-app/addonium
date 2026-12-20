@@ -1,0 +1,340 @@
+//! Updating confirmed addons (#25): for each one, ask its source for the newest release on the
+//! addon's channel, then install it with `addonium-install` (ADR-0013).
+//!
+//! - Only the user's confirmed mapping decides the source. A withheld release isn't worked
+//!   around (hard rule 6).
+//! - Download URLs come fresh from the source here and are used once (ADR-0010).
+//! - A few installs run at once; each source's own rate limit still applies to its requests.
+//! - Deciding whether an update may overwrite local changes, backing up `WTF` and recording
+//!   the results are the caller's job.
+
+use std::path::Path;
+
+use addonium_core::{Mapping, Source, UpdateProgress};
+use addonium_install::{Installed, Plan, Stage};
+use addonium_sources::download::Downloader;
+use addonium_sources::wago::Wago;
+use addonium_toc::ClientFamily;
+
+use crate::Clients;
+
+/// Installs running at once.
+const CONCURRENCY: usize = 3;
+
+/// One addon to update.
+#[derive(Debug, Clone)]
+pub struct UpdateItem {
+    /// The addon's main folder.
+    pub addon: String,
+    /// Every folder of the addon now.
+    pub folders: Vec<String>,
+    /// Its confirmed mapping.
+    pub mapping: Mapping,
+}
+
+/// A finished update.
+#[derive(Debug, Clone)]
+pub struct Updated {
+    /// The main folder before the update.
+    pub addon: String,
+    pub source: Source,
+    pub project_id: String,
+    pub release_id: String,
+    pub version: String,
+    pub installed: Installed,
+}
+
+/// An update that didn't happen; the previous version is still in place.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NotUpdated {
+    pub addon: String,
+    pub message: String,
+}
+
+/// Updates `items` in `addons_dir`. `on_progress` hears about each addon as it goes. Returns
+/// one result per item, in no particular order.
+pub async fn update_addons(
+    clients: &Clients,
+    downloader: &Downloader,
+    addons_dir: &Path,
+    family: ClientFamily,
+    items: &[UpdateItem],
+    on_progress: &(dyn Fn(UpdateProgress) + Sync),
+) -> Vec<Result<Updated, NotUpdated>> {
+    use futures_util::stream::{self, StreamExt};
+
+    // The same addon twice would race with itself.
+    let mut unique: Vec<UpdateItem> = Vec::new();
+    for item in items {
+        if !unique.iter().any(|u| u.addon == item.addon) {
+            unique.push(item.clone());
+        }
+    }
+    stream::iter(unique)
+        .map(|item| async move {
+            let result = update_one(clients, downloader, addons_dir, family, &item, on_progress)
+                .await
+                .map_err(|message| NotUpdated {
+                    addon: item.addon.clone(),
+                    message,
+                });
+            on_progress(match &result {
+                Ok(done) => UpdateProgress::Updated {
+                    addon: done.addon.clone(),
+                    version: done.version.clone(),
+                },
+                Err(failed) => UpdateProgress::Failed {
+                    addon: failed.addon.clone(),
+                    message: failed.message.clone(),
+                },
+            });
+            result
+        })
+        .buffer_unordered(CONCURRENCY)
+        .collect()
+        .await
+}
+
+async fn update_one(
+    clients: &Clients,
+    downloader: &Downloader,
+    addons_dir: &Path,
+    family: ClientFamily,
+    item: &UpdateItem,
+    on_progress: &(dyn Fn(UpdateProgress) + Sync),
+) -> Result<Updated, String> {
+    let mapping = &item.mapping;
+    if !crate::updates::can_fetch(clients, mapping.source) {
+        return Err(format!(
+            "{} is turned off or has no key, so Addonium can't download from it",
+            addonium_sources::setup::display_name(mapping.source)
+        ));
+    }
+    let mut ignore = |_: Source, _: &str, _: &[addonium_sources::Release]| {};
+    let (mut found, failures) =
+        crate::updates::fetch_releases(clients, family, std::slice::from_ref(mapping), &mut ignore)
+            .await;
+    if let Some((_, e)) = failures.into_iter().next() {
+        return Err(format!("couldn't ask the source for its releases: {e}"));
+    }
+    let releases = found
+        .remove(&(mapping.source, mapping.project_id.clone()))
+        .unwrap_or_default();
+    let release = crate::updates::latest_on_channel(&releases, mapping.channel)
+        .ok_or_else(|| "the source has no release of it for this game version".to_owned())?;
+    let addon = item.addon.clone();
+    let progress = |stage: Stage| {
+        on_progress(match stage {
+            #[allow(clippy::cast_precision_loss)] // Byte counts for display.
+            Stage::Downloading { received, total } => UpdateProgress::Downloading {
+                addon: addon.clone(),
+                received: received as f64,
+                total: total.map(|t| t as f64),
+            },
+            Stage::Installing => UpdateProgress::Installing {
+                addon: addon.clone(),
+            },
+        });
+    };
+    let auth = match mapping.source {
+        Source::Wago => clients.wago.as_ref().and_then(Wago::download_auth),
+        _ => None,
+    };
+    let installed = addonium_install::install(
+        downloader,
+        Plan {
+            addons_dir,
+            release,
+            current: &item.folders,
+            current_main: Some(&item.addon),
+            family: Some(family),
+            auth: auth.as_ref(),
+        },
+        &progress,
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+    Ok(Updated {
+        addon: item.addon.clone(),
+        source: mapping.source,
+        project_id: mapping.project_id.clone(),
+        release_id: release.id.clone(),
+        version: release.version.clone(),
+        installed,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use addonium_core::{Channel, MatchedBy};
+    use addonium_sources::wowinterface::Wowinterface;
+    use std::io::Write;
+    use wiremock::matchers::path;
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    fn release_zip() -> Vec<u8> {
+        let mut out = std::io::Cursor::new(Vec::new());
+        {
+            let mut zip = zip::ZipWriter::new(&mut out);
+            let options = zip::write::SimpleFileOptions::default();
+            for (name, data) in [
+                ("ExampleMapPins/ExampleMapPins.toc", "## Version: 2.4.0\n"),
+                ("ExampleMapPins/core.lua", "print('v2')"),
+                ("ExampleMapPins_Data/ExampleMapPins_Data.toc", ""),
+            ] {
+                zip.start_file(name, options).expect("file");
+                zip.write_all(data.as_bytes()).expect("data");
+            }
+            zip.finish().expect("finish");
+        }
+        out.into_inner()
+    }
+
+    fn fixture(name: &str) -> serde_json::Value {
+        let path = format!(
+            "{}/../../fixtures/sources/wowinterface/{name}",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        serde_json::from_str(&std::fs::read_to_string(path).expect("fixture")).expect("json")
+    }
+
+    /// WoWInterface's synthetic fixtures, with the download pointing at the mock server.
+    async fn wowi_server() -> MockServer {
+        let server = MockServer::start().await;
+        let mut details = fixture("filedetails.json");
+        details[0]["downloadUri"] = format!("{}/dl/pins.zip", server.uri()).into();
+        Mock::given(path("/v4/game/WOW/filelist.json"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(fixture("filelist.json")))
+            .mount(&server)
+            .await;
+        Mock::given(path("/v4/game/WOW/filedetails/90001.json"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(details))
+            .mount(&server)
+            .await;
+        Mock::given(path("/dl/pins.zip"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(release_zip()))
+            .mount(&server)
+            .await;
+        server
+    }
+
+    fn item() -> UpdateItem {
+        UpdateItem {
+            addon: "ExampleMapPins".into(),
+            folders: vec!["ExampleMapPins".into(), "ExampleMapPins_Old".into()],
+            mapping: Mapping {
+                game_folder: "_retail_".into(),
+                addon: "ExampleMapPins".into(),
+                source: Source::Wowinterface,
+                project_id: "90001".into(),
+                channel: Channel::Stable,
+                matched_by: MatchedBy::User,
+                confirmed: true,
+            },
+        }
+    }
+
+    fn addons_dir() -> tempfile::TempDir {
+        let dir = tempfile::tempdir().expect("tempdir");
+        for (rel, text) in [
+            ("ExampleMapPins/ExampleMapPins.toc", "## Version: 1.0\n"),
+            ("ExampleMapPins_Old/ExampleMapPins_Old.toc", ""),
+        ] {
+            let p = dir.path().join(rel);
+            std::fs::create_dir_all(p.parent().expect("parent")).expect("mkdir");
+            std::fs::write(p, text).expect("write");
+        }
+        dir
+    }
+
+    #[tokio::test]
+    async fn updates_from_the_confirmed_source() {
+        let server = wowi_server().await;
+        let clients = Clients {
+            curseforge: None,
+            wago: None,
+            wowinterface: Some(Wowinterface::with_base_url(&server.uri()).expect("wowi")),
+            github: None,
+            tukui: None,
+        };
+        let dir = addons_dir();
+        let downloader = Downloader::for_local_tests().expect("downloader");
+        let seen = std::sync::Mutex::new(Vec::new());
+        let results = update_addons(
+            &clients,
+            &downloader,
+            dir.path(),
+            ClientFamily::Retail,
+            &[item()],
+            &|p| seen.lock().expect("lock").push(p),
+        )
+        .await;
+        let done = results
+            .into_iter()
+            .next()
+            .expect("one result")
+            .expect("updated");
+        assert_eq!(done.version, "2.4.0");
+        assert_eq!(done.release_id, "0123456789abcdef0123456789abcdef");
+        assert_eq!(
+            done.installed.folders,
+            vec!["ExampleMapPins", "ExampleMapPins_Data"]
+        );
+        assert_eq!(done.installed.toc_version.as_deref(), Some("2.4.0"));
+        assert!(!dir.path().join("ExampleMapPins_Old").exists());
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("ExampleMapPins/core.lua")).expect("new"),
+            "print('v2')"
+        );
+        let seen = seen.into_inner().expect("lock");
+        assert!(matches!(
+            seen.first(),
+            Some(UpdateProgress::Downloading { .. })
+        ));
+        assert_eq!(
+            seen.last(),
+            Some(&UpdateProgress::Updated {
+                addon: "ExampleMapPins".into(),
+                version: "2.4.0".into()
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn a_source_without_a_client_updates_nothing() {
+        let clients = Clients {
+            curseforge: None,
+            wago: None,
+            wowinterface: None,
+            github: None,
+            tukui: None,
+        };
+        let dir = addons_dir();
+        let downloader = Downloader::for_local_tests().expect("downloader");
+        let results = update_addons(
+            &clients,
+            &downloader,
+            dir.path(),
+            ClientFamily::Retail,
+            &[item()],
+            &|_| {},
+        )
+        .await;
+        let failed = results
+            .into_iter()
+            .next()
+            .expect("one result")
+            .expect_err("not updated");
+        assert!(
+            failed.message.contains("WoWInterface"),
+            "{}",
+            failed.message
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("ExampleMapPins/ExampleMapPins.toc"))
+                .expect("old"),
+            "## Version: 1.0\n"
+        );
+    }
+}

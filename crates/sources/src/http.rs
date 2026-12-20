@@ -139,6 +139,17 @@ impl Http {
         self
     }
 
+    /// The key, for downloads from this client's own origin (see
+    /// [`DownloadAuth`](crate::download::DownloadAuth)).
+    pub(crate) fn download_auth(&self) -> Option<crate::download::DownloadAuth> {
+        let (header, key) = self.auth.as_ref()?;
+        crate::download::DownloadAuth::new(
+            &self.base_url,
+            header.clone(),
+            Secret::new(format!("{}{}", self.auth_prefix, key.expose())),
+        )
+    }
+
     /// Sends `name: value` with every request.
     #[must_use]
     pub fn with_header(mut self, name: &'static str, value: &'static str) -> Self {

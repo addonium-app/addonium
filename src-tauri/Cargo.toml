@@ -17,6 +17,7 @@ tauri-build = { version = "2.8.1", features = [] }
 
 [dependencies]
 addonium-core = { workspace = true }
+addonium-install = { workspace = true }
 addonium-launcher = { workspace = true }
 addonium-matching = { workspace = true }
 addonium-sources = { workspace = true }
