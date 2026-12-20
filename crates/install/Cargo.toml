@@ -10,3 +10,18 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+addonium-sources = { workspace = true }
+addonium-toc = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha1 = "0.11"
+sha2 = "0.11"
+thiserror = { workspace = true }
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+wiremock = { workspace = true }

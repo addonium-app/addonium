@@ -1,19 +1,495 @@
 //! Download, verify, atomic install, rollback and WTF backups.
 //!
-//! Part of [Addonium](https://github.com/addonium-app/addonium). Stub crate: logic lands with
-//! the milestone that owns it (see `docs/developers/roadmap.md`).
+//! Part of [Addonium](https://github.com/addonium-app/addonium). How installs stay atomic is
+//! decided in ADR-0013:
+//!
+//! 1. Download the release into `Interface/AddOns/.addonium/<op>/`.
+//! 2. Verify its size and hash when the source lists them.
+//! 3. Extract it into `new/`, refusing unsafe archives.
+//! 4. Swap the addon's folders with renames, under a journal.
+//! 5. Delete the staging.
+//!
+//! Any failure leaves the previous version in place. [`recover`] undoes a swap that a crash
+//! interrupted.
 //!
 //! Rules that apply here:
 //! - Writes only inside `Interface/AddOns` and our own backup locations (hard rule 2).
-//! - Atomic writes: temp, verify, rename; interrupted operations leave the previous version intact (hard rule 7).
+//! - Atomic writes: temp, verify, rename. Interrupted operations leave the previous version
+//!   intact (hard rule 7).
+//! - Download URLs are used once and never stored or logged (ADR-0010).
 
-/// Crate name, so the stub has something to test until real code lands.
-pub const CRATE: &str = env!("CARGO_PKG_NAME");
+mod extract;
+mod swap;
+mod verify;
+
+use std::io::Write;
+use std::path::Path;
+
+use addonium_sources::Release;
+use addonium_sources::download::{DownloadError, Downloader};
+use addonium_toc::{ClientFamily, choose_toc, parse_toc};
+use thiserror::Error;
+
+pub use swap::recover;
+
+/// Largest download accepted when the source doesn't list the size.
+const MAX_DOWNLOAD: u64 = 16 * 1024 * 1024 * 1024;
+
+/// Why an install didn't happen. The previous version is always still in place.
+#[derive(Debug, Error)]
+pub enum InstallError {
+    #[error("the author doesn't allow downloads from this source in other apps")]
+    Withheld,
+    #[error("the download failed: {0}")]
+    Download(#[from] DownloadError),
+    #[error("the download is damaged: {0}")]
+    Corrupt(String),
+    #[error("the download can't be installed safely: {0}")]
+    BadArchive(String),
+    #[error("the download contains no addon folders")]
+    NoAddons,
+    #[error("the release includes {}, which belongs to another addon; nothing was changed", .folders.join(", "))]
+    Conflict { folders: Vec<String> },
+    #[error("{what} failed: {message}")]
+    Io { what: String, message: String },
+}
+
+impl InstallError {
+    pub(crate) fn io(what: &str, e: &std::io::Error) -> Self {
+        Self::Io {
+            what: what.to_owned(),
+            message: e.to_string(),
+        }
+    }
+}
+
+/// What to install, and where.
+#[derive(Debug, Clone, Copy)]
+pub struct Plan<'a> {
+    /// The game version's `Interface/AddOns`.
+    pub addons_dir: &'a Path,
+    pub release: &'a Release,
+    /// The addon's folders now (empty for a new install). They're all replaced: folders the
+    /// release no longer has are removed.
+    pub current: &'a [String],
+    /// The addon's main folder now, kept as the main folder if the release still has it.
+    pub current_main: Option<&'a str>,
+    /// Every folder that belongs to another addon. The release may not touch them.
+    pub others: &'a [String],
+    /// The game version's client family, to read the right TOC afterwards.
+    pub family: Option<ClientFamily>,
+}
+
+/// How far an install got, for progress display.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stage {
+    Downloading { received: u64, total: Option<u64> },
+    Installing,
+}
+
+/// A finished install.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Installed {
+    /// The release's folders, sorted.
+    pub folders: Vec<String>,
+    /// The addon's main folder now.
+    pub main: String,
+    /// The main folder's `## Version`.
+    pub toc_version: Option<String>,
+}
+
+/// Downloads, verifies and installs `plan.release` over the addon's current folders.
+///
+/// # Errors
+///
+/// See [`InstallError`]. Whatever happens, the addon's previous folders are still in place
+/// unless this returns `Ok`.
+pub async fn install(
+    downloader: &Downloader,
+    plan: Plan<'_>,
+    progress: &(dyn Fn(Stage) + Sync),
+) -> Result<Installed, InstallError> {
+    install_with(downloader, plan, progress, &|_| swap::Fault::None).await
+}
+
+async fn install_with(
+    downloader: &Downloader,
+    plan: Plan<'_>,
+    progress: &(dyn Fn(Stage) + Sync),
+    hook: &dyn Fn(swap::Step) -> swap::Fault,
+) -> Result<Installed, InstallError> {
+    let url = plan
+        .release
+        .download_url
+        .as_deref()
+        .ok_or(InstallError::Withheld)?;
+    let op = swap::Operation::create(plan.addons_dir)?;
+    let result = async {
+        let archive = op.dir.join("download.zip");
+        download(downloader, url, &archive, plan.release, progress).await?;
+        progress(Stage::Installing);
+        verify::check(&archive, plan.release.size, plan.release.hash.as_ref())?;
+        let folders = extract::extract(&archive, &op.new_dir(), extract::Limits::default())?;
+        let _ = std::fs::remove_file(&archive);
+        let conflicts: Vec<String> = folders
+            .iter()
+            .filter(|f| plan.others.iter().any(|o| o.eq_ignore_ascii_case(f)))
+            .cloned()
+            .collect();
+        if !conflicts.is_empty() {
+            return Err(InstallError::Conflict { folders: conflicts });
+        }
+        match swap::swap(plan.addons_dir, &op, plan.current, &folders, hook) {
+            Ok(()) => Ok(folders),
+            Err(swap::SwapStop::Failed(e)) => Err(e),
+            // Only tests crash on purpose; leave everything for `recover`.
+            Err(swap::SwapStop::Crashed) => Err(InstallError::io(
+                "installing",
+                &std::io::Error::other("interrupted"),
+            )),
+        }
+    }
+    .await;
+    match result {
+        Ok(folders) => {
+            op.discard();
+            let main = main_folder(&folders, plan.current_main);
+            let toc_version = toc_version(&plan.addons_dir.join(&main), &main, plan.family);
+            Ok(Installed {
+                folders,
+                main,
+                toc_version,
+            })
+        }
+        Err(e) => {
+            if !hook_crashed(&e) {
+                op.discard();
+            }
+            Err(e)
+        }
+    }
+}
+
+fn hook_crashed(e: &InstallError) -> bool {
+    matches!(e, InstallError::Io { message, .. } if message == "interrupted")
+}
+
+async fn download(
+    downloader: &Downloader,
+    url: &str,
+    archive: &Path,
+    release: &Release,
+    progress: &(dyn Fn(Stage) + Sync),
+) -> Result<(), InstallError> {
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(archive)
+        .map_err(|e| InstallError::io("saving the download", &e))?;
+    let total = release.size;
+    // Report about every 1% (at least every 256 KiB), not every chunk.
+    let step = total.map_or(256 * 1024, |t| (t / 100).max(256 * 1024));
+    let mut received: u64 = 0;
+    let mut reported: u64 = 0;
+    progress(Stage::Downloading { received: 0, total });
+    let mut sink = |chunk: &[u8]| {
+        file.write_all(chunk)?;
+        received += chunk.len() as u64;
+        if received - reported >= step {
+            reported = received;
+            progress(Stage::Downloading { received, total });
+        }
+        Ok(())
+    };
+    downloader
+        .fetch(url, release.size.unwrap_or(MAX_DOWNLOAD), &mut sink)
+        .await?;
+    file.sync_all()
+        .map_err(|e| InstallError::io("saving the download", &e))
+}
+
+/// The addon's main folder after the install: the current one if the release still has it,
+/// else the folder the others are named after (`DBM-Core` for `DBM-Core_Options`…), else the
+/// first by name.
+fn main_folder(folders: &[String], current: Option<&str>) -> String {
+    if let Some(current) = current
+        && let Some(f) = folders.iter().find(|f| f.eq_ignore_ascii_case(current))
+    {
+        return f.clone();
+    }
+    let prefixed = |f: &String| {
+        let lower = f.to_lowercase();
+        folders
+            .iter()
+            .filter(|o| *o != f && o.to_lowercase().starts_with(&lower))
+            .count()
+    };
+    folders
+        .iter()
+        .max_by(|a, b| {
+            prefixed(a)
+                .cmp(&prefixed(b))
+                .then_with(|| b.len().cmp(&a.len()))
+                .then_with(|| b.cmp(a))
+        })
+        .cloned()
+        .unwrap_or_default()
+}
+
+/// The `## Version` of the TOC the game loads from `folder`.
+fn toc_version(folder: &Path, name: &str, family: Option<ClientFamily>) -> Option<String> {
+    let files: Vec<String> = std::fs::read_dir(folder)
+        .ok()?
+        .flatten()
+        .filter_map(|e| e.file_name().into_string().ok())
+        .collect();
+    let choice = choose_toc(name, &files, family).or_else(|| choose_toc(name, &files, None))?;
+    let bytes = std::fs::read(folder.join(choice.file)).ok()?;
+    parse_toc(&bytes).ok()?.version().map(str::to_owned)
+}
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use addonium_sources::{Channel, FileHash, HashAlgorithm};
+    use sha1::Digest;
+    use wiremock::matchers::path;
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    fn release(url: Option<String>, bytes: &[u8]) -> Release {
+        let sha1: String = sha1::Sha1::digest(bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        Release {
+            project_id: "1".to_owned(),
+            id: "11".to_owned(),
+            version: "2.0".to_owned(),
+            file_name: "Meters-2.0.zip".to_owned(),
+            channel: Channel::Stable,
+            released_ms: None,
+            download_url: url,
+            game_versions: vec![],
+            modules: vec![],
+            size: Some(bytes.len() as u64),
+            hash: FileHash::new(HashAlgorithm::Sha1, &sha1),
+        }
+    }
+
+    fn zip_bytes(dir: &Path, entries: &[(&str, &[u8])]) -> Vec<u8> {
+        let path = dir.join("release.zip");
+        extract::tests::zip_of(&path, entries);
+        std::fs::read(path).expect("zip")
+    }
+
+    struct World {
+        _dir: tempfile::TempDir,
+        addons: std::path::PathBuf,
+        server: MockServer,
+        bytes: Vec<u8>,
+    }
+
+    async fn world(entries: &[(&str, &[u8])]) -> World {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let addons = dir.path().join("AddOns");
+        for (rel, text) in [
+            ("Meters/Meters.toc", "## Version: 1.0\n"),
+            ("Meters_Old/Meters_Old.toc", ""),
+            ("Other/Other.toc", ""),
+        ] {
+            let p = addons.join(rel);
+            std::fs::create_dir_all(p.parent().expect("parent")).expect("mkdir");
+            std::fs::write(p, text).expect("write");
+        }
+        let bytes = zip_bytes(dir.path(), entries);
+        let server = MockServer::start().await;
+        Mock::given(path("/f.zip"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(bytes.clone()))
+            .mount(&server)
+            .await;
+        World {
+            _dir: dir,
+            addons,
+            server,
+            bytes,
+        }
+    }
+
+    const RELEASE: &[(&str, &[u8])] = &[
+        ("Meters/Meters.toc", b"## Version: 2.0\n"),
+        ("Meters/core.lua", b"print('v2')"),
+        ("Meters_Config/Meters_Config.toc", b""),
+    ];
+
+    fn current() -> Vec<String> {
+        vec!["Meters".to_owned(), "Meters_Old".to_owned()]
+    }
+
+    #[tokio::test]
+    async fn installs_a_release_over_the_old_folders() {
+        let w = world(RELEASE).await;
+        let release = release(Some(format!("{}/f.zip", w.server.uri())), &w.bytes);
+        let stages = std::sync::Mutex::new(Vec::new());
+        let downloader = Downloader::for_local_tests().expect("downloader");
+        let done = install(
+            &downloader,
+            Plan {
+                addons_dir: &w.addons,
+                release: &release,
+                current: &current(),
+                current_main: Some("Meters"),
+                others: &["Other".to_owned()],
+                family: Some(ClientFamily::Retail),
+            },
+            &|s| stages.lock().expect("lock").push(s),
+        )
+        .await
+        .expect("installs");
+        assert_eq!(
+            done,
+            Installed {
+                folders: vec!["Meters".to_owned(), "Meters_Config".to_owned()],
+                main: "Meters".to_owned(),
+                toc_version: Some("2.0".to_owned()),
+            }
+        );
+        assert_eq!(
+            std::fs::read(w.addons.join("Meters/core.lua")).expect("new file"),
+            b"print('v2')"
+        );
+        assert!(
+            !w.addons.join("Meters_Old").exists(),
+            "dropped folder removed"
+        );
+        assert!(
+            w.addons.join("Other/Other.toc").exists(),
+            "other addon untouched"
+        );
+        assert!(!w.addons.join(".addonium").exists(), "no staging left");
+        let stages = stages.lock().expect("lock");
+        assert!(matches!(stages[0], Stage::Downloading { received: 0, .. }));
+        assert_eq!(stages.last(), Some(&Stage::Installing));
+    }
+
+    async fn refused(
+        w: &World,
+        release: &Release,
+        others: &[String],
+        hook: &dyn Fn(swap::Step) -> swap::Fault,
+    ) -> InstallError {
+        let downloader = Downloader::for_local_tests().expect("downloader");
+        install_with(
+            &downloader,
+            Plan {
+                addons_dir: &w.addons,
+                release,
+                current: &current(),
+                current_main: Some("Meters"),
+                others,
+                family: None,
+            },
+            &|_| {},
+            hook,
+        )
+        .await
+        .expect_err("refused")
+    }
+
+    fn assert_untouched(addons: &Path) {
+        assert_eq!(
+            std::fs::read_to_string(addons.join("Meters/Meters.toc")).expect("old"),
+            "## Version: 1.0\n"
+        );
+        assert!(addons.join("Meters_Old/Meters_Old.toc").exists());
+        assert!(!addons.join("Meters_Config").exists());
+        assert!(!addons.join(".addonium").exists(), "staging removed");
+    }
+
+    #[tokio::test]
+    async fn every_failure_before_or_during_the_swap_leaves_the_old_version() {
+        let w = world(RELEASE).await;
+        let url = format!("{}/f.zip", w.server.uri());
+        let none = |_: swap::Step| swap::Fault::None;
+
+        let withheld = release(None, &w.bytes);
+        assert!(matches!(
+            refused(&w, &withheld, &[], &none).await,
+            InstallError::Withheld
+        ));
+        assert_untouched(&w.addons);
+
+        let missing = Release {
+            download_url: Some(format!("{}/missing.zip", w.server.uri())),
+            ..release(None, &w.bytes)
+        };
+        assert!(matches!(
+            refused(&w, &missing, &[], &none).await,
+            InstallError::Download(_)
+        ));
+        assert_untouched(&w.addons);
+
+        let tampered = Release {
+            hash: FileHash::new(HashAlgorithm::Sha1, &"0".repeat(40)),
+            ..release(Some(url.clone()), &w.bytes)
+        };
+        assert!(matches!(
+            refused(&w, &tampered, &[], &none).await,
+            InstallError::Corrupt(_)
+        ));
+        assert_untouched(&w.addons);
+
+        let good = release(Some(url.clone()), &w.bytes);
+        let err = refused(&w, &good, &["meters_config".to_owned()], &none).await;
+        assert!(
+            matches!(err, InstallError::Conflict { ref folders } if folders == &["Meters_Config"]),
+            "{err:?}"
+        );
+        assert_untouched(&w.addons);
+
+        let fail_moving_in = |step: swap::Step| {
+            if step == swap::Step::MoveIn {
+                swap::Fault::Fail
+            } else {
+                swap::Fault::None
+            }
+        };
+        assert!(matches!(
+            refused(&w, &good, &[], &fail_moving_in).await,
+            InstallError::Io { .. }
+        ));
+        assert_untouched(&w.addons);
+
+        let crash_moving_in = |step: swap::Step| {
+            if step == swap::Step::MoveIn {
+                swap::Fault::Crash
+            } else {
+                swap::Fault::None
+            }
+        };
+        refused(&w, &good, &[], &crash_moving_in).await;
+        assert!(
+            w.addons.join(".addonium").exists(),
+            "a crash leaves staging"
+        );
+        assert_eq!(recover(&w.addons).expect("recover"), 1);
+        assert_untouched(&w.addons);
+    }
+
     #[test]
-    fn crate_name_is_set() {
-        assert_eq!(super::CRATE, "addonium-install");
+    fn picks_the_main_folder() {
+        let names = |v: &[&str]| v.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        let dbm = names(&["DBM-Core", "DBM-Core_Options", "DBM-StatusBarTimers"]);
+        assert_eq!(main_folder(&dbm, Some("dbm-core")), "DBM-Core");
+        assert_eq!(main_folder(&dbm, Some("Gone")), "DBM-Core");
+        assert_eq!(
+            main_folder(&names(&["Meters_Options", "Meters"]), None),
+            "Meters"
+        );
+        assert_eq!(main_folder(&names(&["Bravo", "Alpha"]), None), "Alpha");
+        assert_eq!(
+            main_folder(&names(&["Alpha", "Bee"]), None),
+            "Bee",
+            "shortest first"
+        );
     }
 }
