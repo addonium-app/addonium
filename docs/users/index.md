@@ -11,7 +11,7 @@
     - [x] Getting a Wago Addons API key
     - [ ] Optional: a GitHub token for higher rate limits
 - [x] [Your preferences](preferences.md): update checks, backups, sync folder
-- [x] [Switching from WowUp](switching-from-wowup.md)
+- [x] [Switching from another manager](switching-managers.md)
 - [x] [Finding your WoW installation](finding-your-game.md)
 - [x] [Your existing addons](your-addons.md)
 - [ ] Adopting addons you already have
