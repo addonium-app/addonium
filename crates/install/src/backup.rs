@@ -96,7 +96,7 @@ pub fn list(dest: &Path) -> Vec<Backup> {
             })
         })
         .collect();
-    out.sort_by(|a, b| b.taken_secs.cmp(&a.taken_secs));
+    out.sort_by_key(|b| std::cmp::Reverse(b.taken_secs));
     out
 }
 
