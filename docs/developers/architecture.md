@@ -95,8 +95,16 @@ The local state lives in one SQLite file (ADR-0009):
   comes from: one row per game version folder, addon (its group's root folder) and source, with
   the project ID, channel, how it was matched (`tocId`, `fingerprint`, `name`, `user`) and whether
   the user confirmed it. Enumerated columns have `CHECK` constraints, and a value the app doesn't
-  know is reported as an error rather than guessed. **This is the only source-related data
-  stored** (ADR-0010). Project details and releases are fetched when the user checks.
+  know is reported as an error rather than guessed. Migration 6 rebuilt the table so `source`
+  accepts `tukui` and `gitlab`; a source added later needs its own rebuild.
+- **Installed releases** (migration 7, table `installed`, ADR-0013): per game version and addon,
+  what Addonium last installed. That's the source, project, release ID, version, folders, the
+  main TOC's version just after the install, when, and the release before it, which rollback
+  re-downloads. `Store::record_install` fills in the previous release: a new release moves the
+  old one there, while a reinstall or a change of project doesn't.
+- **Mappings and installed releases are the only source-related data stored** (ADR-0010): IDs
+  and versions, never API payloads or download URLs. Project details and releases are fetched
+  when the user checks.
 - Inspect a local database with `sqlite3 "$HOME/Library/Application Support/app.addonium.addonium/state.db"`.
 
 ## Source clients
