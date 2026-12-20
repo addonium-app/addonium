@@ -15,6 +15,7 @@
 //! settings (which may hold the user's keys) are never used, and nothing read here is logged or
 //! stored.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -34,11 +35,21 @@ pub enum Manager {
     WowupCf,
     /// instawow (command line and GUI; one profile per game version).
     Instawow,
+    /// The Wago App: a `.wago` file in each addon folder it installed (#147).
+    WagoApp,
+    /// The CurseForge app (Overwolf's standalone build): `AddonGameInstance.json` (#146).
+    CurseforgeApp,
 }
 
 impl Manager {
     /// Every manager Addonium can import from.
-    pub const ALL: [Self; 3] = [Self::Wowup, Self::WowupCf, Self::Instawow];
+    pub const ALL: [Self; 5] = [
+        Self::Wowup,
+        Self::WowupCf,
+        Self::Instawow,
+        Self::WagoApp,
+        Self::CurseforgeApp,
+    ];
 
     /// Its name as users know it.
     #[must_use]
@@ -47,6 +58,8 @@ impl Manager {
             Self::Wowup => "WowUp",
             Self::WowupCf => "WowUp-CF",
             Self::Instawow => "instawow",
+            Self::WagoApp => "Wago App",
+            Self::CurseforgeApp => "CurseForge app",
         }
     }
 
@@ -57,6 +70,8 @@ impl Manager {
             Self::Wowup => "Library/Application Support/WowUp",
             Self::WowupCf => "Library/Application Support/WowUpCf",
             Self::Instawow => "Library/Application Support/instawow",
+            Self::WagoApp => "Library/Application Support/wago-app",
+            Self::CurseforgeApp => "Library/Application Support/CurseForge",
         }
     }
 
@@ -65,6 +80,8 @@ impl Manager {
         match self {
             Self::Wowup | Self::WowupCf => data_dir.join("addons.json").is_file(),
             Self::Instawow => !instawow_profiles(data_dir).is_empty(),
+            Self::WagoApp => data_dir.join("config.json").is_file(),
+            Self::CurseforgeApp => data_dir.join(CURSEFORGE_INSTANCES).is_file(),
         }
     }
 
@@ -77,7 +94,15 @@ impl Manager {
     /// can be shown before the user allows looking (#129).
     #[must_use]
     pub fn location(self) -> String {
-        format!("~/{}", self.relative_data_dir())
+        match self {
+            // Its records are in the game folder; its settings only say where that is.
+            Self::WagoApp => format!(
+                "~/{}/config.json (the game folder) and the .wago files in your AddOns folders",
+                self.relative_data_dir()
+            ),
+            Self::CurseforgeApp => format!("~/{}/{CURSEFORGE_INSTANCES}", self.relative_data_dir()),
+            _ => format!("~/{}", self.relative_data_dir()),
+        }
     }
 }
 
@@ -110,6 +135,8 @@ pub fn read(found: &FoundManager) -> Result<Vec<ImportedRecord>, ImportError> {
     match found.manager {
         Manager::Wowup | Manager::WowupCf => read_wowup(found),
         Manager::Instawow => read_instawow(found),
+        Manager::WagoApp => read_wago_app(found),
+        Manager::CurseforgeApp => read_curseforge_app(found),
     }
 }
 
@@ -152,12 +179,16 @@ impl ImportedRecord {
 }
 
 fn read_capped(path: &Path) -> Result<Vec<u8>, ImportError> {
+    read_capped_to(path, MAX_FILE_BYTES)
+}
+
+fn read_capped_to(path: &Path, cap: u64) -> Result<Vec<u8>, ImportError> {
     let file = path.display().to_string();
     let meta = fs::metadata(path).map_err(|source| ImportError::Read {
         file: file.clone(),
         source,
     })?;
-    if meta.len() > MAX_FILE_BYTES {
+    if meta.len() > cap {
         return Err(ImportError::TooLarge { file });
     }
     fs::read(path).map_err(|source| ImportError::Read { file, source })
@@ -274,8 +305,8 @@ pub fn read_wowup(found: &FoundManager) -> Result<Vec<ImportedRecord>, ImportErr
     let path = found.data_dir.join("addons.json");
     let file = path.display().to_string();
     // A map from WowUp's own record IDs to records.
-    let addons: std::collections::BTreeMap<String, WowupAddon> =
-        serde_json::from_slice(&read_capped(&path)?).map_err(|e| ImportError::Format {
+    let addons: BTreeMap<String, WowupAddon> = serde_json::from_slice(&read_capped(&path)?)
+        .map_err(|e| ImportError::Format {
             file,
             detail: e.to_string(),
         })?;
@@ -569,6 +600,287 @@ pub fn instawow_keys(home: &Path) -> Result<Vec<(Source, addonium_sources::Secre
     .collect())
 }
 
+/// The Wago App's settings: only where the game is (`state.gameInstallation`). Other settings
+/// aren't kept.
+#[derive(Deserialize)]
+struct WagoAppConfig {
+    #[serde(rename = "app-preferences-storage")]
+    storage: WagoAppStorage,
+}
+
+#[derive(Deserialize)]
+struct WagoAppStorage {
+    state: WagoAppState,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WagoAppState {
+    game_installation: WagoAppInstallation,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WagoAppInstallation {
+    wow_path: Option<String>,
+    /// Folders chosen for single game versions. Not seen filled in yet: string values are taken
+    /// as game version folders, anything else is ignored.
+    #[serde(default)]
+    game_version_paths: serde_json::Map<String, serde_json::Value>,
+}
+
+/// The `.wago` file the Wago App writes into each addon folder it installs.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WagoMarker {
+    addon_id: String,
+    version: Option<String>,
+}
+
+/// `.wago` files are a few dozen bytes; anything larger isn't one.
+const MAX_MARKER_BYTES: u64 = 4096;
+
+/// Game version folders under the Wago App's WoW folder (`_retail_`, `_classic_era_`, …) and
+/// any it was given one by one.
+fn wago_game_dirs(installation: &WagoAppInstallation) -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    if let Some(wow) = installation.wow_path.as_deref().filter(|p| !p.is_empty())
+        && let Ok(entries) = fs::read_dir(wow)
+    {
+        dirs.extend(
+            entries
+                .filter_map(Result::ok)
+                .filter(|e| {
+                    e.file_name()
+                        .to_str()
+                        .is_some_and(|n| n.len() > 2 && n.starts_with('_') && n.ends_with('_'))
+                })
+                .map(|e| e.path()),
+        );
+    }
+    dirs.extend(
+        installation
+            .game_version_paths
+            .values()
+            .filter_map(serde_json::Value::as_str)
+            .map(PathBuf::from),
+    );
+    dirs.retain(|d| d.join("Interface/AddOns").is_dir());
+    dirs.sort();
+    dirs.dedup_by(|a, b| same_dir(a, b));
+    dirs
+}
+
+/// A Wago project ID: short and alphanumeric (`xZKxjQNk`).
+fn wago_id(id: &str) -> Option<String> {
+    let id = id.trim();
+    (!id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_alphanumeric()))
+        .then(|| id.to_owned())
+}
+
+/// Reads the Wago App's records: the WoW folder from its settings, then the `.wago` file in each
+/// addon folder of every game version there. Folders with the same Wago ID are one addon. A
+/// `.wago` file that isn't in the expected format is skipped: it says nothing about the others.
+///
+/// # Errors
+///
+/// When its settings can't be read or aren't in the expected format.
+pub fn read_wago_app(found: &FoundManager) -> Result<Vec<ImportedRecord>, ImportError> {
+    let config = found.data_dir.join("config.json");
+    let parsed: WagoAppConfig =
+        serde_json::from_slice(&read_capped(&config)?).map_err(|e| ImportError::Format {
+            file: config.display().to_string(),
+            detail: e.to_string(),
+        })?;
+    let mut records = Vec::new();
+    for game_dir in wago_game_dirs(&parsed.storage.state.game_installation) {
+        let Ok(entries) = fs::read_dir(game_dir.join("Interface/AddOns")) else {
+            continue;
+        };
+        // Wago ID → (folders, version).
+        let mut addons: BTreeMap<String, (Vec<String>, Option<String>)> = BTreeMap::new();
+        for entry in entries.filter_map(Result::ok) {
+            // Dot folders are staging (`.addonium`), not addons.
+            let Some(folder) = entry
+                .file_name()
+                .to_str()
+                .filter(|n| !n.starts_with('.'))
+                .map(str::to_owned)
+            else {
+                continue;
+            };
+            let marker = entry.path().join(".wago");
+            let Ok(meta) = fs::metadata(&marker) else {
+                continue;
+            };
+            if !meta.is_file() || meta.len() > MAX_MARKER_BYTES {
+                continue;
+            }
+            let Some(parsed) = fs::read(&marker)
+                .ok()
+                .and_then(|b| serde_json::from_slice::<WagoMarker>(&b).ok())
+            else {
+                continue;
+            };
+            let Some(id) = wago_id(&parsed.addon_id) else {
+                continue;
+            };
+            let version = parsed
+                .version
+                .map(|v| v.trim().to_owned())
+                .filter(|v| !v.is_empty());
+            let addon = addons.entry(id).or_default();
+            addon.0.push(folder);
+            if addon.1.is_none() {
+                addon.1 = version;
+            }
+        }
+        for (id, (mut folders, installed_version)) in addons {
+            // The main folder is the shortest name (`Questie` before `QuestieDB`).
+            folders.sort_by(|a, b| a.len().cmp(&b.len()).then_with(|| a.cmp(b)));
+            records.push(ImportedRecord {
+                manager: Manager::WagoApp,
+                game_dir: Some(game_dir.clone()),
+                name: folders[0].clone(),
+                folders,
+                installed_version,
+                ids: vec![(Source::Wago, id)],
+                url: None,
+                channel: Channel::Stable,
+            });
+        }
+    }
+    Ok(records)
+}
+
+/// The CurseForge app's record of game installs and their addons, under its data folder. Its
+/// other files (cookies, `storage.json`, …) are never opened.
+const CURSEFORGE_INSTANCES: &str = "agent/GameInstances/AddonGameInstance.json";
+
+/// It lists every file of every addon, so it's large: about 4.6 MB for 24 addons.
+const MAX_CURSEFORGE_BYTES: u64 = 512 * 1024 * 1024;
+
+/// One game install in `AddonGameInstance.json` (only the fields used).
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CurseforgeInstance {
+    /// 1 is World of Warcraft.
+    #[serde(rename = "gameTypeID")]
+    game_type_id: Option<u64>,
+    /// The game version folder, for example `/Applications/World of Warcraft/_retail_/`.
+    install_path: Option<String>,
+    /// 1 release, 2 beta, 3 alpha.
+    preference_release_type: Option<u8>,
+    #[serde(default)]
+    installed_addons: Vec<CurseforgeAddon>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CurseforgeAddon {
+    #[serde(rename = "addonID")]
+    addon_id: Option<u64>,
+    name: Option<String>,
+    /// The app guessed: not exact enough to establish identity.
+    #[serde(default)]
+    is_fuzzy_match: bool,
+    #[serde(rename = "webSiteURL")]
+    web_site_url: Option<String>,
+    preference_release_type: Option<u8>,
+    installed_file: Option<CurseforgeFile>,
+}
+
+#[derive(Deserialize)]
+struct CurseforgeFile {
+    #[serde(default)]
+    modules: Vec<CurseforgeModule>,
+    #[serde(rename = "displayName")]
+    display_name: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct CurseforgeModule {
+    foldername: String,
+}
+
+fn curseforge_channel(release_type: Option<u8>) -> Channel {
+    match release_type {
+        Some(2) => Channel::Beta,
+        Some(3) => Channel::Alpha,
+        _ => Channel::Stable,
+    }
+}
+
+/// Reads the CurseForge app's `AddonGameInstance.json`: its WoW installs and, for each, the
+/// addons it installed or recognised, with project ID and folders. Records the app only guessed
+/// (`isFuzzyMatch`) are left out. Download URLs and other API data in the file are skipped
+/// without being kept.
+///
+/// # Errors
+///
+/// When the file can't be read or isn't in the expected format.
+pub fn read_curseforge_app(found: &FoundManager) -> Result<Vec<ImportedRecord>, ImportError> {
+    let path = found.data_dir.join(CURSEFORGE_INSTANCES);
+    let instances: Vec<CurseforgeInstance> =
+        serde_json::from_slice(&read_capped_to(&path, MAX_CURSEFORGE_BYTES)?).map_err(|e| {
+            ImportError::Format {
+                file: path.display().to_string(),
+                detail: e.to_string(),
+            }
+        })?;
+    let mut records = Vec::new();
+    for instance in instances {
+        if instance.game_type_id != Some(1) {
+            continue;
+        }
+        let game_dir = instance
+            .install_path
+            .as_deref()
+            .map(|p| p.trim_end_matches(['/', '\\']))
+            .filter(|p| !p.is_empty())
+            .map(PathBuf::from);
+        for addon in instance.installed_addons {
+            let (Some(id), Some(file)) = (addon.addon_id, addon.installed_file) else {
+                continue;
+            };
+            if addon.is_fuzzy_match || id == 0 {
+                continue;
+            }
+            let folders: Vec<String> = file
+                .modules
+                .into_iter()
+                .map(|m| m.foldername.trim().to_owned())
+                .filter(|f| !f.is_empty() && !f.contains(['/', '\\']))
+                .collect();
+            if folders.is_empty() {
+                continue;
+            }
+            records.push(ImportedRecord {
+                manager: Manager::CurseforgeApp,
+                game_dir: game_dir.clone(),
+                name: addon
+                    .name
+                    .map(|n| n.trim().to_owned())
+                    .filter(|n| !n.is_empty())
+                    .unwrap_or_else(|| folders[0].clone()),
+                installed_version: file
+                    .display_name
+                    .map(|v| v.trim().to_owned())
+                    .filter(|v| !v.is_empty()),
+                folders,
+                ids: vec![(Source::Curseforge, id.to_string())],
+                url: addon.web_site_url,
+                channel: curseforge_channel(
+                    addon
+                        .preference_release_type
+                        .or(instance.preference_release_type),
+                ),
+            });
+        }
+    }
+    Ok(records)
+}
+
 /// The records for one game version folder, from every manager found under `home`, and the
 /// managers that couldn't be read (their records are left out).
 #[must_use]
@@ -601,6 +913,147 @@ fn same_dir(a: &Path, b: &Path) -> bool {
 mod tests {
     use super::*;
 
+    fn copy_tree(from: &Path, to: &Path) {
+        for entry in fs::read_dir(from).expect("read fixture dir") {
+            let entry = entry.expect("entry");
+            let target = to.join(entry.file_name());
+            if entry.file_type().expect("type").is_dir() {
+                fs::create_dir_all(&target).expect("mkdir");
+                copy_tree(&entry.path(), &target);
+            } else {
+                fs::copy(entry.path(), &target).expect("copy");
+            }
+        }
+    }
+
+    #[test]
+    fn reads_the_wago_apps_wago_files() {
+        let (dir, wow) = home();
+        let found = detect(dir.path());
+        let wago = found
+            .iter()
+            .find(|f| f.manager == Manager::WagoApp)
+            .expect("found");
+        let records = read(wago).expect("read");
+        let retail = wow.join("_retail_");
+        type Summary = (
+            String,
+            Vec<String>,
+            Option<String>,
+            Vec<(Source, String)>,
+            bool,
+        );
+        let summary: Vec<Summary> = records
+            .iter()
+            .map(|r| {
+                (
+                    r.name.clone(),
+                    r.folders.clone(),
+                    r.installed_version.clone(),
+                    r.ids.clone(),
+                    r.game_dir.as_deref() == Some(retail.as_path()),
+                )
+            })
+            .collect();
+        assert_eq!(
+            summary,
+            vec![
+                (
+                    "ExampleBags".to_owned(),
+                    vec!["ExampleBags".to_owned()],
+                    Some("2.3.9-Release".to_owned()),
+                    vec![(Source::Wago, "exBags02".to_owned())],
+                    false
+                ),
+                (
+                    "ExampleBags".to_owned(),
+                    vec!["ExampleBags".to_owned()],
+                    Some("2.4.0-Release".to_owned()),
+                    vec![(Source::Wago, "exBags02".to_owned())],
+                    true
+                ),
+                (
+                    "ExampleQuest".to_owned(),
+                    vec!["ExampleQuest".to_owned(), "ExampleQuestDB".to_owned()],
+                    Some("v3.1.0".to_owned()),
+                    vec![(Source::Wago, "exQuest01".to_owned())],
+                    true
+                ),
+            ],
+            "malformed files and IDs are skipped, and folders sharing an ID are one addon"
+        );
+        assert!(records.iter().all(|r| r.manager == Manager::WagoApp));
+        let (for_retail, failures) = records_for(dir.path(), &retail);
+        assert!(failures.is_empty(), "{failures:?}");
+        assert_eq!(
+            for_retail
+                .iter()
+                .filter(|r| r.manager == Manager::WagoApp)
+                .count(),
+            2
+        );
+    }
+
+    #[test]
+    fn reads_the_curseforge_apps_installs() {
+        let (dir, wow) = home();
+        let found = detect(dir.path());
+        let cf = found
+            .iter()
+            .find(|f| f.manager == Manager::CurseforgeApp)
+            .expect("found");
+        let records = read(cf).expect("read");
+        let forever = wow.join("_forever_");
+        assert_eq!(
+            records
+                .iter()
+                .map(|r| (
+                    r.name.as_str(),
+                    r.folders.clone(),
+                    r.installed_version.as_deref(),
+                    r.ids.clone(),
+                    r.channel,
+                    r.url.as_deref(),
+                    r.game_dir.as_deref() == Some(forever.as_path()),
+                ))
+                .collect::<Vec<_>>(),
+            vec![
+                (
+                    "Example Raid Timers",
+                    vec![
+                        "ExampleRaidTimers".to_owned(),
+                        "ExampleRaidTimers-Options".to_owned()
+                    ],
+                    None,
+                    vec![(Source::Curseforge, "900001".to_owned())],
+                    Channel::Stable,
+                    Some("https://www.curseforge.com/wow/addons/example-raid-timers"),
+                    true
+                ),
+                (
+                    "Example Map Notes",
+                    vec!["ExampleMapNotes".to_owned()],
+                    Some("2.0.0-beta1"),
+                    vec![(Source::Curseforge, "900002".to_owned())],
+                    Channel::Beta,
+                    Some("https://www.curseforge.com/wow/addons/example-map-notes"),
+                    true
+                ),
+            ],
+            "fuzzy matches, records without a file, bad folders and other games are skipped"
+        );
+        assert!(
+            Manager::CurseforgeApp
+                .location()
+                .ends_with("CurseForge/agent/GameInstances/AddonGameInstance.json")
+        );
+    }
+
+    #[test]
+    fn the_wago_apps_location_names_the_wago_files() {
+        assert!(Manager::WagoApp.location().contains(".wago files"));
+    }
+
     /// A fake home with the synthetic WowUp fixtures in place, and a fake WoW install whose
     /// paths the fixtures' `{WOW}` placeholder points to.
     fn home() -> (tempfile::TempDir, PathBuf) {
@@ -619,6 +1072,23 @@ mod tests {
                 fs::write(target.join(name), text).expect("write");
             }
         }
+        // The Wago App: its settings, and `.wago` files in the WoW install's addon folders.
+        let wago = dir.path().join("Library/Application Support/wago-app");
+        fs::create_dir_all(&wago).expect("data dir");
+        let config = fs::read_to_string(fixtures.join("wagoapp/config.json"))
+            .expect("config")
+            .replace("{WOW}", &wow.display().to_string().replace('\\', "/"));
+        fs::write(wago.join("config.json"), config).expect("write");
+        copy_tree(&fixtures.join("wagoapp/game"), &wow);
+        // The CurseForge app: its game installs file only.
+        let cf = dir
+            .path()
+            .join("Library/Application Support/CurseForge/agent/GameInstances");
+        fs::create_dir_all(&cf).expect("data dir");
+        let instances = fs::read_to_string(fixtures.join("curseforgeapp/AddonGameInstance.json"))
+            .expect("instances")
+            .replace("{WOW}", &wow.display().to_string().replace('\\', "/"));
+        fs::write(cf.join("AddonGameInstance.json"), instances).expect("write");
         // instawow: profile configs, and each profile's database built from SQL.
         let insta = dir.path().join("Library/Application Support/instawow");
         let from = fixtures.join("instawow");
@@ -648,7 +1118,11 @@ mod tests {
         for manager in Manager::ALL {
             let shown = manager.location();
             let rest = shown.strip_prefix("~/").expect("relative to home");
-            assert_eq!(home.join(rest), manager.data_dir(home));
+            assert!(rest.starts_with(manager.relative_data_dir()), "{shown}");
+            assert_eq!(
+                home.join(manager.relative_data_dir()),
+                manager.data_dir(home)
+            );
         }
         assert_eq!(
             Manager::Wowup.location(),
@@ -662,7 +1136,13 @@ mod tests {
         let found = detect(dir.path());
         assert_eq!(
             found.iter().map(|f| f.manager).collect::<Vec<_>>(),
-            vec![Manager::Wowup, Manager::WowupCf, Manager::Instawow]
+            vec![
+                Manager::Wowup,
+                Manager::WowupCf,
+                Manager::Instawow,
+                Manager::WagoApp,
+                Manager::CurseforgeApp
+            ]
         );
         let empty = tempfile::tempdir().expect("tempdir");
         assert!(detect(empty.path()).is_empty());
@@ -923,7 +1403,10 @@ mod tests {
             vec![
                 (Manager::Wowup, "Example Quest Helper"),
                 (Manager::WowupCf, "Example Boss Timers"),
-                (Manager::Instawow, "Example Map Pins")
+                (Manager::Instawow, "Example Map Pins"),
+                (Manager::WagoApp, "ExampleBags"),
+                (Manager::CurseforgeApp, "Example Raid Timers"),
+                (Manager::CurseforgeApp, "Example Map Notes")
             ]
         );
     }
@@ -938,11 +1421,7 @@ mod tests {
         )
         .expect("break");
         let (records, failures) = records_for(dir.path(), &wow.join("_forever_"));
-        assert_eq!(
-            records.len(),
-            2,
-            "WowUp's and instawow's records still count"
-        );
+        assert_eq!(records.len(), 5, "the other managers' records still count");
         assert_eq!(failures.len(), 1);
         assert_eq!(failures[0].0, Manager::WowupCf);
     }

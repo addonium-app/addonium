@@ -1,0 +1,92 @@
+[
+  {
+    "guid": "00000000-0000-4000-8000-000000000001",
+    "gameTypeID": 1,
+    "installPath": "{WOW}/_forever_/",
+    "name": "Forever",
+    "cachedScans": [],
+    "isValid": true,
+    "isEnabled": true,
+    "gameVersion": null,
+    "gameVersionFlavor": null,
+    "gameVersionTypeId": 99999,
+    "preferenceReleaseType": 1,
+    "syncProfile": { "PreferenceEnabled": false, "GameInstanceGuid": "00000000-0000-4000-8000-000000000001" },
+    "installDate": "2026-01-01T00:00:00Z",
+    "installedAddons": [
+      {
+        "instanceID": "00000000-0000-4000-8000-000000000011",
+        "modSource": 0,
+        "addonID": 900001,
+        "gameID": 1,
+        "name": "Example Raid Timers",
+        "modFolderPath": "{WOW}/_forever_/Interface/AddOns",
+        "fileNameOnDisk": "ExampleRaidTimers-r12.zip",
+        "webSiteURL": "https://www.curseforge.com/wow/addons/example-raid-timers",
+        "installedFile": {
+          "id": 7000001,
+          "fileName": "ExampleRaidTimers-r12.zip",
+          "fileLength": 1000,
+          "releaseType": 1,
+          "downloadUrl": "https://example.invalid/decoy/ExampleRaidTimers-r12.zip",
+          "modules": [
+            { "foldername": "ExampleRaidTimers", "fingerprint": 1, "invalidFingerprint": false },
+            { "foldername": "ExampleRaidTimers-Options", "fingerprint": 2, "invalidFingerprint": false }
+          ],
+          "gameVersion": ["1.15.9"],
+          "projectId": 900001
+        },
+        "dateInstalled": "2026-01-01T00:00:00Z",
+        "status": 4,
+        "installSource": 4,
+        "preferenceReleaseType": null,
+        "filePaths": ["{WOW}/_forever_/Interface/AddOns/ExampleRaidTimers"],
+        "isFuzzyMatch": false,
+        "isModified": false,
+        "latestFile": { "id": 7000002, "downloadUrl": "https://example.invalid/decoy/latest.zip" },
+        "allowModDistribution": true
+      },
+      {
+        "addonID": 900002,
+        "name": "Example Map Notes",
+        "webSiteURL": "https://www.curseforge.com/wow/addons/example-map-notes",
+        "installedFile": {
+          "id": 7000010,
+          "displayName": "2.0.0-beta1",
+          "modules": [{ "foldername": "ExampleMapNotes", "fingerprint": 3 }]
+        },
+        "installSource": 0,
+        "preferenceReleaseType": 2,
+        "isFuzzyMatch": false
+      },
+      {
+        "addonID": 900003,
+        "name": "Example Guessed Addon",
+        "installedFile": { "id": 7000020, "modules": [{ "foldername": "ExampleGuess" }] },
+        "installSource": 0,
+        "isFuzzyMatch": true
+      },
+      {
+        "addonID": 900004,
+        "name": "Example Without File",
+        "installedFile": null,
+        "isFuzzyMatch": false
+      },
+      {
+        "addonID": 900005,
+        "name": "Example Bad Folder",
+        "installedFile": { "id": 7000030, "modules": [{ "foldername": "../Escape" }] },
+        "isFuzzyMatch": false
+      }
+    ]
+  },
+  {
+    "guid": "00000000-0000-4000-8000-000000000002",
+    "gameTypeID": 432,
+    "installPath": "{WOW}/_retail_/",
+    "name": "Not WoW",
+    "installedAddons": [
+      { "addonID": 900099, "name": "Other Game Mod", "installedFile": { "id": 1, "modules": [{ "foldername": "OtherMod" }] }, "isFuzzyMatch": false }
+    ]
+  }
+]
