@@ -455,6 +455,8 @@ installed record and ignore choice.
 - Operations with a journal get their `old/` folders moved back, and release folders that didn't
   exist before are removed.
 - Operations without one never started swapping and are deleted.
+- A journal naming anything but a plain folder name (empty, hidden, or with a path separator) is
+  corrupt or was edited. That operation is left untouched, so recovery never acts outside AddOns.
 
 Tests inject a failure or a simulated crash at every step and check that the old folders are
 byte-identical afterwards (after `recover`, for crashes).
