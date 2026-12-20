@@ -22,10 +22,11 @@ Milestone M3 makes Addonium write to `Interface/AddOns` for the first time (#23)
    and WoW loads only `AddOns/<X>/<X>.toc`, so neither sees staging.
 2. **Order of work:**
    1. Download to the operation folder.
-   2. Verify size and hash when the source gives them.
+   2. Verify size and hash when the source gives them: CurseForge's sha1, GitHub's sha256, and
+      the sizes both list. Sources without either (Wago, Tukui) rely on TLS and the archive
+      checks.
    3. Extract into `new/` with strict path checks.
-   4. Verify CurseForge module fingerprints when present.
-   5. Only then swap.
+   4. Only then swap.
    Any failure before the swap deletes the operation folder and leaves the addon untouched.
 3. **Swap:**
    1. Write the journal atomically, listing the folders to move.
