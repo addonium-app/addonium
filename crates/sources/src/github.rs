@@ -28,10 +28,11 @@ const RELEASES_PER_PAGE: u32 = 10;
 /// Release manifests fetched per repository at most (the newest releases).
 const MANIFESTS: usize = 5;
 
-/// `owner/repo` from a repository path or a github.com URL.
+/// `owner/repo` from a repository path or a github.com URL, lowercased: GitHub ignores case in
+/// repository paths, so one repository always has one ID (instawow records them lowercased).
 #[must_use]
 pub fn repo_path(text: &str) -> Option<String> {
-    forge::repo_path(text, "github.com")
+    forge::repo_path(text, "github.com").map(|p| p.to_ascii_lowercase())
 }
 
 /// The GitHub client.
@@ -176,7 +177,7 @@ impl WireRepo {
     fn into_project(self) -> Project {
         Project {
             source: Source::Github,
-            id: self.full_name,
+            id: self.full_name.to_ascii_lowercase(),
             name: self.name,
             summary: self.description.unwrap_or_default(),
             authors: self.owner.map(|o| o.login).into_iter().collect(),
@@ -283,6 +284,10 @@ mod tests {
     #[test]
     fn reads_repository_ids() {
         assert_eq!(repo_path("https://github.com/a/b").as_deref(), Some("a/b"));
+        assert_eq!(
+            repo_path("https://github.com/BigWigsMods/BigWigs").as_deref(),
+            Some("bigwigsmods/bigwigs")
+        );
         assert_eq!(repo_path("https://gitlab.com/a/b"), None);
     }
 

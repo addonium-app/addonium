@@ -247,7 +247,7 @@ mod live {
         gh.verify().await.expect("GitHub answers");
         let bigwigs = gh.project("BigWigsMods/BigWigs").await.expect("BigWigs");
         println!("{} by {:?}", bigwigs.name, bigwigs.authors);
-        assert_eq!(bigwigs.id, "BigWigsMods/BigWigs");
+        assert_eq!(bigwigs.id, "bigwigsmods/bigwigs");
         for family in [
             ClientFamily::Retail,
             ClientFamily::Vanilla,

@@ -159,8 +159,8 @@ lives in memory only; it's never stored.
 **GitHub Releases** (`github::Github`, `api.github.com`, optional token sent as
 `Authorization: Bearer <token>`):
 
-- **A project is a repository**, `owner/repo`. `github::repo_path` also reads github.com URLs,
-  which is how WowUp records GitHub addons. There's no name search (ADR-0012): projects come from
+- **A project is a repository**, `owner/repo`, lowercased (GitHub ignores case in repository
+  paths). `github::repo_path` also reads github.com URLs, which is how WowUp records GitHub addons. There's no name search (ADR-0012): projects come from
   imported records, other sources' links and the user.
 - **Files are chosen in `forge.rs`**, shared with GitLab later (#142). The BigWigs packager's
   `release.json` names the file per game version by interface number and wins when present.
