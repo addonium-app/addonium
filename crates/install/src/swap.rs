@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::InstallError;
+use crate::{InstallError, is_folder_name};
 
 /// The staging folder inside `Interface/AddOns`.
 pub(crate) const STAGING: &str = ".addonium";
@@ -214,6 +214,17 @@ pub fn recover(addons_dir: &Path) -> Result<usize, InstallError> {
         let journal: Option<Journal> = std::fs::read(dir.join(JOURNAL))
             .ok()
             .and_then(|bytes| serde_json::from_slice(&bytes).ok());
+        if let Some(journal) = &journal
+            && !journal
+                .old
+                .iter()
+                .chain(&journal.new)
+                .all(|n| is_folder_name(n))
+        {
+            // Only Addonium writes journals, so this one is corrupt or was edited. Its names could
+            // point outside AddOns: leave the operation exactly as it is rather than act on them.
+            continue;
+        }
         if let Some(journal) = journal {
             let old_dir = dir.join("old");
             for name in &journal.old {
@@ -357,6 +368,25 @@ mod tests {
                 assert_eq!(snapshot(&addons), before, "{fault:?} at step {at}");
                 assert!(!addons.join(STAGING).exists(), "{fault:?} at step {at}");
             }
+        }
+    }
+
+    #[test]
+    fn recovery_leaves_a_journal_with_unsafe_names_alone() {
+        for bad in ["", "..", "../Outside", ".addonium", "a/b"] {
+            let (_d, addons, op) = setup();
+            let outside = addons.parent().expect("parent").join("Outside");
+            write(&outside.join("keep.txt"), "mine");
+            let journal = Journal {
+                old: vec!["Meters".to_owned(), bad.to_owned()],
+                new: vec!["Meters".to_owned()],
+            };
+            write_journal(&op.dir, &journal).expect("journal");
+            let before = snapshot(&addons);
+            drop(op);
+            assert_eq!(recover(&addons).expect("recover"), 0, "{bad:?}");
+            assert_eq!(snapshot(&addons), before, "{bad:?}");
+            assert!(outside.join("keep.txt").is_file());
         }
     }
 
