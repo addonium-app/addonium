@@ -133,6 +133,35 @@ impl AddonReview {
         }
     }
 
+    /// Records that the addon was just rolled back to `version`, an earlier release from
+    /// `source`'s `project_id` (#23). Like [`Self::mark_updated`], except the checks compare it
+    /// with the latest release: a newer one shows as an update again.
+    pub fn mark_rolled_back(
+        &mut self,
+        source: Source,
+        project_id: &str,
+        version: &str,
+        main: &str,
+    ) {
+        main.clone_into(&mut self.addon);
+        self.local = LocalStatus::Release {
+            source,
+            version: version.to_owned(),
+        };
+        for check in self
+            .prepared_updates
+            .iter_mut()
+            .chain(self.update.as_mut())
+            .filter(|c| c.source == source && c.project_id == project_id)
+        {
+            check.status = match &check.latest {
+                Some(latest) if latest.version == version => UpdateStatus::UpToDate,
+                Some(_) => UpdateStatus::UpdateAvailable,
+                None => UpdateStatus::Unknown,
+            };
+        }
+    }
+
     /// The proposal for `source` and `project_id`, if matching made it.
     #[must_use]
     pub fn proposal(&self, source: Source, project_id: &str) -> Option<&Proposal> {
@@ -272,6 +301,41 @@ mod tests {
             prepared_updates: vec![],
             source_code_hints: vec![],
         }
+    }
+
+    #[test]
+    fn rolling_back_shows_the_newer_release_as_an_update() {
+        let check = |version: &str| UpdateCheck {
+            source: Source::Curseforge,
+            project_id: "1".to_owned(),
+            latest: Some(LatestRelease {
+                version: version.to_owned(),
+                released_ms: None,
+                channel: Channel::Stable,
+                withheld: false,
+            }),
+            status: UpdateStatus::UpToDate,
+        };
+        let mut r = review(None, vec![]);
+        r.update = Some(check("2.0"));
+        r.mark_rolled_back(Source::Curseforge, "1", "1.0", "Addon");
+        assert_eq!(
+            r.update.as_ref().map(|u| u.status),
+            Some(UpdateStatus::UpdateAvailable)
+        );
+        assert_eq!(
+            r.local,
+            LocalStatus::Release {
+                source: Source::Curseforge,
+                version: "1.0".to_owned()
+            }
+        );
+        // Rolling back again, to the latest release: up to date.
+        r.mark_rolled_back(Source::Curseforge, "1", "2.0", "Addon");
+        assert_eq!(
+            r.update.as_ref().map(|u| u.status),
+            Some(UpdateStatus::UpToDate)
+        );
     }
 
     #[test]

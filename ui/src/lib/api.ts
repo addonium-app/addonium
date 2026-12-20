@@ -12,6 +12,7 @@ import type { CheckProgress } from './bindings/CheckProgress'
 import type { GameVersion } from './bindings/GameVersion'
 import type { GroupReason } from './bindings/GroupReason'
 import type { InstalledAddon } from './bindings/InstalledAddon'
+import type { InstalledRelease } from './bindings/InstalledRelease'
 import type { InstallState } from './bindings/InstallState'
 import type { InterfaceStatus } from './bindings/InterfaceStatus'
 import type { LocalStatus } from './bindings/LocalStatus'
@@ -42,6 +43,7 @@ export type {
   GameVersion,
   GroupReason,
   InstalledAddon,
+  InstalledRelease,
   InstallState,
   InterfaceStatus,
   KeyImport,
@@ -123,6 +125,38 @@ export function updateAddons(
   return invoke<UpdateBatch>('update_addons', {
     folder,
     addons,
+    overwriteModified,
+    removeDropped,
+    onProgress: channel,
+  })
+}
+
+/**
+ * What Addonium installed for the game version's addons that can be rolled back: each record
+ * has a previous release from the source the addon is still confirmed at. Asks no source.
+ */
+export function rollbackTargets(folder: string): Promise<InstalledRelease[]> {
+  return invoke<InstalledRelease[]>('rollback_targets', { folder })
+}
+
+/**
+ * Rolls one addon (by main folder) back to the release Addonium installed before, downloading
+ * it again from its confirmed source. `overwriteModified`: the user agreed to replace local
+ * changes; `removeDropped`: folders the release doesn't have may go to the Trash. Backs up `WTF`
+ * first when backups are on. Only call it after the user confirmed (hard rule 8).
+ */
+export function rollBackAddon(
+  folder: string,
+  addon: string,
+  overwriteModified: boolean,
+  removeDropped: boolean,
+  onProgress: (progress: UpdateProgress) => void = () => {},
+): Promise<UpdateBatch> {
+  const channel = new Channel<UpdateProgress>()
+  channel.onmessage = onProgress
+  return invoke<UpdateBatch>('roll_back_addon', {
+    folder,
+    addon,
     overwriteModified,
     removeDropped,
     onProgress: channel,

@@ -22,6 +22,8 @@
     setAddonIgnored,
     launcherGames,
     removeAddon,
+    rollBackAddon,
+    rollbackTargets,
     updateAddons,
     openSourceLink,
     type AddonCheck,
@@ -31,6 +33,7 @@
     type GameVersion,
     type GroupReason,
     type InstalledAddon,
+    type InstalledRelease,
     type Proposal,
     type Source,
     type SourceLink,
@@ -226,6 +229,7 @@
       if (selected !== folder) return
       scan = fresh
       setReviews(list)
+      await loadRollbacks(folder)
       if (batch.updated.length > 0) {
         toast(`Updated ${plural(batch.updated.length, 'addon')}.`)
       }
@@ -281,6 +285,7 @@
       if (selected !== folder) return
       scan = fresh
       setReviews(list)
+      void loadRollbacks(folder)
       toast(`Moved ${displayTitle(a)} to the Trash.`)
     } catch (e) {
       toast(
@@ -299,6 +304,81 @@
       return
     }
     void runUpdates([a.id])
+  }
+
+  /** Addons that can be rolled back (by main folder): Addonium installed a release before this one. */
+  let rollbacks = $state<Record<string, InstalledRelease>>({})
+  /** The addon whose "roll back?" question is showing. */
+  let confirmingRollback = $state<string | null>(null)
+  /** Folders the earlier release doesn't have, while the user decides (as for updates, #171). */
+  let rollbackDrop = $state<Record<string, string[]>>({})
+  /** Earlier releases the source no longer offers, found when rolling back failed this session. */
+  let rollbackGone = $state<Record<string, string>>({})
+  const rollbackKey = (t: InstalledRelease) => `${t.addon}\n${t.previousReleaseId ?? ''}`
+
+  async function loadRollbacks(folder: string) {
+    try {
+      const list = await rollbackTargets(folder)
+      if (selected === folder) rollbacks = Object.fromEntries(list.map((t) => [t.addon, t]))
+    } catch {
+      // No rollback offered; the rest of the pane still works.
+      if (selected === folder) rollbacks = {}
+    }
+  }
+
+  /** Rolls one addon back to the release Addonium installed before; the user confirmed. */
+  async function rollBack(a: InstalledAddon, target: InstalledRelease, removeDropped = false) {
+    const folder = selected
+    const version = target.previousVersion
+    if (!folder || !version || busyUpdating || checking || removing) return
+    confirmingRollback = null
+    rollbackDrop = Object.fromEntries(Object.entries(rollbackDrop).filter(([k]) => k !== a.id))
+    const overwrite = reviews[a.id]?.local.kind === 'modifiedLocally'
+    updating = { [a.id]: { kind: 'queued' } }
+    try {
+      const batch = await rollBackAddon(folder, a.id, overwrite, removeDropped, (p) => {
+        if (selected !== folder) return
+        if (p.kind !== 'updated' && p.kind !== 'failed') updating[p.addon] = p
+      })
+      if (selected !== folder) return
+      const [fresh, list] = await Promise.all([addonScan(folder), addonReviews(folder)])
+      if (selected !== folder) return
+      scan = fresh
+      setReviews(list)
+      await loadRollbacks(folder)
+      if (batch.updated.length > 0) toast(`Rolled ${displayTitle(a)} back to ${version}.`)
+      if (batch.movedToTrash.length > 0) {
+        toast(
+          `Moved ${listed(batch.movedToTrash)} to the Trash: ${version} doesn’t include ${
+            batch.movedToTrash.length === 1 ? 'it' : 'them'
+          }.`,
+        )
+      }
+      if (batch.leftInPlace.length > 0) {
+        toast(
+          `Couldn’t move ${listed(batch.leftInPlace)} to the Trash, so ${
+            batch.leftInPlace.length === 1 ? 'it’s' : 'they’re'
+          } still in your AddOns folder.`,
+          'error',
+        )
+      }
+      for (const f of batch.failed) {
+        if (f.wouldRemove.length > 0) {
+          rollbackDrop[a.id] = f.wouldRemove
+          continue
+        }
+        if (/no longer offers/i.test(f.message)) rollbackGone[rollbackKey(target)] = f.message
+        const unchanged = /nothing was changed/i.test(f.message) ? '' : ' Nothing was changed.'
+        toast(`Couldn’t roll back ${displayTitle(a)}: ${f.message}.${unchanged}`, 'error')
+      }
+    } catch (e) {
+      toast(
+        `Couldn’t roll back ${displayTitle(a)}: ${typeof e === 'string' ? e : 'something went wrong'}. Nothing was changed.`,
+        'error',
+      )
+    } finally {
+      updating = {}
+    }
   }
 
   const channelName = { stable: '', beta: 'beta ', alpha: 'alpha ' } as const
@@ -356,6 +436,8 @@
       if (selected !== folder) return null
       picked = Object.fromEntries(Object.entries(picked).filter(([k]) => k !== addon))
       setReviews(list)
+      // Rollback needs the confirmed source to be the one the earlier release came from.
+      void loadRollbacks(folder)
       return list
     } catch (e) {
       toast(typeof e === 'string' ? e : 'Couldn’t save that change. Try again.', 'error')
@@ -478,7 +560,11 @@
     lastChecked = null
     reviews = {}
     picked = {}
+    rollbacks = {}
+    confirmingRollback = null
+    rollbackDrop = {}
     checkedNow = false
+    void loadRollbacks(folder)
     addonReviews(folder)
       .then((list) => {
         if (!current) return
@@ -667,6 +753,7 @@
         {#each filtered as a (a.id)}
           {@const r = reviews[a.id]}
           {@const links = pageLinks(a, r)}
+          {@const target = rollbacks[a.id]}
           <li class:ignored={a.ignored}>
             <details ontoggle={revealDetails}>
               <summary class="row">
@@ -956,6 +1043,84 @@
                     Addonium won’t check or update it. Useful if another program manages it.
                   {/if}
                 </p>
+                {#if !a.ignored && target?.previousVersion}
+                  {@const back = target.previousVersion}
+                  {@const gone = rollbackGone[rollbackKey(target)]}
+                  <div class="rollback">
+                    {#if rollbackDrop[a.id]}
+                      {@const dropped = rollbackDrop[a.id] ?? []}
+                      {@const them = dropped.length === 1 ? 'it' : 'them'}
+                      <div
+                        role="alertdialog"
+                        aria-label="Remove folders the earlier release doesn’t have?"
+                      >
+                        <p class="hint warn">
+                          {back} doesn’t include {listed(dropped)}. Rolling back moves {them} to the Trash,
+                          where Finder’s <strong>Put Back</strong> can restore {them}. Your addon
+                          settings stay as they are.
+                        </p>
+                        <div class="actions">
+                          <button
+                            class="primary"
+                            disabled={busyUpdating || checking || removing !== null}
+                            onclick={() => rollBack(a, target, true)}
+                          >
+                            Roll back and move to Trash
+                          </button>
+                          <button
+                            onclick={() => {
+                              rollbackDrop = Object.fromEntries(
+                                Object.entries(rollbackDrop).filter(([k]) => k !== a.id),
+                              )
+                            }}
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    {:else if confirmingRollback === a.id}
+                      <div role="alertdialog" aria-label={`Roll back to ${back}?`}>
+                        <p class="hint">
+                          Roll back to {back}? Addonium downloads it again from {sourceName[
+                            target.source
+                          ]} and replaces the files of {target.version}{r?.local.kind ===
+                          'modifiedLocally'
+                            ? ', including the ones you changed'
+                            : ''}. Your addon settings stay as they are.
+                        </p>
+                        <div class="actions">
+                          <button
+                            class="primary"
+                            disabled={busyUpdating || checking || removing !== null}
+                            onclick={() => rollBack(a, target)}
+                          >
+                            Roll back
+                          </button>
+                          <button onclick={() => (confirmingRollback = null)}>Cancel</button>
+                        </div>
+                      </div>
+                    {:else}
+                      <div class="actions">
+                        <button
+                          disabled={busyUpdating ||
+                            checking ||
+                            removing !== null ||
+                            !!updating[a.id] ||
+                            gone !== undefined}
+                          onclick={() => (confirmingRollback = a.id)}
+                        >
+                          {updating[a.id] ? progressText(updating[a.id]) : `Roll back to ${back}`}
+                        </button>
+                      </div>
+                      {#if gone}
+                        <p class="muted hint">
+                          {sourceName[target.source]} no longer offers {back}, so Addonium can’t
+                          roll back to it.
+                        </p>
+                      {/if}
+                    {/if}
+                  </div>
+                {/if}
                 <div class="remove">
                   {#if confirmingRemove === a.id}
                     <div role="alertdialog" aria-label={`Remove ${displayTitle(a)}?`}>
@@ -1201,10 +1366,12 @@
     margin-top: 8px;
   }
 
+  .rollback,
   .remove {
     margin: 4px 0 8px;
   }
 
+  .rollback .hint,
   .remove .hint {
     margin: 6px 0 0;
     font-size: 12px;

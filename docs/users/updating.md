@@ -59,6 +59,34 @@ the addon's details:
 
 **Update all** skips such addons and tells you which ones need your answer.
 
+## Roll back to the previous version
+
+If an update causes trouble, you can go back to the version you had before, as long as Addonium
+installed both.
+
+1. Open the addon's row in the **Addons** pane.
+2. Click **Roll back to 11.2.3** (with the earlier version number).
+3. Click **Roll back** to confirm, or **Cancel**.
+
+<!-- screenshot: an addon's details with the "Roll back to …" button and its confirmation -->
+
+Addonium downloads the earlier version again from the same site and puts it in place of the
+current one, just like an update: your addon settings are backed up first and stay as they are.
+If you changed the addon's files yourself, the confirmation says that rolling back replaces them
+too. When it's done, the row shows that an update is available again. The button then offers the
+version you rolled back from, so you can go forward again the same way.
+
+The button only appears when Addonium installed the earlier version itself, from the source the
+addon still comes from. Addonium doesn't keep old versions on your Mac (some addons are very
+large), so it needs the site to still offer that version:
+
+- CurseForge and GitHub keep older releases, so rolling back usually works.
+- Wago only offers the newest release of each kind (stable, beta, alpha), and WoWInterface and
+  Tukui only the current one. There, the earlier version is usually gone.
+
+If the site no longer offers it, nothing is changed. Addonium says so, for example *WoWInterface
+no longer offers 2.3.0*, and greys out the button while Addonium stays open.
+
 ## If an update fails
 
 Nothing is changed: the version you had stays in place. A message says what went wrong, for
@@ -80,6 +108,6 @@ Some updates can't be installed:
 
 ## Coming later
 
-Choosing beta or alpha releases, pinning an addon to its current version, rolling back to the
-previous version, and finding and installing new addons. Removing an addon is described in
+Choosing beta or alpha releases, pinning an addon to its current version, rolling back to a
+version older than the previous one, and finding and installing new addons. Removing an addon is described in
 [Your addons](your-addons.md#removing-an-addon).

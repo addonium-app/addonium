@@ -380,6 +380,24 @@ entry points are `install(downloader, plan, progress)` and `recover(addons_dir)`
   (`CheckScope::installed`).
 - `recover` runs over every game version on a background thread at startup.
 
+**Rolling back** (#23, spec §6.2) re-downloads the release Addonium installed before the current
+one; nothing is kept locally (ADR-0013):
+- `addonium_matching::update::roll_back` shares `update_addons`' install path. It fetches the
+  confirmed source's releases fresh and picks the one whose ID is the record's
+  `previous_release_id`, on any channel. If the source no longer lists it, the result is
+  "{source} no longer offers {version}" and nothing is downloaded. A release without a download
+  URL is refused as withheld (hard rule 6). Wago lists only the newest release per channel, and
+  WoWInterface and Tukui only the current one, so there a rollback usually finds nothing.
+- The Tauri command `rollback_targets` lists the installed records that have a previous release
+  and whose source and project equal the addon's confirmed mapping; the UI shows **Roll back to
+  {version}** for those. It asks no source.
+- The Tauri command `roll_back_addon` (one addon) applies the update rules: the modified-locally
+  consent, `remove_dropped` (granted when the record lists every current folder, otherwise by the
+  user), and the `WTF` backup first. Then it records through `record_update`.
+  `Store::record_install` makes the rolled-back-from release the new `previous`, so rolling back
+  again goes forward. `AddonReview::mark_rolled_back` compares the version with the latest release,
+  so a newer one shows as an update again.
+
 **Addons in one download** (#159): the scan groups folders from TOCs alone, so folders named
 only in `## OptionalDeps` (Questie's `QuestieDB`, `QuestieTrace`) start as addons of their own.
 `addonium_matching::release_groups` reads exact (Certain) matches. A release whose modules
