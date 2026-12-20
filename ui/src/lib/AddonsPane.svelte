@@ -108,6 +108,22 @@
     }).length,
   )
 
+  /** Addons the banner is about (sure matches, then ones to look at), named when there are few. */
+  const waitingForYou = $derived(
+    (scan?.addons ?? []).filter((a) => {
+      const r = reviews[a.id]
+      return !a.ignored && r !== undefined && r.confirmed === null && r.preselected !== null
+    }),
+  )
+
+  /** Opens an addon's row (its details scroll into view). */
+  function openAddon(id: string) {
+    const row = document.querySelector<HTMLDetailsElement>(
+      `details[data-addon="${CSS.escape(id)}"]`,
+    )
+    if (row) row.open = true
+  }
+
   /** Unconfirmed matches that need the user to look at them: not sure enough for Confirm all. */
   const toReview = $derived(
     (scan?.addons ?? []).filter((a) => {
@@ -631,7 +647,19 @@
           </strong>
           <span>
             Confirm sources so Addonium can tell you about updates.
-            {#if toReview > 0}
+            {#if waitingForYou.length > 0 && waitingForYou.length <= 3}
+              Waiting for you:
+              {#each waitingForYou as a, i (a.id)}
+                <button
+                  class="link"
+                  onclick={() => {
+                    openAddon(a.id)
+                  }}
+                >
+                  {displayTitle(a)}
+                </button>{i < waitingForYou.length - 1 ? ', ' : '.'}
+              {/each}
+            {:else if toReview > 0}
               {plural(toReview, 'addon')}
               {toReview === 1 ? 'needs' : 'need'} a look: open
               {toReview === 1 ? 'it' : 'one'} (dashed source) to choose.
@@ -668,7 +696,7 @@
           {@const r = reviews[a.id]}
           {@const links = pageLinks(a, r)}
           <li class:ignored={a.ignored}>
-            <details ontoggle={revealDetails}>
+            <details ontoggle={revealDetails} data-addon={a.id}>
               <summary class="row">
                 {#if checking && waiting[a.id]}
                   <span class="spin row-spin" title="Checking…">
@@ -1249,6 +1277,16 @@
 
   .banner-text span {
     color: var(--muted);
+  }
+
+  .banner-text button.link {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--accent);
+    font: inherit;
+    text-decoration: underline;
+    cursor: pointer;
   }
 
   .confirm-banner button {
