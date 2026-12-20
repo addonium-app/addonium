@@ -521,10 +521,16 @@ mod tests {
         }
         let names = |v: &[&str]| v.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
         assert!(
-            outside_the_addon(dir.path(), &names(&["meters"]), &names(&["Meters", "New"]))
+            outside_the_addon(dir.path(), &names(&["Meters"]), &names(&["Meters", "New"]))
                 .is_empty(),
-            "the addon's own folder, however it's spelled, and a new folder are fine"
+            "the addon's own folder and a new folder are fine"
         );
+        // Where case doesn't matter, the release may spell the addon's own folder differently.
+        if dir.path().join("METERS").exists() {
+            assert!(
+                outside_the_addon(dir.path(), &names(&["Meters"]), &names(&["METERS"])).is_empty()
+            );
+        }
         assert_eq!(
             outside_the_addon(dir.path(), &names(&["Meters"]), &names(&["Other"])),
             vec!["Other"]
