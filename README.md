@@ -3,19 +3,57 @@
 **One World of Warcraft addon manager for CurseForge, Wago Addons, WoWInterface and GitHub Releases,
 with a launcher that works with Battle.net instead of around it. Built for macOS first.**
 
+[![Latest release](https://img.shields.io/github/v/release/addonium-app/addonium?include_prereleases&sort=semver&label=release)](https://github.com/addonium-app/addonium/releases)
+[![CI](https://github.com/addonium-app/addonium/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/addonium-app/addonium/actions/workflows/ci.yml)
+[![Docs](https://github.com/addonium-app/addonium/actions/workflows/docs.yml/badge.svg?branch=main)](https://docs.addonium.app)
+[![Platform: macOS 13+, Apple Silicon](https://img.shields.io/badge/platform-macOS%2013%2B%20%C2%B7%20Apple%20Silicon-lightgrey)](#platforms)
 [![Licence: Apache-2.0](https://img.shields.io/badge/licence-Apache--2.0-blue.svg)](LICENSE)
 
 > [!NOTE]
-> **Early development.** Addonium is in its foundations milestone: there is nothing to download yet.
-> Follow progress on the [roadmap](https://github.com/addonium-app/addonium/milestones).
+> **Preview.** Addonium is usable but young: expect rough edges, and keep your own backup of
+> anything you can't lose. See [Status](#status) for what works today, and the
+> [roadmap](https://github.com/addonium-app/addonium/milestones) for what's next.
+
+## Status
+
+The latest preview is on the [Releases page](https://github.com/addonium-app/addonium/releases):
+a signed and notarized `.dmg` for Apple Silicon Macs.
+
+**Working in the preview:**
+
+- **Setup** connects your sources: CurseForge and Wago with your own API keys, and WoWInterface
+  with no key. Keys are checked as you add them and kept in the macOS Keychain.
+- **Finds your game:** every installed game version, test realms included.
+- **Your addons, per game version:** related folders grouped into one addon, with version and
+  dates, and a search box.
+- **Where each addon comes from:** matched to its project by file fingerprints and TOC fields.
+  You confirm one at a time, or all sure matches at once.
+- **Switching from WowUp:** imports what WowUp or WowUp-CF know about your addons, only if you
+  allow it.
+- **Update checks** for confirmed addons (stable releases), only when you ask.
+- **Addonium's own updates:** an optional check, chosen during setup. Installing always waits for
+  you.
+
+**New on `main`, in the next preview:**
+
+- **Updating addons:** **Update** for one addon, **Update all** for a game version. Downloads are
+  checked for size and hash where the source lists them. Folders are swapped atomically, and an
+  update interrupted by a crash is undone at the next start.
+- **WTF backups** before each batch of updates, rotated to the number you keep.
+- **GitHub Releases** as a source (no key needed; a token raises the rate limit).
+- **Switching from instawow:** its addon records, and its keys if you ask.
+
+**Coming next:** rollback to the previous version, removing addons, release channels and pinning,
+search and install, GitLab Releases, the launcher (Battle.net and patch status), news and the sync
+folder. Tukui (ElvUI, Tukui) is built and waits for the Tukui team's permission to ship.
 
 ## Why
 
 If you use addons from several sites, you probably run several managers. Addonium brings them
 together in one app and adds the things players on macOS keep missing:
 
-- **All your sources in one place:** CurseForge, Wago Addons, WoWInterface and GitHub Releases, in
-  the order you prefer.
+- **All your sources in one place:** CurseForge, Wago Addons, WoWInterface, GitHub Releases and,
+  later, GitLab Releases and Tukui, in the order you prefer.
 - **Adopts what you already have:** finds your WoW installs and existing addons, matches them to
   their sources and asks you to confirm before taking over.
 - **Safe updates:** atomic installs, one-click rollback, and a backup of your `WTF` settings before
@@ -26,7 +64,8 @@ together in one app and adds the things players on macOS keep missing:
 - **Moving computers:** each machine exports a snapshot to a folder you choose (Dropbox, iCloud,
   Syncthing, …) that another machine can import.
 
-These are the v1 goals from the [product spec](docs/developers/spec.md), not finished features.
+These are the v1 goals from the [product spec](docs/developers/spec.md). [Status](#status) says
+which ones are done.
 
 ## Principles
 
