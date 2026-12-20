@@ -4,6 +4,10 @@ updates:
     directory: "/"
     schedule:
       interval: weekly
+    # Wait a week after a release: malicious ones are usually found and pulled within days.
+    # Security updates aren't delayed.
+    cooldown:
+      default-days: 7
     groups:
       cargo-minor-and-patch:
         update-types: [minor, patch]
@@ -22,6 +26,10 @@ updates:
         versions: [">=7"]
     schedule:
       interval: weekly
+    # Wait a week after a release: malicious ones are usually found and pulled within days.
+    # Security updates aren't delayed.
+    cooldown:
+      default-days: 7
     groups:
       npm-minor-and-patch:
         update-types: [minor, patch]
@@ -34,6 +42,10 @@ updates:
     directory: "/"
     schedule:
       interval: weekly
+    # Wait a week after a release: malicious ones are usually found and pulled within days.
+    # Security updates aren't delayed.
+    cooldown:
+      default-days: 7
     groups:
       actions-minor-and-patch:
         update-types: [minor, patch]

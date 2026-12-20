@@ -46,6 +46,10 @@ Notes:
   `ui/dist/index.html` instead of a real UI build.
 - **Toolchain:** `rust-toolchain.toml` pins the exact Rust version; `rustup` installs it in CI and
   locally on first use. Node comes from `.nvmrc`, docs tooling from `docs/requirements.txt`.
+- **No npm install scripts:** the UI job runs `npm ci --ignore-scripts`, so a compromised package
+  can't run code at install time. The only package with an install script is `fsevents`, which is
+  optional and macOS-only. A new dependency that needs its install script would have to be
+  reviewed and the flag reconsidered.
 - Superseded runs on the same branch are cancelled; workflows get read-only repository access.
 
 ## Release workflow
@@ -118,3 +122,5 @@ Secrets are caught in two places:
 
 Third-party actions are pinned to full commit SHAs with the release tag in a comment, for example
 `actions/checkout@<sha> # v7.0.1`. Dependabot (`github-actions` ecosystem) proposes updates weekly.
+For every ecosystem (cargo, npm, actions) it waits 7 days after a release before proposing it, so a
+malicious release is usually found and pulled first. Security updates aren't delayed.
