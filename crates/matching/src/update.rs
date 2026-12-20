@@ -30,7 +30,8 @@ pub struct UpdateItem {
     pub folders: Vec<String>,
     /// Its confirmed mapping.
     pub mapping: Mapping,
-    /// Whether the user agreed that folders the new release no longer has go to the Trash.
+    /// Whether folders the new release no longer has may go to the Trash: the user agreed, or
+    /// Addonium installed the current folders from this source itself.
     pub remove_dropped: bool,
 }
 

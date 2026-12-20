@@ -45,11 +45,13 @@ Milestone M3 makes Addonium write to `Interface/AddOns` for the first time (#23)
    *Extended in #168:* the release must also **fit the addon**. It must contain the addon's main
    folder, or, when there is no main folder, share at least one folder with it. Otherwise it's
    probably a different addon (a wrong match), and the install is refused before anything moves.
-   Folders a release adds are allowed (new modules). *Amended in #171:* a release that no
-   longer has some of the addon's folders is refused unless the user agreed. That happens when
-   another source packages the addon differently: Questie from Wago ships `QuestieDB`, Questie
-   from CurseForge doesn't. With consent, those folders stay out of the swap and go to the Trash
-   afterwards. They're never deleted.
+   Folders a release adds are allowed (new modules). *Amended in #171:* folders a release no
+   longer has stay out of the swap and go to the Trash afterwards; they're never deleted. If
+   Addonium installed the current folders itself from the same source and project, that's the
+   author's change and needs no question. If the addon is only matched, the update is refused
+   until the user agrees: a folder vanishing on the first update after a match is suspect.
+   Another source may package the addon differently (Questie from Wago ships `QuestieDB`,
+   Questie from CurseForge doesn't).
 6. **Archive checks:** absolute paths, `..` components and symlinks are refused. Entry count and
    total extracted bytes are capped, counting the bytes actually written. Every top-level folder
    must contain a TOC. One wrapper folder is unwrapped, and loose top-level files are ignored.
@@ -72,8 +74,8 @@ Milestone M3 makes Addonium write to `Interface/AddOns` for the first time (#23)
 - An install needs free disk space for the archive plus the extracted release. Nothing persists
   after success.
 - `.addonium/` may briefly appear in `AddOns`; a leftover one is cleaned up at the next start.
-- Folders that a release drops are only removed with the user's consent, to the Trash, after the
-  swap succeeded (#171). A failed swap never touches them.
+- Folders that a release drops go to the Trash after the swap succeeded, never deleted; a failed
+  swap never touches them. For a matched addon, only with the user's consent (#171).
 
 ## Alternatives considered
 - **Staging in the app data folder:** often a different volume from the game, where moves become

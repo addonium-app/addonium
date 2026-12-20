@@ -348,8 +348,10 @@ entry points are `install(downloader, plan, progress)` and `recover(addons_dir)`
 4. **Refuse what doesn't fit:** a release without the addon's main folder (or, when it has no
    main folder, sharing none of its folders) is probably another addon, and stops the install.
    **Folders the release no longer has** stop the install with `WouldRemove`, before the
-   download when the source lists the release's modules, unless `Plan::remove_dropped` (the
-   user agreed). Then they're left out of the swap and moved to the Trash afterwards
+   download when the source lists the release's modules, unless `Plan::remove_dropped`. The
+   app sets that when the user agreed, or when an install record from the same source and
+   project lists every current folder (Addonium installed them, so a dropped folder is the
+   author's change). Then they're left out of the swap and moved to the Trash afterwards
    (`Installed::dropped`; `left_in_place` if the Trash refused). After an update,
    `Store::keep_group_members` forgets group members the release doesn't ship. **Refuse conflicts:** a release
    folder that already exists in AddOns but isn't one of the addon's current folders stops the

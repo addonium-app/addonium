@@ -93,8 +93,9 @@ pub struct Plan<'a> {
     pub family: Option<ClientFamily>,
     /// The source's key, when its own site serves the download (Wago). Sent to that site only.
     pub auth: Option<&'a DownloadAuth>,
-    /// Whether the user agreed that folders the release no longer has go to the Trash.
-    /// Without it, such a release is refused ([`InstallError::WouldRemove`]).
+    /// Whether folders the release no longer has may go to the Trash: the user agreed, or
+    /// Addonium installed the current folders itself. Without it, such a release is refused
+    /// ([`InstallError::WouldRemove`]).
     pub remove_dropped: bool,
     /// Moves a dropped folder to the Trash: [`remove::to_trash`] when `None` (tests pass a
     /// stand-in).

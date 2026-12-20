@@ -769,8 +769,9 @@ fn now_ms() -> f64 {
 /// - `addons` are main folders. Each needs a confirmed source.
 /// - An addon this session's check found modified locally is updated only if it's also in
 ///   `overwrite_modified`, which the user confirmed (spec §6.2).
-/// - A new release without some of the addon's folders is refused (`UpdateFailure::would_remove`)
-///   unless the addon is in `remove_dropped`; then those folders go to the Trash (#171).
+/// - Folders a new release no longer has go to the Trash. If Addonium didn't install them from
+///   this source itself (the addon is only matched), the update is refused
+///   (`UpdateFailure::would_remove`) unless the addon is in `remove_dropped` (#171).
 /// - When backups are on, `WTF` is backed up first; if that fails, nothing is updated.
 /// - Each success is recorded (the release, for rollback and exact update checks).
 #[tauri::command]
@@ -812,6 +813,7 @@ async fn update_addons(
             game.version.as_deref(),
         )?;
         let mappings = store.mappings(&prep_folder).map_err(|e| e.to_string())?;
+        let records = store.installed(&prep_folder).map_err(|e| e.to_string())?;
         let reviews = prep_checked
             .lock()
             .map_err(|_| "the check results are unavailable".to_owned())?
@@ -843,11 +845,23 @@ async fn update_addons(
                 ));
                 continue;
             }
+            let folders: Vec<String> = installed.folders.iter().map(|f| f.name.clone()).collect();
+            // Folders a release Addonium installed itself, from this source, may be dropped by
+            // the next one: that's the author's change. Folders known only from a match need
+            // the user's consent first (#171).
+            let ours = records.iter().any(|r| {
+                &r.addon == addon
+                    && r.source == mapping.source
+                    && r.project_id == mapping.project_id
+                    && folders
+                        .iter()
+                        .all(|f| r.folders.iter().any(|g| g.eq_ignore_ascii_case(f)))
+            });
             items.push(UpdateItem {
                 addon: addon.clone(),
-                folders: installed.folders.iter().map(|f| f.name.clone()).collect(),
+                folders,
                 mapping: mapping.clone(),
-                remove_dropped: remove_dropped.contains(addon),
+                remove_dropped: ours || remove_dropped.contains(addon),
             });
         }
         let clients = clients_for(&store, secrets.as_ref())?;
