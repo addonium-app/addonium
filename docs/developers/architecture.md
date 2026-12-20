@@ -332,8 +332,9 @@ entry points are `install(downloader, plan, progress)` and `recover(addons_dir)`
    - Entries and unpacked bytes are capped.
    - Every top-level folder must hold its own TOC. One wrapper folder is unwrapped.
    - Loose files, `__MACOSX` and dot-folders are dropped.
-4. **Refuse conflicts:** a release folder that belongs to another addon (`Plan::others`) stops
-   the install.
+4. **Refuse conflicts:** a release folder that already exists in AddOns but isn't one of the
+   addon's current folders stops the install. Folders are compared by identity on disk (device
+   and inode), not by name, because macOS volumes ignore case and Unicode normalisation.
 5. **Swap** under `journal.json`:
    - The addon's current folders, and existing folders the release also has, move to `old/`.
    - The release's folders move in.

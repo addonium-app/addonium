@@ -48,7 +48,7 @@ pub enum InstallError {
     BadArchive(String),
     #[error("the download contains no addon folders")]
     NoAddons,
-    #[error("the release includes {}, which belongs to another addon; nothing was changed", .folders.join(", "))]
+    #[error("the release includes {}, which is already in your AddOns folder and isn't part of this addon; nothing was changed", .folders.join(", "))]
     Conflict { folders: Vec<String> },
     #[error("{what} failed: {message}")]
     Io { what: String, message: String },
@@ -74,8 +74,6 @@ pub struct Plan<'a> {
     pub current: &'a [String],
     /// The addon's main folder now, kept as the main folder if the release still has it.
     pub current_main: Option<&'a str>,
-    /// Every folder that belongs to another addon. The release may not touch them.
-    pub others: &'a [String],
     /// The game version's client family, to read the right TOC afterwards.
     pub family: Option<ClientFamily>,
 }
@@ -131,11 +129,7 @@ async fn install_with(
         verify::check(&archive, plan.release.size, plan.release.hash.as_ref())?;
         let folders = extract::extract(&archive, &op.new_dir(), extract::Limits::default())?;
         let _ = std::fs::remove_file(&archive);
-        let conflicts: Vec<String> = folders
-            .iter()
-            .filter(|f| plan.others.iter().any(|o| o.eq_ignore_ascii_case(f)))
-            .cloned()
-            .collect();
+        let conflicts = outside_the_addon(plan.addons_dir, plan.current, &folders);
         if !conflicts.is_empty() {
             return Err(InstallError::Conflict { folders: conflicts });
         }
@@ -206,6 +200,43 @@ async fn download(
         .await?;
     file.sync_all()
         .map_err(|e| InstallError::io("saving the download", &e))
+}
+
+/// Release folders that already exist in `addons_dir` but aren't one of the addon's `current`
+/// folders. They belong to another addon (or are strays), so the install must not replace them.
+///
+/// Compared by what's on disk, not by name: macOS volumes ignore case and Unicode
+/// normalisation, so two names that differ as text can be the same folder (ADR-0013).
+fn outside_the_addon(addons_dir: &Path, current: &[String], folders: &[String]) -> Vec<String> {
+    let ours: Vec<FolderId> = current
+        .iter()
+        .filter_map(|c| folder_id(&addons_dir.join(c)))
+        .collect();
+    folders
+        .iter()
+        .filter(|f| folder_id(&addons_dir.join(f)).is_some_and(|id| !ours.contains(&id)))
+        .cloned()
+        .collect()
+}
+
+#[cfg(unix)]
+type FolderId = (u64, u64);
+
+/// The folder's identity on disk (device and inode), if it exists.
+#[cfg(unix)]
+fn folder_id(path: &Path) -> Option<FolderId> {
+    use std::os::unix::fs::MetadataExt;
+    let meta = std::fs::metadata(path).ok()?;
+    Some((meta.dev(), meta.ino()))
+}
+
+// Other platforms come later (ADR-0006); until then, the canonical path stands in.
+#[cfg(not(unix))]
+type FolderId = std::path::PathBuf;
+
+#[cfg(not(unix))]
+fn folder_id(path: &Path) -> Option<FolderId> {
+    std::fs::canonicalize(path).ok()
 }
 
 /// The addon's main folder after the install: the current one if the release still has it,
@@ -338,7 +369,6 @@ mod tests {
                 release: &release,
                 current: &current(),
                 current_main: Some("Meters"),
-                others: &["Other".to_owned()],
                 family: Some(ClientFamily::Retail),
             },
             &|s| stages.lock().expect("lock").push(s),
@@ -374,7 +404,6 @@ mod tests {
     async fn refused(
         w: &World,
         release: &Release,
-        others: &[String],
         hook: &dyn Fn(swap::Step) -> swap::Fault,
     ) -> InstallError {
         let downloader = Downloader::for_local_tests().expect("downloader");
@@ -385,7 +414,6 @@ mod tests {
                 release,
                 current: &current(),
                 current_main: Some("Meters"),
-                others,
                 family: None,
             },
             &|_| {},
@@ -413,7 +441,7 @@ mod tests {
 
         let withheld = release(None, &w.bytes);
         assert!(matches!(
-            refused(&w, &withheld, &[], &none).await,
+            refused(&w, &withheld, &none).await,
             InstallError::Withheld
         ));
         assert_untouched(&w.addons);
@@ -423,7 +451,7 @@ mod tests {
             ..release(None, &w.bytes)
         };
         assert!(matches!(
-            refused(&w, &missing, &[], &none).await,
+            refused(&w, &missing, &none).await,
             InstallError::Download(_)
         ));
         assert_untouched(&w.addons);
@@ -433,17 +461,26 @@ mod tests {
             ..release(Some(url.clone()), &w.bytes)
         };
         assert!(matches!(
-            refused(&w, &tampered, &[], &none).await,
+            refused(&w, &tampered, &none).await,
             InstallError::Corrupt(_)
         ));
         assert_untouched(&w.addons);
 
         let good = release(Some(url.clone()), &w.bytes);
-        let err = refused(&w, &good, &["meters_config".to_owned()], &none).await;
+        // A folder of the same name that isn't part of this addon is never replaced.
+        let stray = w.addons.join("Meters_Config");
+        std::fs::create_dir(&stray).expect("stray");
+        std::fs::write(stray.join("keep.txt"), "mine").expect("stray file");
+        let err = refused(&w, &good, &none).await;
         assert!(
             matches!(err, InstallError::Conflict { ref folders } if folders == &["Meters_Config"]),
             "{err:?}"
         );
+        assert_eq!(
+            std::fs::read_to_string(stray.join("keep.txt")).expect("kept"),
+            "mine"
+        );
+        std::fs::remove_dir_all(&stray).expect("cleanup");
         assert_untouched(&w.addons);
 
         let fail_moving_in = |step: swap::Step| {
@@ -454,7 +491,7 @@ mod tests {
             }
         };
         assert!(matches!(
-            refused(&w, &good, &[], &fail_moving_in).await,
+            refused(&w, &good, &fail_moving_in).await,
             InstallError::Io { .. }
         ));
         assert_untouched(&w.addons);
@@ -466,13 +503,40 @@ mod tests {
                 swap::Fault::None
             }
         };
-        refused(&w, &good, &[], &crash_moving_in).await;
+        refused(&w, &good, &crash_moving_in).await;
         assert!(
             w.addons.join(".addonium").exists(),
             "a crash leaves staging"
         );
         assert_eq!(recover(&w.addons).expect("recover"), 1);
         assert_untouched(&w.addons);
+    }
+
+    #[test]
+    fn conflicts_are_found_by_folder_identity_not_spelling() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        for name in ["Meters", "Other"] {
+            std::fs::create_dir(dir.path().join(name)).expect("folder");
+        }
+        let names = |v: &[&str]| v.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        assert!(
+            outside_the_addon(dir.path(), &names(&["meters"]), &names(&["Meters", "New"]))
+                .is_empty(),
+            "the addon's own folder, however it's spelled, and a new folder are fine"
+        );
+        assert_eq!(
+            outside_the_addon(dir.path(), &names(&["Meters"]), &names(&["Other"])),
+            vec!["Other"]
+        );
+        // On a volume that ignores case (macOS by default), `OTHER` is the same folder as
+        // `Other` and must be refused; where case matters it's a different, new folder.
+        let differently_cased =
+            outside_the_addon(dir.path(), &names(&["Meters"]), &names(&["OTHER"]));
+        if dir.path().join("OTHER").exists() {
+            assert_eq!(differently_cased, vec!["OTHER"]);
+        } else {
+            assert!(differently_cased.is_empty());
+        }
     }
 
     #[test]
