@@ -156,15 +156,22 @@ maintainer's Mac (fallback). Both run the same steps and checks.
     ```
 
 3. The **Release** workflow (`.github/workflows/release.yml`) starts and waits for approval:
-   approve it under Actions → the run → **Review deployments**. It builds, signs, notarizes and
-   verifies on an Apple Silicon runner, then creates a **draft** release. Most of the time goes
-   to compiling from scratch and waiting for Apple's notarization, which can take from minutes
-   to over half an hour.
-4. Review the draft on GitHub (assets, notes, checksums), then **Publish release** in the GitHub
-   UI, or run `scripts/release-macos.sh publish vX.Y.Z`.
-5. Publishing starts the workflow again, to redeploy addonium.app. Approve it too. The site then
-   regenerates `https://addonium.app/updates/latest.json` from the release, and installed copies
-   see the update (ADR-0008).
+   approve it under Actions → the run → **Review deployments**. That's the only approval. It
+   builds, signs, notarizes and verifies on an Apple Silicon runner, then publishes the release
+   and starts the website's deploy workflow. Most of the time goes to compiling from scratch and
+   waiting for Apple's notarization, which can take from minutes to over half an hour.
+4. The site regenerates `https://addonium.app/updates/latest.json` from the release, and
+   installed copies see the update (ADR-0008). Check it with
+   `curl -fsS https://addonium.app/updates/latest.json`.
+
+A failed check stops the job before anything is published. There's no draft to review on this
+path: the script's checks are the review.
+
+**Built locally** (the fallback), `scripts/release-macos.sh build` stops at a **draft** release.
+Review it (assets, notes, checksums), then run `scripts/release-macos.sh publish vX.Y.Z`, which
+publishes it and starts the website's deploy with your `gh` sign-in. Publishing in the GitHub UI
+instead doesn't redeploy the site until its daily build; run
+`gh workflow run deploy.yml -R addonium-app/website` then.
 
 ### What the script does
 
@@ -188,6 +195,8 @@ maintainer's Mac (fallback). Both run the same steps and checks.
    `Addonium_<version>_aarch64.app.tar.gz` and its `.sig`. Its notes record where it was built
    (with a link to the workflow run on GitHub Actions), the commit, the toolchain versions and
    SHA-256 checksums.
+8. On GitHub Actions, the workflow then runs `scripts/release-macos.sh publish vX.Y.Z`: it
+   publishes the draft and starts the website's deploy workflow with `WEBSITE_DISPATCH_TOKEN`.
 
 Release builds don't use build caches: they compile from scratch, so nothing cached by another
 run can end up in a release.

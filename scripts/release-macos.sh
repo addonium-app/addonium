@@ -10,8 +10,9 @@
 #           notarizes and staples the app and the .dmg, signs the updater bundle, verifies
 #           everything, and creates a DRAFT GitHub Release with the artifacts.
 # rehearse: everything build does except the tag checks and the release, to test the setup.
-# publish:  publishes that draft. The release workflow then redeploys the website, so
-#           addonium.app/updates/latest.json picks it up (ADR-0008).
+# publish:  publishes that draft and starts the website's deploy workflow, so
+#           addonium.app/updates/latest.json picks it up (ADR-0008). The release workflow runs
+#           it right after build; locally, run it once you've checked the draft.
 #
 # Secrets: on GitHub Actions they come from the protected `release` environment as environment
 # variables, and the certificate is imported into a temporary keychain deleted on exit. Locally
@@ -296,7 +297,9 @@ build() {
 
   step "Done"
   echo "Draft release: $(gh release view "$TAG" --json url --jq .url)"
-  echo "Check it, then publish it on GitHub, or: scripts/release-macos.sh publish $TAG"
+  if [[ -z "${GITHUB_ACTIONS:-}" ]]; then
+    echo "Check it, then: scripts/release-macos.sh publish $TAG"
+  fi
 }
 
 # --- publish --------------------------------------------------------------------------------
@@ -309,8 +312,16 @@ publish() {
     die "$tag isn't a draft release"
   step "Publishing $tag"
   gh release edit "$tag" --draft=false --latest
-  echo "The release workflow now redeploys the website (approve it in GitHub Actions), so the"
-  echo "updater manifest picks the release up. Then check: curl -fsS https://addonium.app/updates/latest.json"
+  step "Redeploying addonium.app"
+  # On GitHub Actions a token that may only run the website's workflows; locally, gh's sign-in.
+  if (if [[ -n "${WEBSITE_DISPATCH_TOKEN:-}" ]]; then export GH_TOKEN="$WEBSITE_DISPATCH_TOKEN"; fi
+    gh workflow run deploy.yml -R addonium-app/website); then
+    echo "The website is redeploying, so the updater manifest picks the release up."
+    echo "Then check: curl -fsS https://addonium.app/updates/latest.json"
+  else
+    # The release is published either way; the site also rebuilds daily.
+    echo "Couldn't start the website's deploy. Run: gh workflow run deploy.yml -R addonium-app/website" >&2
+  fi
 }
 
 MODE="${1:-}"

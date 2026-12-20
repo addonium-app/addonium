@@ -2,21 +2,18 @@ name: Release
 
 # macOS releases (ADR-0011, docs/developers/signing.md "Releases").
 #
-# - A pushed v* tag builds, signs, notarizes and verifies the app on an Apple Silicon runner and
-#   creates a DRAFT GitHub Release. It runs scripts/release-macos.sh, the same script as local
-#   builds, so the checks are the same.
-# - Publishing that draft redeploys addonium.app, whose updater manifest lists the latest
-#   published release (ADR-0008).
+# - A pushed v* tag builds, signs, notarizes and verifies the app on an Apple Silicon runner,
+#   then publishes the GitHub Release and redeploys addonium.app, whose updater manifest lists
+#   the latest published release (ADR-0008). It runs scripts/release-macos.sh, the same script
+#   as local builds, so the checks are the same. One approval covers all of it (#185).
 # - A manual run on main rehearses the build (signed and notarized, no release) to test the
 #   setup.
 #
-# Every job runs in the protected `release` environment: the maintainer approves each run, and
+# The job runs in the protected `release` environment: the maintainer approves each run, and
 # only v* tags (and main, for rehearsals) may use it. Pull requests never get these secrets.
 on:
   push:
     tags: ["v*"]
-  release:
-    types: [published]
   workflow_dispatch:
     inputs:
       mode:
@@ -35,12 +32,11 @@ concurrency:
 jobs:
   build:
     name: "macOS: build, sign, notarize"
-    if: github.event_name != 'release'
     runs-on: macos-15
     timeout-minutes: 120
     environment: release
     permissions:
-      contents: write # creates the draft release
+      contents: write # creates and publishes the release
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -68,16 +64,12 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: scripts/release-macos.sh "$MODE"
-
-  website:
-    name: "Redeploy addonium.app"
-    if: github.event_name == 'release' && !github.event.release.prerelease
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    environment: release
-    steps:
-      # The token may only run workflows in addonium-app/website (fine-grained, Actions: write).
-      - name: Run the website's deploy workflow
+      # Only after every check above passed. Publishing with this job's token doesn't start other
+      # workflows, so the script starts the website's deploy itself.
+      - name: Publish the release and redeploy addonium.app
+        if: github.event_name == 'push' || inputs.mode == 'build'
         env:
-          GH_TOKEN: ${{ secrets.WEBSITE_DISPATCH_TOKEN }}
-        run: gh workflow run deploy.yml -R addonium-app/website
+          GH_TOKEN: ${{ github.token }}
+          # May only run workflows in addonium-app/website (fine-grained, Actions: write).
+          WEBSITE_DISPATCH_TOKEN: ${{ secrets.WEBSITE_DISPATCH_TOKEN }}
+        run: scripts/release-macos.sh publish "$GITHUB_REF_NAME"
