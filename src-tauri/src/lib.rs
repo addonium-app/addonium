@@ -165,6 +165,54 @@ async fn set_source_enabled(
     .await
 }
 
+/// Every game version's `Interface/AddOns` folder that discovery finds.
+fn all_addons_dirs() -> Result<Vec<std::path::PathBuf>, String> {
+    Ok(discover_all()?
+        .into_iter()
+        .flat_map(|install| install.game_versions)
+        .filter_map(|g| g.addons_dir.map(std::path::PathBuf::from))
+        .collect())
+}
+
+/// Turns keeping previous versions for rolling back on or off for a source (#177). Turning it
+/// off deletes that source's kept copies in every game version: they're Addonium's own copies,
+/// and the installed addons aren't touched.
+#[tauri::command]
+async fn set_source_keep_previous(
+    app: AppHandle,
+    source: Source,
+    keep: bool,
+) -> Result<Vec<SourceState>, String> {
+    let states = with_store(&app, move |store, _| {
+        setup::set_keep_previous(store, source, keep).map_err(|e| e.to_string())?;
+        setup::states(store).map_err(|e| e.to_string())
+    })
+    .await?;
+    if !keep {
+        blocking(move || {
+            for dir in all_addons_dirs()? {
+                addonium_install::keep::forget_source(&dir, source).map_err(|e| e.to_string())?;
+            }
+            Ok(())
+        })
+        .await?;
+    }
+    Ok(states)
+}
+
+/// Bytes the kept previous versions of a source's addons use, over every game version (#177).
+#[tauri::command]
+async fn kept_previous_bytes(source: Source) -> Result<f64, String> {
+    blocking(move || {
+        #[allow(clippy::cast_precision_loss)] // For display.
+        Ok(all_addons_dirs()?
+            .iter()
+            .map(|d| addonium_install::keep::size_of_source(d, source))
+            .sum::<u64>() as f64)
+    })
+    .await
+}
+
 /// Saves the source order (preferred first).
 #[tauri::command]
 async fn set_source_order(app: AppHandle, order: Vec<Source>) -> Result<Vec<SourceState>, String> {
@@ -814,6 +862,7 @@ async fn update_addons(
         )?;
         let mappings = store.mappings(&prep_folder).map_err(|e| e.to_string())?;
         let records = store.installed(&prep_folder).map_err(|e| e.to_string())?;
+        let keep_sources = store.keep_previous_sources().map_err(|e| e.to_string())?;
         let reviews = prep_checked
             .lock()
             .map_err(|_| "the check results are unavailable".to_owned())?
@@ -849,7 +898,7 @@ async fn update_addons(
             // Folders a release Addonium installed itself, from this source, may be dropped by
             // the next one: that's the author's change. Folders known only from a match need
             // the user's consent first (#171).
-            let ours = records.iter().any(|r| {
+            let ours = records.iter().find(|r| {
                 &r.addon == addon
                     && r.source == mapping.source
                     && r.project_id == mapping.project_id
@@ -857,11 +906,17 @@ async fn update_addons(
                         .iter()
                         .all(|f| r.folders.iter().any(|g| g.eq_ignore_ascii_case(f)))
             });
+            // The replaced version is kept for rolling back when the user asked for that, and
+            // Addonium knows which release it is (#177).
+            let keep = ours
+                .filter(|_| keep_sources.contains(&mapping.source))
+                .map(kept_release);
             items.push(UpdateItem {
                 addon: addon.clone(),
                 folders,
                 mapping: mapping.clone(),
-                remove_dropped: ours || remove_dropped.contains(addon),
+                remove_dropped: ours.is_some() || remove_dropped.contains(addon),
+                keep,
             });
         }
         let clients = clients_for(&store, secrets.as_ref())?;
@@ -904,6 +959,7 @@ async fn update_addons(
             .map_err(|_| "the check results are unavailable".to_owned())?;
         let mut updated = Vec::new();
         let mut moved_to_trash = Vec::new();
+        let mut kept_with_previous = Vec::new();
         let mut left_in_place = Vec::new();
         for result in results {
             match result {
@@ -915,6 +971,7 @@ async fn update_addons(
                 Ok(done) => {
                     record_update(&store, &mut checked, &folder, &done, false)?;
                     moved_to_trash.extend(done.installed.dropped.iter().cloned());
+                    kept_with_previous.extend(done.installed.kept_dropped.iter().cloned());
                     left_in_place.extend(done.installed.left_in_place.iter().cloned());
                     updated.push(done.addon);
                 }
@@ -925,15 +982,27 @@ async fn update_addons(
             failed,
             backup,
             moved_to_trash,
+            kept_with_previous,
             left_in_place,
         })
     })
     .await
 }
 
+/// Which release an installed record is, to label a kept copy (#177).
+fn kept_release(r: &addonium_core::InstalledRelease) -> addonium_install::keep::KeptRelease {
+    addonium_install::keep::KeptRelease {
+        source: r.source,
+        project_id: r.project_id.clone(),
+        release_id: r.release_id.clone(),
+        version: r.version.clone(),
+    }
+}
+
 /// The installed records of a game version's addons that can be rolled back (#23): Addonium
 /// installed a release before the current one, from the source the addon is still confirmed
-/// at. Read-only; asks no source.
+/// at, and either the source lists older releases or a copy of that release is kept (#177).
+/// Read-only; asks no source.
 #[tauri::command]
 async fn rollback_targets(
     app: AppHandle,
@@ -941,10 +1010,24 @@ async fn rollback_targets(
 ) -> Result<Vec<addonium_core::InstalledRelease>, String> {
     let store = store(&app);
     blocking(move || {
+        let addons_dir = find_game(&folder)?
+            .0
+            .addons_dir
+            .map(std::path::PathBuf::from);
         let store = store
             .lock()
             .map_err(|_| "the state database is unavailable".to_owned())?;
         let mappings = store.mappings(&folder).map_err(|e| e.to_string())?;
+        let reachable = |r: &addonium_core::InstalledRelease| {
+            setup::lists_older_releases(r.source)
+                || addons_dir.as_deref().is_some_and(|dir| {
+                    addonium_install::keep::kept(dir, &r.addon).is_some_and(|k| {
+                        k.release.source == r.source
+                            && k.release.project_id == r.project_id
+                            && Some(&k.release.release_id) == r.previous_release_id.as_ref()
+                    })
+                })
+        };
         Ok(store
             .installed(&folder)
             .map_err(|e| e.to_string())?
@@ -957,6 +1040,7 @@ async fn rollback_targets(
                             && m.source == r.source
                             && m.project_id == r.project_id
                     })
+                    && reachable(r)
             })
             .collect())
     })
@@ -1060,11 +1144,18 @@ async fn roll_back_addon(
         let ours = folders
             .iter()
             .all(|f| record.folders.iter().any(|g| g.eq_ignore_ascii_case(f)));
+        // Keeping the version rolled back from lets the user go forward again (#177).
+        let keep = store
+            .keep_previous_sources()
+            .map_err(|e| e.to_string())?
+            .contains(&mapping.source)
+            .then(|| kept_release(&record));
         let item = UpdateItem {
             addon: addon.clone(),
             folders,
             mapping,
             remove_dropped: ours || remove_dropped,
+            keep,
         };
         let clients = clients_for(&store, secrets.as_ref())?;
         let prefs = store.preferences().map_err(|e| e.to_string())?;
@@ -1113,6 +1204,7 @@ async fn roll_back_addon(
             failed: vec![],
             backup,
             moved_to_trash: vec![],
+            kept_with_previous: vec![],
             left_in_place: vec![],
         };
         match result {
@@ -1124,6 +1216,7 @@ async fn roll_back_addon(
             Ok(done) => {
                 record_update(&store, &mut checked, &folder, &done, true)?;
                 batch.moved_to_trash = done.installed.dropped.clone();
+                batch.kept_with_previous = done.installed.kept_dropped.clone();
                 batch.left_in_place = done.installed.left_in_place.clone();
                 batch.updated.push(done.addon);
             }
@@ -1241,6 +1334,8 @@ async fn remove_addon(
             &addonium_install::remove::to_trash,
         )
         .map_err(|e| e.to_string())?;
+        // Its kept previous version (#177) goes with it; the addon is already in the Trash.
+        let _ = addonium_install::keep::forget(&addons_dir, &addon);
         store
             .forget_addon(&folder, &addon)
             .map_err(|e| e.to_string())?;
@@ -1797,6 +1892,8 @@ pub fn run() {
             remove_source_key,
             set_source_enabled,
             set_source_order,
+            set_source_keep_previous,
+            kept_previous_bytes,
             onboarding_state,
             set_onboarding_step,
             set_onboarding_completed,

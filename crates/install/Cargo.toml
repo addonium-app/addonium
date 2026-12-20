@@ -12,6 +12,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+addonium-core = { workspace = true }
 addonium-sources = { workspace = true }
 addonium-toc = { workspace = true }
 serde = { workspace = true }

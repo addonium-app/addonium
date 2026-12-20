@@ -77,6 +77,16 @@ impl Operation {
         self.dir.join("new")
     }
 
+    /// Marks a finished swap as done: without its journal, [`recover`] no longer undoes it, so
+    /// `old/` can be moved elsewhere safely.
+    pub(crate) fn commit(&self) -> Result<(), InstallError> {
+        match std::fs::remove_file(self.dir.join(JOURNAL)) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(InstallError::io("finishing the install", &e)),
+        }
+    }
+
     /// Deletes the operation folder (after success, or after undoing a failure).
     pub(crate) fn discard(self) {
         let _ = std::fs::remove_dir_all(&self.dir);

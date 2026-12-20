@@ -147,6 +147,10 @@ pub const SOURCE_ORDER: &str = "sources.order";
 /// Setting key: the sources the user enabled (a JSON list of sources).
 pub const SOURCES_ENABLED: &str = "sources.enabled";
 
+/// Setting key: the sources whose addons keep their previous version for rolling back (a JSON
+/// list; #177).
+pub const SOURCES_KEEP_PREVIOUS: &str = "sources.keepPrevious";
+
 /// Setting key: the sources that have a key in the system keychain (a JSON list). Only the
 /// fact is recorded, never the key, so listing sources needn't read the keychain.
 pub const SOURCES_WITH_KEYS: &str = "sources.keysStored";
@@ -415,6 +419,25 @@ impl Store {
     /// Fails on a database error.
     pub fn set_enabled_sources(&self, sources: &[Source]) -> Result<(), StoreError> {
         self.set_setting(SOURCES_ENABLED, sources)
+    }
+
+    /// The sources whose addons keep their previous version for rolling back (#177). None by
+    /// default.
+    ///
+    /// # Errors
+    ///
+    /// Fails on a database error or unreadable setting.
+    pub fn keep_previous_sources(&self) -> Result<Vec<Source>, StoreError> {
+        Ok(self.setting(SOURCES_KEEP_PREVIOUS)?.unwrap_or_default())
+    }
+
+    /// Stores the sources that keep previous versions.
+    ///
+    /// # Errors
+    ///
+    /// Fails on a database error.
+    pub fn set_keep_previous_sources(&self, sources: &[Source]) -> Result<(), StoreError> {
+        self.set_setting(SOURCES_KEEP_PREVIOUS, sources)
     }
 
     /// The sources recorded as having a key in the system keychain. Reading this never touches
@@ -1237,6 +1260,14 @@ mod tests {
                 Source::Github
             ],
             "duplicates dropped, missing sources appended"
+        );
+        assert!(store.keep_previous_sources().expect("keep").is_empty());
+        store
+            .set_keep_previous_sources(&[Source::Wago])
+            .expect("keep");
+        assert_eq!(
+            store.keep_previous_sources().expect("keep"),
+            vec![Source::Wago]
         );
         store
             .set_enabled_sources(&[Source::Curseforge, Source::Wowinterface])

@@ -77,15 +77,21 @@ too. When it's done, the row shows that an update is available again. The button
 version you rolled back from, so you can go forward again the same way.
 
 The button only appears when Addonium installed the earlier version itself, from the source the
-addon still comes from. Addonium doesn't keep old versions on your Mac (some addons are very
-large), so it needs the site to still offer that version:
+addon still comes from, and when it can get that version back:
 
-- CurseForge and GitHub keep older releases, so rolling back usually works.
-- Wago only offers the newest release of each kind (stable, beta, alpha), and WoWInterface and
-  Tukui only the current one. There, the earlier version is usually gone.
+- **CurseForge and GitHub** keep older releases, so Addonium downloads the earlier version again.
+- **Wago, WoWInterface and Tukui** only offer the newest release. To roll back addons from them,
+  turn on **Keep the previous version for rollback** for that source in **Settings → Sources**.
+  Addonium then keeps a copy of the version each update replaces, and rolling back puts it back
+  straight away, without downloading. The copy uses extra disk space, about as much again as those
+  addons; the setting shows how much. Turning it off deletes the copies; your addons stay as they
+  are.
 
-If the site no longer offers it, nothing is changed. Addonium says so, for example *WoWInterface
-no longer offers 2.3.0*, and greys out the button while Addonium stays open.
+If a site no longer offers the version, nothing is changed. Addonium says so, for example
+*CurseForge no longer offers 2.3.0*, and greys out the button while Addonium stays open.
+
+When a new release leaves out a folder and you keep previous versions, that folder is kept with
+the previous version instead of going to the Trash, so rolling back brings it back.
 
 ## If an update fails
 

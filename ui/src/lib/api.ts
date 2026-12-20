@@ -272,6 +272,19 @@ export function setSourceEnabled(source: Source, enabled: boolean): Promise<Sour
   return invoke<SourceState[]>('set_source_enabled', { source, enabled })
 }
 
+/**
+ * Turns keeping each addon's previous version, for rolling back, on or off for a source that
+ * only lists its newest release. Turning it off deletes that source's kept copies.
+ */
+export function setSourceKeepPrevious(source: Source, keep: boolean): Promise<SourceState[]> {
+  return invoke<SourceState[]>('set_source_keep_previous', { source, keep })
+}
+
+/** Bytes the kept previous versions of a source's addons use, over every game version. */
+export function keptPreviousBytes(source: Source): Promise<number> {
+  return invoke<number>('kept_previous_bytes', { source })
+}
+
 /** Saves the source order, preferred first. */
 export function setSourceOrder(order: Source[]): Promise<SourceState[]> {
   return invoke<SourceState[]>('set_source_order', { order })

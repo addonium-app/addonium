@@ -85,3 +85,17 @@ When an addon is on several sources, Addonium prefers the one highest in your li
 that source can deliver it. Some authors don't allow other apps to download their addons from
 CurseForge. Addonium respects that and uses another source you've turned on, if the addon is
 there. Use the arrows next to each source to change the order.
+
+## Keeping previous versions for rollback
+
+Wago Addons, WoWInterface and Tukui only offer each addon's newest release, so Addonium can't
+download an earlier version from them to roll back. Select one of them and turn on **Keep the
+previous version for rollback** to have Addonium keep a copy of the version each update
+replaces. Then **Roll back** works for addons from that source (see
+[Updating your addons](updating.md)).
+
+- It's off unless you turn it on.
+- The copies use extra disk space, about as much again as those addons. The setting shows how much
+  they use now.
+- Turning it off deletes the copies. Your addons stay as they are.
+- CurseForge and GitHub don't need it: they keep older releases, so Addonium downloads them again.

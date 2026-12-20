@@ -467,8 +467,8 @@ entry points are `install(downloader, plan, progress)` and `recover(addons_dir)`
   (`CheckScope::installed`).
 - `recover` runs over every game version on a background thread at startup.
 
-**Rolling back** (#23, spec §6.2) re-downloads the release Addonium installed before the current
-one; nothing is kept locally (ADR-0013):
+**Rolling back** (#23, spec §6.2) puts back the release Addonium installed before the current
+one: from a kept copy if there is one (#177, ADR-0014), otherwise downloaded again (ADR-0013):
 - `addonium_matching::update::roll_back` shares `update_addons`' install path. It fetches the
   confirmed source's releases fresh and picks the one whose ID is the record's
   `previous_release_id`, on any channel. If the source no longer lists it, the result is
@@ -484,6 +484,24 @@ one; nothing is kept locally (ADR-0013):
   `Store::record_install` makes the rolled-back-from release the new `previous`, so rolling back
   again goes forward. `AddonReview::mark_rolled_back` compares the version with the latest release,
   so a newer one shows as an update again.
+
+**Kept previous versions** (#177, ADR-0014), for sources that don't list older releases
+(`setup::lists_older_releases` is false for Wago, WoWInterface and Tukui):
+- The setting `sources.keepPrevious` (`Store::keep_previous_sources`) lists the sources whose addons
+  keep their previous version. `SourceState::keep_previous` is `None` for sources that don't need
+  it. `set_source_keep_previous` turns it off by deleting that source's kept copies in every game
+  version (`keep::forget_source`). `kept_previous_bytes` sums their size for the setting.
+- `addonium_install::keep` manages `AddOns/.addonium-previous/<addon>/` (`folders/` and
+  `kept.json` with a `KeptRelease`). `update_addons` sets `UpdateItem::keep` / `Plan::keep` to the
+  install record's release when the source is kept and the record lists every current folder.
+  Dropped folders then join the swap. After it, `set_aside` deletes the journal (commit) and
+  renames `old/` into a temporary kept folder, then into place (`Installed::kept`,
+  `kept_dropped`). If that fails, dropped folders go to the Trash as before.
+- `roll_back` first looks for a kept copy matching the record's previous release and calls
+  `restore_kept`: under the swap lock, it takes the kept folders into a staging `new/`, refuses a
+  conflict with another addon (giving the copy back), swaps, and keeps the replaced version in
+  turn. No source is asked. `rollback_targets` offers rollback only where it can work: the source
+  lists older releases, or a matching kept copy exists. Removing an addon deletes its kept copy.
 
 **Addons in one download** (#159): the scan groups folders from TOCs alone, so folders named
 only in `## OptionalDeps` (Questie's `QuestieDB`, `QuestieTrace`) start as addons of their own.
