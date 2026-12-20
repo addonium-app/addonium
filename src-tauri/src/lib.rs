@@ -784,6 +784,9 @@ async fn update_addons(
     if addons.is_empty() || addons.len() > 1000 {
         return Err("choose which addons to update".to_owned());
     }
+    let mut addons = addons;
+    addons.sort();
+    addons.dedup();
     let cache = app.state::<Arc<Mutex<ScanCache>>>().inner().clone();
     let store = store(&app);
     let secrets = secrets(&app);

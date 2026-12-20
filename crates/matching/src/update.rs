@@ -62,7 +62,14 @@ pub async fn update_addons(
 ) -> Vec<Result<Updated, NotUpdated>> {
     use futures_util::stream::{self, StreamExt};
 
-    stream::iter(items.iter().cloned())
+    // The same addon twice would race with itself.
+    let mut unique: Vec<UpdateItem> = Vec::new();
+    for item in items {
+        if !unique.iter().any(|u| u.addon == item.addon) {
+            unique.push(item.clone());
+        }
+    }
+    stream::iter(unique)
         .map(|item| async move {
             let result = update_one(clients, downloader, addons_dir, family, &item, on_progress)
                 .await
