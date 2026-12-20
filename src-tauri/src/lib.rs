@@ -913,7 +913,7 @@ async fn update_addons(
                     would_remove: e.would_remove,
                 }),
                 Ok(done) => {
-                    record_update(&store, &mut checked, &folder, &done)?;
+                    record_update(&store, &mut checked, &folder, &done, false)?;
                     moved_to_trash.extend(done.installed.dropped.iter().cloned());
                     left_in_place.extend(done.installed.left_in_place.iter().cloned());
                     updated.push(done.addon);
@@ -927,6 +927,208 @@ async fn update_addons(
             moved_to_trash,
             left_in_place,
         })
+    })
+    .await
+}
+
+/// The installed records of a game version's addons that can be rolled back (#23): Addonium
+/// installed a release before the current one, from the source the addon is still confirmed
+/// at. Read-only; asks no source.
+#[tauri::command]
+async fn rollback_targets(
+    app: AppHandle,
+    folder: String,
+) -> Result<Vec<addonium_core::InstalledRelease>, String> {
+    let store = store(&app);
+    blocking(move || {
+        let store = store
+            .lock()
+            .map_err(|_| "the state database is unavailable".to_owned())?;
+        let mappings = store.mappings(&folder).map_err(|e| e.to_string())?;
+        Ok(store
+            .installed(&folder)
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .filter(|r| {
+                r.previous_release_id.is_some()
+                    && mappings.iter().any(|m| {
+                        m.addon == r.addon
+                            && m.confirmed
+                            && m.source == r.source
+                            && m.project_id == r.project_id
+                    })
+            })
+            .collect())
+    })
+    .await
+}
+
+/// Rolls one addon (by main folder) back to the release Addonium installed before the current
+/// one, downloading it again from its confirmed source (#23, spec §6.2, ADR-0013). Only called
+/// because the user asked and confirmed (hard rule 8).
+///
+/// - The addon needs an installed record with a previous release, and a confirmed mapping to
+///   the record's source and project.
+/// - If the source no longer lists that release, or withholds it (hard rule 6), nothing
+///   changes.
+/// - As with updates: locally modified files are replaced only with `overwrite_modified`;
+///   folders the release lacks go to the Trash; `WTF` is backed up first when backups are on.
+/// - On success the record's current and previous releases swap, so rolling back again goes
+///   forward.
+#[tauri::command]
+async fn roll_back_addon(
+    app: AppHandle,
+    folder: String,
+    addon: String,
+    overwrite_modified: bool,
+    remove_dropped: bool,
+    on_progress: Channel<addonium_core::UpdateProgress>,
+) -> Result<addonium_core::UpdateBatch, String> {
+    use addonium_core::{LocalStatus, UpdateBatch, UpdateFailure};
+    use addonium_matching::update::{Previous, UpdateItem, roll_back};
+
+    let cache = app.state::<Arc<Mutex<ScanCache>>>().inner().clone();
+    let store = store(&app);
+    let secrets = secrets(&app);
+    let checked = checked_reviews(&app);
+    let backup_default = default_backup_folder(&app)?;
+    let prep_folder = folder.clone();
+    let prep_store = store.clone();
+    let prep_checked = checked.clone();
+    let prep_addon = addon.clone();
+    let (item, previous, clients, addons_dir, family, backup) = blocking(move || {
+        let addon = prep_addon;
+        let (game, game_dir, addons_dir, family) = game_context(&prep_folder)?;
+        let store = prep_store
+            .lock()
+            .map_err(|_| "the state database is unavailable".to_owned())?;
+        let scan = grouped_scan(
+            &cache,
+            &store,
+            &prep_folder,
+            &addons_dir,
+            game.version.as_deref(),
+        )?;
+        let installed = scan
+            .addons
+            .iter()
+            .find(|a| a.id == addon)
+            .ok_or_else(|| "it's no longer in the AddOns folder".to_owned())?;
+        let record = store
+            .installed(&prep_folder)
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .find(|r| r.addon == addon);
+        let mapping = store
+            .mappings(&prep_folder)
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .find(|m| m.addon == addon && m.confirmed);
+        let (Some(record), Some(mapping)) = (record, mapping) else {
+            return Err("Addonium has no earlier release of it to go back to".to_owned());
+        };
+        let (Some(release_id), Some(version)) = (
+            record.previous_release_id.clone(),
+            record.previous_version.clone(),
+        ) else {
+            return Err("Addonium has no earlier release of it to go back to".to_owned());
+        };
+        if record.source != mapping.source || record.project_id != mapping.project_id {
+            return Err(
+                "it now comes from a different source than the release Addonium installed"
+                    .to_owned(),
+            );
+        }
+        let modified = prep_checked
+            .lock()
+            .map_err(|_| "the check results are unavailable".to_owned())?
+            .get(&prep_folder)
+            .is_some_and(|reviews| {
+                reviews
+                    .iter()
+                    .any(|r| r.addon == addon && r.local == LocalStatus::ModifiedLocally)
+            });
+        if modified && !overwrite_modified {
+            return Err(
+                "its files were changed locally; confirm that rolling back may replace them"
+                    .to_owned(),
+            );
+        }
+        let folders: Vec<String> = installed.folders.iter().map(|f| f.name.clone()).collect();
+        // The release was installed by Addonium itself, so as with updates its folders may
+        // differ from today's without asking, unless the addon has folders the record lacks.
+        let ours = folders
+            .iter()
+            .all(|f| record.folders.iter().any(|g| g.eq_ignore_ascii_case(f)));
+        let item = UpdateItem {
+            addon: addon.clone(),
+            folders,
+            mapping,
+            remove_dropped: ours || remove_dropped,
+        };
+        let clients = clients_for(&store, secrets.as_ref())?;
+        let prefs = store.preferences().map_err(|e| e.to_string())?;
+        drop(store);
+        let backup = back_up_settings(&prefs, backup_default, &game_dir, &prep_folder, "changed")?;
+        Ok((
+            item,
+            Previous {
+                release_id,
+                version,
+            },
+            clients,
+            addons_dir,
+            family,
+            backup,
+        ))
+    })
+    .await?;
+
+    // Driven from a blocking thread, as in `update_addons`.
+    let result = blocking(move || {
+        let downloader =
+            addonium_sources::download::Downloader::new().map_err(|e| e.to_string())?;
+        Ok(tauri::async_runtime::block_on(roll_back(
+            &clients,
+            &downloader,
+            &addons_dir,
+            family,
+            (&item, &previous),
+            &|progress| {
+                let _ = on_progress.send(progress);
+            },
+        )))
+    })
+    .await?;
+
+    blocking(move || {
+        let store = store
+            .lock()
+            .map_err(|_| "the state database is unavailable".to_owned())?;
+        let mut checked = checked
+            .lock()
+            .map_err(|_| "the check results are unavailable".to_owned())?;
+        let mut batch = UpdateBatch {
+            updated: vec![],
+            failed: vec![],
+            backup,
+            moved_to_trash: vec![],
+            left_in_place: vec![],
+        };
+        match result {
+            Err(e) => batch.failed.push(UpdateFailure {
+                addon: e.addon,
+                message: e.message,
+                would_remove: e.would_remove,
+            }),
+            Ok(done) => {
+                record_update(&store, &mut checked, &folder, &done, true)?;
+                batch.moved_to_trash = done.installed.dropped.clone();
+                batch.left_in_place = done.installed.left_in_place.clone();
+                batch.updated.push(done.addon);
+            }
+        }
+        Ok(batch)
     })
     .await
 }
@@ -1054,13 +1256,15 @@ async fn remove_addon(
     .await
 }
 
-/// Records a finished update: the installed release, the mapping under a renamed main folder,
-/// and this session's review (now up to date).
+/// Records a finished update or rollback: the installed release, the mapping under a renamed
+/// main folder, and this session's review (up to date after an update; compared with the latest
+/// release after a rollback).
 fn record_update(
     store: &Store,
     checked: &mut std::collections::HashMap<String, Vec<AddonReview>>,
     folder: &str,
     done: &addonium_matching::update::Updated,
+    rolled_back: bool,
 ) -> Result<(), String> {
     let main = &done.installed.main;
     let renamed = *main != done.addon;
@@ -1104,7 +1308,11 @@ fn record_update(
         .get_mut(folder)
         .and_then(|reviews| reviews.iter_mut().find(|r| r.addon == done.addon))
     {
-        review.mark_updated(done.source, &done.project_id, &done.version, main);
+        if rolled_back {
+            review.mark_rolled_back(done.source, &done.project_id, &done.version, main);
+        } else {
+            review.mark_updated(done.source, &done.project_id, &done.version, main);
+        }
     }
     Ok(())
 }
@@ -1540,6 +1748,8 @@ pub fn run() {
             set_addon_ignored,
             check_addons,
             update_addons,
+            rollback_targets,
+            roll_back_addon,
             remove_addon,
             addon_reviews,
             confirm_addon_source,

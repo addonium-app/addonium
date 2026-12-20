@@ -1,5 +1,6 @@
 //! Updating confirmed addons (#25): for each one, ask its source for the newest release on the
-//! addon's channel, then install it with `addonium-install` (ADR-0013).
+//! addon's channel, then install it with `addonium-install` (ADR-0013). Rolling one back
+//! ([`roll_back`], #23) works the same way with the release Addonium installed before.
 //!
 //! - Only the user's confirmed mapping decides the source. A withheld release isn't worked
 //!   around (hard rule 6).
@@ -12,6 +13,7 @@ use std::path::Path;
 
 use addonium_core::{Mapping, Source, UpdateProgress};
 use addonium_install::{Installed, Plan, Stage};
+use addonium_sources::Release;
 use addonium_sources::download::Downloader;
 use addonium_sources::wago::Wago;
 use addonium_toc::ClientFamily;
@@ -80,21 +82,78 @@ pub async fn update_addons(
         .map(|item| async move {
             let result =
                 update_one(clients, downloader, addons_dir, family, &item, on_progress).await;
-            on_progress(match &result {
-                Ok(done) => UpdateProgress::Updated {
-                    addon: done.addon.clone(),
-                    version: done.version.clone(),
-                },
-                Err(failed) => UpdateProgress::Failed {
-                    addon: failed.addon.clone(),
-                    message: failed.message.clone(),
-                },
-            });
+            report(&result, on_progress);
             result
         })
         .buffer_unordered(CONCURRENCY)
         .collect()
         .await
+}
+
+/// The release to roll an addon back to: the one Addonium installed before the current one.
+#[derive(Debug, Clone)]
+pub struct Previous {
+    pub release_id: String,
+    /// The version as the source showed it, for messages.
+    pub version: String,
+}
+
+/// Rolls one addon back to `previous`, a release Addonium installed before (spec §6.2): it's
+/// downloaded again from the confirmed source, since nothing large is kept locally (ADR-0013).
+/// If the source no longer lists that release, nothing changes. `on_progress` hears about it as
+/// it goes.
+///
+/// # Errors
+///
+/// [`NotUpdated`] when it didn't happen; the current version is still in place.
+pub async fn roll_back(
+    clients: &Clients,
+    downloader: &Downloader,
+    addons_dir: &Path,
+    family: ClientFamily,
+    (item, previous): (&UpdateItem, &Previous),
+    on_progress: &(dyn Fn(UpdateProgress) + Sync),
+) -> Result<Updated, NotUpdated> {
+    let source = item.mapping.source;
+    let pick = |releases: &[Release]| -> Result<Release, String> {
+        releases
+            .iter()
+            .find(|r| r.id == previous.release_id)
+            .cloned()
+            .ok_or_else(|| {
+                format!(
+                    "{} no longer offers {}; nothing was changed",
+                    addonium_sources::setup::display_name(source),
+                    previous.version
+                )
+            })
+    };
+    let result = install_one(
+        clients,
+        downloader,
+        addons_dir,
+        family,
+        item,
+        &pick,
+        on_progress,
+    )
+    .await;
+    report(&result, on_progress);
+    result
+}
+
+/// Tells `on_progress` how an addon's update or rollback ended.
+fn report(result: &Result<Updated, NotUpdated>, on_progress: &(dyn Fn(UpdateProgress) + Sync)) {
+    on_progress(match result {
+        Ok(done) => UpdateProgress::Updated {
+            addon: done.addon.clone(),
+            version: done.version.clone(),
+        },
+        Err(failed) => UpdateProgress::Failed {
+            addon: failed.addon.clone(),
+            message: failed.message.clone(),
+        },
+    });
 }
 
 async fn update_one(
@@ -103,6 +162,35 @@ async fn update_one(
     addons_dir: &Path,
     family: ClientFamily,
     item: &UpdateItem,
+    on_progress: &(dyn Fn(UpdateProgress) + Sync),
+) -> Result<Updated, NotUpdated> {
+    let channel = item.mapping.channel;
+    let pick = |releases: &[Release]| -> Result<Release, String> {
+        crate::updates::latest_on_channel(releases, channel)
+            .cloned()
+            .ok_or_else(|| "the source has no release of it for this game version".to_owned())
+    };
+    install_one(
+        clients,
+        downloader,
+        addons_dir,
+        family,
+        item,
+        &pick,
+        on_progress,
+    )
+    .await
+}
+
+/// Asks the confirmed source for the addon's releases, takes the one `pick` chooses (or its
+/// message) and installs it over the addon.
+async fn install_one(
+    clients: &Clients,
+    downloader: &Downloader,
+    addons_dir: &Path,
+    family: ClientFamily,
+    item: &UpdateItem,
+    pick: &(dyn Fn(&[Release]) -> Result<Release, String> + Sync),
     on_progress: &(dyn Fn(UpdateProgress) + Sync),
 ) -> Result<Updated, NotUpdated> {
     let refused = |message: String, would_remove: Vec<String>| NotUpdated {
@@ -130,10 +218,7 @@ async fn update_one(
     let releases = found
         .remove(&(mapping.source, mapping.project_id.clone()))
         .unwrap_or_default();
-    let release =
-        crate::updates::latest_on_channel(&releases, mapping.channel).ok_or_else(|| {
-            failed("the source has no release of it for this game version".to_owned())
-        })?;
+    let release = &pick(&releases).map_err(failed)?;
     // When the source lists the release's folders, a missing one is known before downloading.
     // The install checks again against what the download really holds.
     if !item.remove_dropped && !release.modules.is_empty() {
@@ -403,5 +488,263 @@ mod tests {
                 .expect("old"),
             "## Version: 1.0\n"
         );
+    }
+
+    // ---- Rollback (#23) ----
+
+    /// A zip of `ExampleBossTimers` at `version`.
+    fn timers_zip(version: &str) -> Vec<u8> {
+        let mut out = std::io::Cursor::new(Vec::new());
+        {
+            let mut zip = zip::ZipWriter::new(&mut out);
+            let options = zip::write::SimpleFileOptions::default();
+            for (name, data) in [
+                (
+                    "ExampleBossTimers/ExampleBossTimers.toc",
+                    format!("## Version: {version}\n"),
+                ),
+                ("ExampleBossTimers/core.lua", format!("print('{version}')")),
+            ] {
+                zip.start_file(name, options).expect("file");
+                zip.write_all(data.as_bytes()).expect("data");
+            }
+            zip.finish().expect("finish");
+        }
+        out.into_inner()
+    }
+
+    /// A synthetic CurseForge project listing two releases, 1.0.0 (file 700001) and 2.0.0
+    /// (file 700002), downloadable from the mock server.
+    async fn curseforge_server() -> MockServer {
+        let server = MockServer::start().await;
+        let file = |id: u32, version: &str, date: &str| {
+            serde_json::json!({
+                "id": id,
+                "gameId": 1,
+                "modId": 900_101,
+                "isAvailable": true,
+                "displayName": version,
+                "fileName": format!("ExampleBossTimers-{version}.zip"),
+                "releaseType": 1,
+                "fileDate": date,
+                "downloadUrl": format!("{}/dl/{version}.zip", server.uri()),
+                "gameVersions": ["12.1.7"],
+                "modules": [{ "name": "ExampleBossTimers", "fingerprint": 111 }],
+            })
+        };
+        let files = serde_json::json!({ "data": [
+            file(700_002, "2.0.0", "2026-12-01T00:00:00Z"),
+            file(700_001, "1.0.0", "2026-11-01T00:00:00Z"),
+        ]});
+        Mock::given(path("/v1/mods/900101/files"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(files))
+            .mount(&server)
+            .await;
+        for version in ["1.0.0", "2.0.0"] {
+            Mock::given(path(format!("/dl/{version}.zip")))
+                .respond_with(ResponseTemplate::new(200).set_body_bytes(timers_zip(version)))
+                .mount(&server)
+                .await;
+        }
+        server
+    }
+
+    fn curseforge_clients(server: &MockServer) -> Clients {
+        use addonium_sources::Secret;
+        use addonium_sources::curseforge::Curseforge;
+        Clients {
+            curseforge: Some(
+                Curseforge::with_base_url(&server.uri(), Secret::new("k".to_owned())).expect("cf"),
+            ),
+            wago: None,
+            wowinterface: None,
+            github: None,
+            tukui: None,
+        }
+    }
+
+    fn timers_item() -> UpdateItem {
+        UpdateItem {
+            addon: "ExampleBossTimers".into(),
+            folders: vec!["ExampleBossTimers".into()],
+            remove_dropped: true,
+            mapping: Mapping {
+                game_folder: "_retail_".into(),
+                addon: "ExampleBossTimers".into(),
+                source: Source::Curseforge,
+                project_id: "900101".into(),
+                channel: Channel::Stable,
+                matched_by: MatchedBy::Fingerprint,
+                confirmed: true,
+            },
+        }
+    }
+
+    fn record(done: &Updated) -> addonium_core::InstalledRelease {
+        addonium_core::InstalledRelease {
+            game_folder: "_retail_".into(),
+            addon: done.installed.main.clone(),
+            source: done.source,
+            project_id: done.project_id.clone(),
+            release_id: done.release_id.clone(),
+            version: done.version.clone(),
+            folders: done.installed.folders.clone(),
+            toc_version: done.installed.toc_version.clone(),
+            installed_ms: 0.0,
+            previous_release_id: None,
+            previous_version: None,
+        }
+    }
+
+    /// An `AddOns` folder with 2.0.0 installed by Addonium, which had installed 1.0.0 before,
+    /// and the state database that says so.
+    fn timers_at_2() -> (tempfile::TempDir, addonium_core::Store) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let main = dir.path().join("ExampleBossTimers");
+        std::fs::create_dir_all(&main).expect("mkdir");
+        std::fs::write(main.join("ExampleBossTimers.toc"), "## Version: 2.0.0\n").expect("toc");
+        std::fs::write(main.join("core.lua"), "print('2.0.0')").expect("lua");
+        let store = addonium_core::Store::open_in_memory().expect("store");
+        for (release_id, version) in [("700001", "1.0.0"), ("700002", "2.0.0")] {
+            store
+                .record_install(
+                    &addonium_core::InstalledRelease {
+                        game_folder: "_retail_".into(),
+                        addon: "ExampleBossTimers".into(),
+                        source: Source::Curseforge,
+                        project_id: "900101".into(),
+                        release_id: release_id.into(),
+                        version: version.into(),
+                        folders: vec!["ExampleBossTimers".into()],
+                        toc_version: Some(version.into()),
+                        installed_ms: 0.0,
+                        previous_release_id: None,
+                        previous_version: None,
+                    },
+                    None,
+                )
+                .expect("record");
+        }
+        (dir, store)
+    }
+
+    /// Rolls back to the stored record's previous release and records the result, as the app
+    /// does.
+    async fn roll_back_recorded(
+        clients: &Clients,
+        dir: &Path,
+        store: &addonium_core::Store,
+    ) -> Result<addonium_core::InstalledRelease, NotUpdated> {
+        let current = store.installed("_retail_").expect("read").remove(0);
+        let previous = Previous {
+            release_id: current.previous_release_id.expect("a previous release"),
+            version: current.previous_version.expect("a previous version"),
+        };
+        let downloader = Downloader::for_local_tests().expect("downloader");
+        let done = roll_back(
+            clients,
+            &downloader,
+            dir,
+            ClientFamily::Retail,
+            (&timers_item(), &previous),
+            &|_| {},
+        )
+        .await?;
+        Ok(store.record_install(&record(&done), None).expect("record"))
+    }
+
+    fn installed_code(dir: &Path) -> String {
+        std::fs::read_to_string(dir.join("ExampleBossTimers/core.lua")).expect("lua")
+    }
+
+    #[tokio::test]
+    async fn rolling_back_installs_the_previous_release_and_swaps_the_record() {
+        let server = curseforge_server().await;
+        let clients = curseforge_clients(&server);
+        let (dir, store) = timers_at_2();
+
+        let rolled = roll_back_recorded(&clients, dir.path(), &store)
+            .await
+            .expect("rolled back");
+        assert_eq!(installed_code(dir.path()), "print('1.0.0')");
+        assert_eq!(
+            (rolled.release_id.as_str(), rolled.version.as_str()),
+            ("700001", "1.0.0")
+        );
+        assert_eq!(rolled.toc_version.as_deref(), Some("1.0.0"));
+        assert_eq!(
+            (rolled.previous_release_id, rolled.previous_version),
+            (Some("700002".into()), Some("2.0.0".into())),
+            "the release rolled back from becomes the previous one"
+        );
+    }
+
+    #[tokio::test]
+    async fn rolling_back_twice_returns_to_the_newer_release() {
+        let server = curseforge_server().await;
+        let clients = curseforge_clients(&server);
+        let (dir, store) = timers_at_2();
+
+        roll_back_recorded(&clients, dir.path(), &store)
+            .await
+            .expect("rolled back");
+        let again = roll_back_recorded(&clients, dir.path(), &store)
+            .await
+            .expect("rolled forward");
+        assert_eq!(installed_code(dir.path()), "print('2.0.0')");
+        assert_eq!(
+            (again.release_id.as_str(), again.version.as_str()),
+            ("700002", "2.0.0")
+        );
+        assert_eq!(
+            (again.previous_release_id, again.previous_version),
+            (Some("700001".into()), Some("1.0.0".into()))
+        );
+    }
+
+    #[tokio::test]
+    async fn a_release_the_source_no_longer_lists_changes_nothing() {
+        let server = curseforge_server().await;
+        let clients = curseforge_clients(&server);
+        let (dir, store) = timers_at_2();
+        let before = store.installed("_retail_").expect("read");
+        let downloader = Downloader::for_local_tests().expect("downloader");
+        let seen = std::sync::Mutex::new(Vec::new());
+
+        let refused = roll_back(
+            &clients,
+            &downloader,
+            dir.path(),
+            ClientFamily::Retail,
+            (
+                &timers_item(),
+                &Previous {
+                    release_id: "699999".into(),
+                    version: "0.9.0".into(),
+                },
+            ),
+            &|p| seen.lock().expect("lock").push(p),
+        )
+        .await
+        .expect_err("refused");
+        assert_eq!(
+            refused.message,
+            "CurseForge no longer offers 0.9.0; nothing was changed"
+        );
+        assert!(refused.would_remove.is_empty());
+        assert_eq!(installed_code(dir.path()), "print('2.0.0')");
+        assert_eq!(store.installed("_retail_").expect("read"), before);
+        let downloads = server
+            .received_requests()
+            .await
+            .expect("recorded")
+            .into_iter()
+            .filter(|r| r.url.path().starts_with("/dl/"))
+            .count();
+        assert_eq!(downloads, 0, "nothing was downloaded");
+        assert!(matches!(
+            seen.into_inner().expect("lock").last(),
+            Some(UpdateProgress::Failed { .. })
+        ));
     }
 }
