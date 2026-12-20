@@ -12,6 +12,7 @@ use addonium_core::{KeyRequirement, Source, SourceState, Store, StoreError};
 use thiserror::Error;
 
 use crate::curseforge::Curseforge;
+use crate::github::Github;
 use crate::wago::Wago;
 use crate::wowinterface::Wowinterface;
 use crate::{Secret, SecretStore, SecretStoreError, SourceClient, SourceError, validate_key};
@@ -117,7 +118,13 @@ pub async fn verify_key(source: Source, raw: &str) -> Result<Secret, SetupError>
                 .verify()
                 .await
         }
-        Source::Wowinterface | Source::Github => unreachable_source(source),
+        Source::Github => {
+            Github::new(Some(key.clone()))
+                .map_err(|e| SetupError::Source(explain(source, &e)))?
+                .verify()
+                .await
+        }
+        Source::Wowinterface => unreachable_source(source),
     };
     verified.map_err(|e| SetupError::Source(explain(source, &e)))?;
     Ok(key)
@@ -282,7 +289,8 @@ mod tests {
                 (Source::Github, false, false),
             ]
         );
-        assert!(!states[3].available, "GitHub arrives with #92");
+        assert!(states.iter().all(|s| s.available));
+        assert_eq!(states[3].key, KeyRequirement::Optional);
         assert_eq!(states[2].key, KeyRequirement::None);
     }
 
@@ -307,10 +315,6 @@ mod tests {
             set_enabled(&store, Source::Curseforge, true),
             Err(SetupError::NeedsKey("CurseForge"))
         ));
-        assert!(matches!(
-            set_enabled(&store, Source::Github, true),
-            Err(SetupError::Unavailable("GitHub"))
-        ));
         set_enabled(&store, Source::Wowinterface, true).expect("no key needed");
         set_enabled(&store, Source::Wowinterface, true).expect("twice is fine");
         assert_eq!(
@@ -319,6 +323,34 @@ mod tests {
         );
         set_enabled(&store, Source::Wowinterface, false).expect("off");
         assert!(store.enabled_sources().expect("read").is_empty());
+    }
+
+    #[test]
+    fn github_works_without_a_token_and_stays_on_when_it_is_removed() {
+        let store = Store::open_in_memory().expect("store");
+        let secrets = MemoryStore::default();
+        set_enabled(&store, Source::Github, true).expect("no token needed");
+        save_key(
+            &store,
+            &secrets,
+            Source::Github,
+            &Secret::new("gh-token-123"),
+        )
+        .expect("save");
+        assert_eq!(
+            summary(&states(&store).expect("states"))[3],
+            (Source::Github, true, true)
+        );
+        remove_key(&store, &secrets, Source::Github).expect("remove");
+        assert_eq!(
+            summary(&states(&store).expect("states"))[3],
+            (Source::Github, true, false),
+            "the token is optional, so GitHub stays on"
+        );
+        store
+            .set_source_has_key(Source::Github, false)
+            .expect("record");
+        assert!(reconcile(&store).expect("reconcile").is_empty());
     }
 
     #[test]
@@ -426,8 +458,8 @@ mod tests {
             Err(SetupError::NoKey("WoWInterface"))
         ));
         assert!(matches!(
-            verify_key(Source::Github, "x").await,
-            Err(SetupError::Unavailable("GitHub"))
+            verify_key(Source::Github, "  ").await,
+            Err(SetupError::Key(SecretStoreError::Empty))
         ));
     }
 

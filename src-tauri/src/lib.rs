@@ -338,6 +338,8 @@ fn open_help(app: AppHandle, topic: String) -> Result<(), String> {
         "curseforge-api-keys" => "https://console.curseforge.com/?#/api-keys",
         // Wago shows a supporter's API key only here, after signing in with Patreon.
         "wago-patreon" => "https://addons.wago.io/patreon",
+        // GitHub's form for a fine-grained token; public read access needs no permissions.
+        "github-token" => "https://github.com/settings/personal-access-tokens/new",
         _ => return Err("unknown help page".to_owned()),
     };
     app.opener()
@@ -717,8 +719,11 @@ async fn check_addons(
                     .map_err(|e| e.to_string())?,
             );
             let enabled = store.enabled_sources().map_err(|e| e.to_string())?;
+            let with_keys = store.sources_with_keys().map_err(|e| e.to_string())?;
+            // The keychain is read only for a key that's recorded: GitHub's is optional, and
+            // looking for one that isn't there could still show the keychain prompt.
             let key = |source: Source| -> Result<Option<addonium_sources::Secret>, String> {
-                if enabled.contains(&source) {
+                if enabled.contains(&source) && with_keys.contains(&source) {
                     setup::key_for(&store, secrets.as_ref(), source).map_err(|e| e.to_string())
                 } else {
                     Ok(None)
@@ -728,6 +733,7 @@ async fn check_addons(
                 &enabled,
                 key(Source::Curseforge)?,
                 key(Source::Wago)?.as_ref(),
+                key(Source::Github)?,
             )
             .map_err(|e| e.to_string())?;
             (

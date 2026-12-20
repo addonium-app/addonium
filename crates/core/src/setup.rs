@@ -34,8 +34,11 @@ impl Source {
     /// Whether this version of Addonium can use the source yet.
     #[must_use]
     pub fn available(self) -> bool {
-        // GitHub Releases arrive with #92.
-        !matches!(self, Self::Github)
+        // A source whose client isn't written yet would be `false` here: the sources step shows
+        // it as coming soon and it can't be turned on.
+        match self {
+            Self::Curseforge | Self::Wago | Self::Wowinterface | Self::Github => true,
+        }
     }
 }
 

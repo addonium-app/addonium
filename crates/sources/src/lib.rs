@@ -11,6 +11,8 @@
 
 pub mod curseforge;
 mod error;
+mod forge;
+pub mod github;
 mod http;
 mod keychain;
 mod model;
@@ -232,5 +234,39 @@ mod live {
             .expect("search");
         assert!(found.iter().any(|p| p.id == "baNDDpNo"));
         assert_eq!(wago.project("zzzzzzzz").await, Err(SourceError::NotFound));
+    }
+
+    /// The GitHub client against the real API. Anonymous unless `ADDONIUM_GITHUB_TOKEN` is set;
+    /// costs about three requests of the hourly quota. Opt-in:
+    /// `cargo test -p addonium-sources github_client -- --ignored --nocapture`
+    #[tokio::test]
+    #[ignore = "talks to the real GitHub API"]
+    async fn github_client() {
+        let token = std::env::var("ADDONIUM_GITHUB_TOKEN").ok().map(Secret::new);
+        let gh = super::github::Github::new(token).expect("client");
+        gh.verify().await.expect("GitHub answers");
+        let bigwigs = gh.project("BigWigsMods/BigWigs").await.expect("BigWigs");
+        println!("{} by {:?}", bigwigs.name, bigwigs.authors);
+        assert_eq!(bigwigs.id, "BigWigsMods/BigWigs");
+        for family in [
+            ClientFamily::Retail,
+            ClientFamily::Vanilla,
+            ClientFamily::Mists,
+        ] {
+            let releases = gh
+                .releases("https://github.com/BigWigsMods/BigWigs", family)
+                .await
+                .expect("releases");
+            for r in releases.iter().take(2) {
+                println!(
+                    "{family:?}: {:?} {} {} {:?}",
+                    r.channel, r.version, r.file_name, r.game_versions
+                );
+            }
+            assert!(
+                releases.iter().any(|r| !r.withheld()),
+                "BigWigs publishes {family:?} files"
+            );
+        }
     }
 }

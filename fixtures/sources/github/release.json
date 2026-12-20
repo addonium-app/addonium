@@ -1,0 +1,31 @@
+{
+  "releases": [
+    {
+      "name": "Meters",
+      "version": "v3.0.0",
+      "filename": "Meters-v3.0.0.zip",
+      "nolib": false,
+      "metadata": [
+        { "flavor": "mainline", "interface": 120100 },
+        { "flavor": "mists", "interface": 50501 }
+      ]
+    },
+    {
+      "name": "Meters",
+      "version": "v3.0.0",
+      "filename": "Meters-v3.0.0-classic.zip",
+      "nolib": false,
+      "metadata": [ { "flavor": "vanilla", "interface": 11507 } ]
+    },
+    {
+      "name": "Meters",
+      "version": "v3.0.0",
+      "filename": "Meters-v3.0.0-nolib.zip",
+      "nolib": true,
+      "metadata": [
+        { "flavor": "mainline", "interface": 120100 },
+        { "flavor": "bcc", "interface": 20505 }
+      ]
+    }
+  ]
+}

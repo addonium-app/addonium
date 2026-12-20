@@ -156,6 +156,29 @@ lives in memory only; it's never stored.
   IDs.
 - The file list sends `null` for some lists and strings; those are read as empty.
 
+**GitHub Releases** (`github::Github`, `api.github.com`, optional token sent as
+`Authorization: Bearer <token>`):
+
+- **A project is a repository**, `owner/repo`. `github::repo_path` also reads github.com URLs,
+  which is how WowUp records GitHub addons. There's no name search (ADR-0012): projects come from
+  imported records, other sources' links and the user.
+- **Files are chosen in `forge.rs`**, shared with GitLab later (#142). The BigWigs packager's
+  `release.json` names the file per game version by interface number and wins when present.
+  Otherwise file names decide (`-classic`, `-bcc`, `-wrath`, `-cata`, `-mists`, `-mainline`). An
+  unmarked file suits every game version, unless another file is marked, which makes it the Retail
+  build. `-nolib` files are skipped.
+- **Only uploaded files count.** Drafts, uploads in progress and releases without a suitable file
+  are left out, and the generated source archives are never used: they lack the packager's
+  libraries and `@project-version@` replacement.
+- **Channels:** `alpha` or `beta` (optionally with a number) in the tag or name, else beta for a
+  GitHub prerelease, else stable. Release IDs are the asset ID.
+- **Quota:** 60 API requests an hour without a token, 5,000 with one. A check costs one request
+  per repository; `/rate_limit` (used by Verify) costs none. A 403 with
+  `X-RateLimit-Remaining: 0` is reported as rate limiting, not as a bad token.
+- **Downloads go without the token.** `release.json` is fetched from github.com by a second
+  client with no key, and only when its URL is on github.com. Keyless clients follow HTTPS
+  redirects to other hosts (GitHub's file CDN). Clients with a key still never do (ADR-0010).
+
 ## Matching
 
 `addonium-matching` matches each installed addon (a folder group) to source projects, per game
