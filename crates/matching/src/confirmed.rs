@@ -209,7 +209,9 @@ pub(crate) async fn fetch(
 
 /// The match for a confirmed addon, when what's installed is known without matching (see the
 /// module documentation): its local state, and the confirmed project as its only candidate when
-/// the project is known. `None` when matching has to tell.
+/// the project is known. `None` when matching has to tell, and when the project withholds its
+/// downloads: matching then looks for the addon on the other sources its author publishes to,
+/// so it can still be updated from one of them (hard rule 6).
 pub(crate) fn settle(
     addon: &CheckAddon,
     mapping: &Mapping,
@@ -221,6 +223,9 @@ pub(crate) fn settle(
         .iter()
         .find(|r| r.addon == addon.input.addon)
         .filter(|_| addon.unchanged_since_install);
+    if project.is_some_and(|p| p.distribution == Distribution::Withheld) {
+        return None;
+    }
     let (local, release, confidence) = if let Some(record) = record {
         let exact = record.source == mapping.source && record.project_id == mapping.project_id;
         let local = LocalState::Release {
@@ -434,6 +439,22 @@ mod tests {
             found.candidates[0].release.as_ref().map(|r| r.id.as_str()),
             Some("2"),
             "kept for release groups"
+        );
+
+        // A project that withholds its downloads is matched, so other sources are offered.
+        let withheld = Project {
+            distribution: Distribution::Withheld,
+            ..project.clone()
+        };
+        assert_eq!(
+            settle(
+                &addon(false, Some(1)),
+                &cf,
+                &[],
+                Some(&releases),
+                Some(&withheld)
+            ),
+            None
         );
 
         // No recent release has these files: modified, or older than the list. Matching tells.

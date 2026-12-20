@@ -283,6 +283,8 @@ date" from stale data.
   from any source, or modified locally) comes out the same. That covers files no recent
   CurseForge release has (modified, or older than the list), Wago (its releases list no hashes),
   and WoWInterface, GitHub and Tukui addons Addonium didn't install.
+- **A confirmed project that withholds its downloads is always matched**, so the sources its
+  author also publishes to are found and offered (hard rule 6).
 - **Unconfirmed addons are matched**, then their preselected sources' releases are fetched.
 - **Release groups** compare files, so an untouched install that an exact match names is hashed
   then (`CheckScope::hash_addon`).
