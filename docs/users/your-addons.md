@@ -92,8 +92,11 @@ from**: what Addonium found on the left, and the controls on the right.
   site in your order, and tells you why.
 - Next to the menu, Addonium says how sure it is. *Your files are exactly a release from this
   project* is the surest. *A likely match* means you should check it's the right addon.
-- Click **Confirm**. To switch to another site later, pick it and click **Use this source**.
-  **Forget** removes the confirmation.
+- Click **Confirm**. From then on, a check asks only that site about the addon, which is
+  faster, and the menu shows only that site. **Forget** removes the confirmation. To switch to
+  another site, click **Forget**, check again, and confirm the other site. If the confirmed
+  site doesn't allow other apps to download the addon, the menu still lists the other sites
+  that have it.
 
 If many addons are sure matches, click **Confirm all** in the banner instead. It confirms only
 the sure ones; the banner counts the likely ones, which you check yourself, one by one. Their

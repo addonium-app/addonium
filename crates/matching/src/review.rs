@@ -17,11 +17,11 @@ use addonium_sources::github::Github;
 use addonium_sources::tukui::Tukui;
 use addonium_sources::wago::Wago;
 use addonium_sources::wowinterface::Wowinterface;
-use addonium_sources::{Release, SourceError};
+use addonium_sources::{Project, Release, SourceError};
 use addonium_toc::ClientFamily;
 
 use crate::import::ImportedRecord;
-use crate::{AddonInput, AddonMatch, Clients, LocalState};
+use crate::{AddonInput, AddonMatch, CheckAddon, Clients, LocalState, MatchReport};
 
 fn rank(order: &[Source], source: Source) -> usize {
     order
@@ -250,13 +250,13 @@ pub struct CheckRun {
 }
 
 /// What [`check`] checks.
-#[derive(Debug, Clone, Copy)]
+#[derive(Clone, Copy)]
 pub struct CheckScope<'a> {
     /// The game version's folder name, such as `_retail_`.
     pub game_folder: &'a str,
     pub family: ClientFamily,
-    /// The addons to check (ignored ones left out), with their TOC versions.
-    pub addons: &'a [(AddonInput, Option<String>)],
+    /// The addons to check (ignored ones left out), from [`crate::prepare_check`].
+    pub addons: &'a [CheckAddon],
     pub imported: &'a [ImportedRecord],
     /// The user's source order.
     pub order: &'a [Source],
@@ -264,11 +264,52 @@ pub struct CheckScope<'a> {
     pub mappings: &'a [Mapping],
     /// What Addonium installed in this game version (ADR-0013).
     pub installed: &'a [InstalledRelease],
+    /// An addon's input with its folders hashed, by main folder: for addons left unhashed
+    /// because they're untouched since Addonium installed them, when release groups need their
+    /// hashes after all.
+    pub hash_addon: &'a (dyn Fn(&str) -> Option<AddonInput> + Sync),
 }
 
-/// Checks a game version's addons: matches them, then fetches the releases of the confirmed
-/// and preselected sources and compares them with what's installed. `on_progress` hears about
-/// each addon as soon as its review is known, and again when its release lookup returns.
+impl std::fmt::Debug for CheckScope<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CheckScope")
+            .field("game_folder", &self.game_folder)
+            .field("family", &self.family)
+            .field("addons", &self.addons)
+            .field("order", &self.order)
+            .field("mappings", &self.mappings)
+            .field("installed", &self.installed)
+            .finish_non_exhaustive()
+    }
+}
+
+fn no_match(addon: &str) -> AddonMatch {
+    AddonMatch {
+        addon: addon.to_owned(),
+        candidates: vec![],
+        local: LocalState::Unknown,
+        source_code_hints: vec![],
+    }
+}
+
+fn add_failures(into: &mut Vec<(Source, SourceError)>, more: Vec<(Source, SourceError)>) {
+    for (source, error) in more {
+        if !into.iter().any(|(s, _)| *s == source) {
+            into.push((source, error));
+        }
+    }
+}
+
+/// Checks a game version's addons and compares the latest release of their confirmed (or, for
+/// unconfirmed ones, preselected) source with what's installed (#20, #166):
+///
+/// - **Confirmed addons skip matching:** their projects' releases are fetched directly, at the
+///   same time as unconfirmed addons are matched. One whose installed release that can't tell
+///   (see `confirmed::settle`) is matched afterwards, as before.
+/// - **Unconfirmed addons are matched**, then their preselected sources' releases fetched.
+///
+/// `on_progress` hears about each addon as soon as its review is known, and again when its
+/// release lookup returns.
 pub async fn check(
     clients: &Clients,
     scope: CheckScope<'_>,
@@ -282,12 +323,22 @@ pub async fn check(
         order,
         mappings,
         installed,
+        hash_addon,
     } = scope;
-    let inputs: Vec<AddonInput> = addons.iter().map(|(a, _)| a.clone()).collect();
     let versions: HashMap<String, Option<String>> = addons
         .iter()
-        .map(|(a, v)| (a.addon.clone(), v.clone()))
+        .map(|a| (a.input.addon.clone(), a.toc_version.clone()))
         .collect();
+    let confirmed_mapping = |addon: &str| mappings.iter().find(|m| m.addon == addon && m.confirmed);
+    let (confirmed, unconfirmed): (Vec<&CheckAddon>, Vec<&CheckAddon>) = addons
+        .iter()
+        .partition(|a| confirmed_mapping(&a.input.addon).is_some());
+    let confirmed: Vec<(&CheckAddon, Mapping)> = confirmed
+        .into_iter()
+        .filter_map(|a| Some((a, confirmed_mapping(&a.input.addon)?.clone())))
+        .collect();
+    let confirmed_mappings: Vec<Mapping> = confirmed.iter().map(|(_, m)| m.clone()).collect();
+
     let on_match = |found: &AddonMatch| {
         let mapping = mappings.iter().find(|m| m.addon == found.addon);
         let review = review(found, mapping, order);
@@ -296,21 +347,116 @@ pub async fn check(
             .any(|m| m.addon == review.addon && crate::updates::can_fetch(clients, m.source));
         on_progress(CheckProgress { review, pending });
     };
-    let mut report =
-        crate::match_addons_progressively(clients, family, &inputs, imported, order, &on_match)
-            .await;
-    for found in &mut report.matches {
+    let mut settled: HashMap<String, AddonMatch> = HashMap::new();
+    let mut on_confirmed =
+        |source: Source, project: &str, found: &[Release], known: Option<&Project>| {
+            let releases = HashMap::from([((source, project.to_owned()), found.to_vec())]);
+            for (addon, m) in confirmed
+                .iter()
+                .filter(|(_, m)| m.source == source && m.project_id == project)
+            {
+                let Some(found) = crate::confirmed::settle(addon, m, installed, Some(found), known)
+                else {
+                    continue;
+                };
+                let mut review = review(&found, Some(m), order);
+                attach_update(
+                    &mut review,
+                    std::slice::from_ref(&found),
+                    std::slice::from_ref(m),
+                    &versions,
+                    &releases,
+                );
+                on_progress(CheckProgress {
+                    review,
+                    pending: false,
+                });
+                settled.insert(found.addon.clone(), found);
+            }
+        };
+    let unconfirmed_inputs: Vec<AddonInput> = unconfirmed.iter().map(|a| a.input.clone()).collect();
+    let (fetched, first) = futures_util::join!(
+        crate::confirmed::fetch(clients, family, &confirmed_mappings, &mut on_confirmed),
+        async {
+            if unconfirmed_inputs.is_empty() {
+                MatchReport {
+                    matches: vec![],
+                    failures: vec![],
+                }
+            } else {
+                crate::match_addons_progressively(
+                    clients,
+                    family,
+                    &unconfirmed_inputs,
+                    imported,
+                    order,
+                    &on_match,
+                )
+                .await
+            }
+        },
+    );
+    // Untouched installs whose releases didn't arrive (source off, or failing) are still known.
+    for (addon, m) in &confirmed {
+        if !settled.contains_key(&addon.input.addon)
+            && let Some(found) = crate::confirmed::settle(addon, m, installed, None, None)
+        {
+            settled.insert(found.addon.clone(), found);
+        }
+    }
+    // Confirmed addons whose installed release only matching can tell.
+    let unsettled: Vec<AddonInput> = confirmed
+        .iter()
+        .filter(|(a, _)| !settled.contains_key(&a.input.addon))
+        .map(|(a, _)| a.input.clone())
+        .collect();
+    let second = if unsettled.is_empty() {
+        MatchReport {
+            matches: vec![],
+            failures: vec![],
+        }
+    } else {
+        crate::match_addons_progressively(clients, family, &unsettled, imported, order, &on_match)
+            .await
+    };
+
+    let mut matched: HashMap<String, AddonMatch> = first
+        .matches
+        .into_iter()
+        .chain(second.matches)
+        .chain(settled.into_values())
+        .map(|m| (m.addon.clone(), m))
+        .collect();
+    let mut matches: Vec<AddonMatch> = addons
+        .iter()
+        .map(|a| {
+            matched
+                .remove(&a.input.addon)
+                .unwrap_or_else(|| no_match(&a.input.addon))
+        })
+        .collect();
+    for found in &mut matches {
         if found.local == LocalState::Unknown
             && let Some(release) = installed_release(installed, &found.addon, &versions)
         {
             found.local = release;
         }
     }
-    let mut reviews = reviews(&report.matches, mappings, order);
+    let mut reviews = reviews(&matches, mappings, order);
     // Only addons that were checked: ignored ones keep no update information.
     let prospective: Vec<Mapping> = prospective_mappings(game_folder, &reviews, mappings)
         .into_iter()
         .filter(|m| versions.contains_key(&m.addon))
+        .collect();
+    // Confirmed projects were asked already.
+    let wanted: Vec<Mapping> = prospective
+        .iter()
+        .filter(|m| {
+            !fetched
+                .attempted
+                .contains(&(m.source, m.project_id.clone()))
+        })
+        .cloned()
         .collect();
     let mut arrived: HashMap<(Source, String), Vec<Release>> = HashMap::new();
     let mut on_found = |source: Source, project: &str, found: &[Release]| {
@@ -320,7 +466,7 @@ pub async fn check(
             .filter(|m| m.source == source && m.project_id == project)
         {
             if let Some(review) = reviews.iter_mut().find(|r| r.addon == m.addon) {
-                attach_update(review, &report.matches, &prospective, &versions, &arrived);
+                attach_update(review, &matches, &prospective, &versions, &arrived);
                 on_progress(CheckProgress {
                     review: review.clone(),
                     pending: false,
@@ -328,22 +474,50 @@ pub async fn check(
             }
         }
     };
-    let (releases, release_failures) =
-        crate::updates::fetch_releases(clients, family, &prospective, &mut on_found).await;
-    attach_updates(
-        &mut reviews,
-        &report.matches,
-        &prospective,
-        &versions,
-        &releases,
-    );
-    let mut failures = report.failures;
-    for (source, error) in release_failures {
-        if !failures.iter().any(|(s, _)| *s == source) {
-            failures.push((source, error));
-        }
+    let (more, release_failures) =
+        crate::updates::fetch_releases(clients, family, &wanted, &mut on_found).await;
+    let mut releases = fetched.releases;
+    releases.extend(more);
+    attach_updates(&mut reviews, &matches, &prospective, &versions, &releases);
+    // Matched after their releases arrived: announced as pending, so once more.
+    for review in reviews
+        .iter()
+        .filter(|r| unsettled.iter().any(|u| u.addon == r.addon))
+    {
+        on_progress(CheckProgress {
+            review: review.clone(),
+            pending: false,
+        });
     }
-    let groups = crate::release_groups(&report.matches, &inputs);
+    let mut failures = fetched.failures;
+    add_failures(&mut failures, first.failures);
+    add_failures(&mut failures, second.failures);
+    add_failures(&mut failures, release_failures);
+
+    // Release groups compare files: hash the untouched installs an exact match names.
+    let named: std::collections::HashSet<String> = matches
+        .iter()
+        .flat_map(|m| &m.candidates)
+        .filter(|c| c.confidence == Confidence::Certain)
+        .filter_map(|c| c.release.as_ref())
+        .flat_map(|r| r.modules.iter().map(|m| m.folder.to_lowercase()))
+        .collect();
+    let inputs: Vec<AddonInput> = addons
+        .iter()
+        .map(|a| {
+            let named_here = a
+                .input
+                .folders
+                .iter()
+                .any(|f| named.contains(&f.name.to_lowercase()));
+            if a.unchanged_since_install && named_here {
+                hash_addon(&a.input.addon).unwrap_or_else(|| a.input.clone())
+            } else {
+                a.input.clone()
+            }
+        })
+        .collect();
+    let groups = crate::release_groups(&matches, &inputs);
     CheckRun {
         reviews,
         failures,

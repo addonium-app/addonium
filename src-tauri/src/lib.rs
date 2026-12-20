@@ -1343,7 +1343,7 @@ async fn check_addons(
     folder: String,
     on_progress: tauri::ipc::Channel<addonium_core::CheckProgress>,
 ) -> Result<AddonCheck, String> {
-    use addonium_matching::AddonInput;
+    use addonium_matching::{AddonInput, HashCache};
     use addonium_toc::{ClientFamily, interface_from_version};
 
     let cache = app.state::<Arc<Mutex<ScanCache>>>().inner().clone();
@@ -1352,7 +1352,7 @@ async fn check_addons(
     let home = app.path().home_dir().map_err(|e| e.to_string())?;
     let prep_folder = folder.clone();
     let prep_store = store.clone();
-    let (addons, family, order, clients, imported, mappings) = blocking(move || {
+    let prepared = blocking(move || {
         let (game, game_dir) = find_game(&prep_folder)?;
         let family = game
             .version
@@ -1360,10 +1360,11 @@ async fn check_addons(
             .and_then(interface_from_version)
             .and_then(ClientFamily::for_interface)
             .ok_or_else(|| "Addonium doesn't know this game version's version yet".to_owned())?;
-        let addons_dir = game
-            .addons_dir
-            .ok_or_else(|| "this game version has no addons folder".to_owned())?;
-        let (scan, order, clients, use_imports, mappings) = {
+        let addons_dir = std::path::PathBuf::from(
+            game.addons_dir
+                .ok_or_else(|| "this game version has no addons folder".to_owned())?,
+        );
+        let (scan, order, clients, use_imports, mappings, kept) = {
             let store = prep_store
                 .lock()
                 .map_err(|_| "the state database is unavailable".to_owned())?;
@@ -1371,7 +1372,7 @@ async fn check_addons(
                 &cache,
                 &store,
                 &prep_folder,
-                std::path::Path::new(&addons_dir),
+                &addons_dir,
                 game.version.as_deref(),
             )?;
             let clients = clients_for(&store, secrets.as_ref())?;
@@ -1384,30 +1385,50 @@ async fn check_addons(
                     store.mappings(&prep_folder).map_err(|e| e.to_string())?,
                     store.installed(&prep_folder).map_err(|e| e.to_string())?,
                 ),
+                // Unreadable kept hashes only cost hashing again.
+                store.folder_hashes(&prep_folder).unwrap_or_default(),
             )
         };
+        // Every folder still there keeps its hashes, ignored addons' too.
+        let present: Vec<String> = scan
+            .addons
+            .iter()
+            .flat_map(|a| a.folders.iter().map(|f| f.name.clone()))
+            .collect();
         let wanted: Vec<_> = scan.addons.into_iter().filter(|a| !a.ignored).collect();
         let imported = if use_imports {
             addonium_matching::import::records_for(&home, &game_dir).0
         } else {
             Vec::new()
         };
-        let inputs = AddonInput::from_installed_all(std::path::Path::new(&addons_dir), &wanted);
-        // Inputs keep the scan's order, so each pairs with its addon's TOC version.
-        let addons: Vec<(AddonInput, Option<String>)> = inputs
-            .into_iter()
-            .zip(wanted.into_iter().map(|a| a.version))
-            .collect();
-        Ok((addons, family, order, clients, imported, mappings))
+        let hashes = HashCache::new(kept);
+        let addons = addonium_matching::prepare_check(
+            &addons_dir,
+            &wanted,
+            &mappings.0,
+            &mappings.1,
+            &hashes,
+            &addonium_matching::folder_hashes,
+        );
+        Ok((
+            addons, family, order, clients, imported, mappings, hashes, addons_dir, wanted, present,
+        ))
     })
     .await?;
+    let (addons, family, order, clients, imported, mappings, hashes, addons_dir, wanted, present) =
+        prepared;
 
     // Driven from a blocking thread: the pipeline's future isn't `Send` as far as rustc can
     // prove (closures over borrowed IDs in `buffer_unordered`, rust-lang/rust#102211), so it
     // can't be awaited inside a Tauri command directly.
     let check_folder = folder.clone();
     let run = blocking(move || {
-        Ok(tauri::async_runtime::block_on(addonium_matching::check(
+        let hash_addon = |addon: &str| {
+            wanted.iter().find(|a| a.id == addon).map(|a| {
+                AddonInput::with_cache(&addons_dir, a, &hashes, &addonium_matching::folder_hashes)
+            })
+        };
+        let run = tauri::async_runtime::block_on(addonium_matching::check(
             &clients,
             addonium_matching::CheckScope {
                 game_folder: &check_folder,
@@ -1417,20 +1438,25 @@ async fn check_addons(
                 order: &order,
                 mappings: &mappings.0,
                 installed: &mappings.1,
+                hash_addon: &hash_addon,
             },
             // The UI may have moved on; a lost progress message only delays a row.
             &|progress| {
                 let _ = on_progress.send(progress);
             },
-        )))
+        ));
+        Ok((run, hashes.fresh()))
     })
     .await?;
+    let (run, fresh_hashes) = run;
 
     let checked = checked_reviews(&app);
     blocking(move || {
         let store = store
             .lock()
             .map_err(|_| "the state database is unavailable".to_owned())?;
+        // A failure here only costs hashing again next time.
+        let _ = store.save_folder_hashes(&folder, &fresh_hashes, &present);
         let mut reviews = run.reviews;
         // Addons found to ship in one download merge from now on (#159).
         for group in &run.groups {
