@@ -169,7 +169,7 @@
     </section>
   {:else}
     <section class="group">
-      <PreferenceSettings sections={['backups', 'sync']} />
+      <PreferenceSettings sections={['backups', 'restore', 'sync']} />
     </section>
   {/if}
 </div>

@@ -11,6 +11,7 @@ import type { AddonStatus } from './bindings/AddonStatus'
 import type { AllVersionsProgress } from './bindings/AllVersionsProgress'
 import type { AppInfo } from './bindings/AppInfo'
 import type { CheckProgress } from './bindings/CheckProgress'
+import type { GameBackups } from './bindings/GameBackups'
 import type { Channel as ReleaseChannel } from './bindings/Channel'
 import type { GameVersion } from './bindings/GameVersion'
 import type { GameVersionUpdates } from './bindings/GameVersionUpdates'
@@ -35,6 +36,7 @@ import type { UpdateBatch } from './bindings/UpdateBatch'
 import type { UpdateInfo } from './bindings/UpdateInfo'
 import type { UpdateProgress } from './bindings/UpdateProgress'
 import type { WowInstall } from './bindings/WowInstall'
+import type { WtfBackup } from './bindings/WtfBackup'
 
 export type {
   AddonCheck,
@@ -45,6 +47,7 @@ export type {
   AddonStatus,
   AllVersionsProgress,
   AppInfo,
+  GameBackups,
   GameVersion,
   GameVersionUpdates,
   GroupReason,
@@ -69,6 +72,7 @@ export type {
   UpdateInfo,
   UpdateProgress,
   WowInstall,
+  WtfBackup,
 }
 
 /**
@@ -379,6 +383,21 @@ export function backupLocation(): Promise<string> {
 /** Opens the backup folder in Finder (creating the default one if needed). */
 export function revealBackupFolder(): Promise<void> {
   return invoke('reveal_backup_folder')
+}
+
+/** Each game version's `WTF` backups, newest first (game versions without any are left out). */
+export function wtfBackups(): Promise<GameBackups[]> {
+  return invoke<GameBackups[]>('wtf_backups')
+}
+
+/**
+ * Replaces a game version's `WTF` with one of its backups (by file name, as `wtfBackups` lists
+ * it), after backing up the current one. Resolves to where that backup went. Only call it after
+ * the user confirmed and was asked to quit the game. Rejects with a message to show; the current
+ * settings are then unchanged.
+ */
+export function restoreWtfBackup(folder: string, file: string): Promise<string | null> {
+  return invoke<string | null>('restore_wtf_backup', { folder, file })
 }
 
 /** Whether this Mac's file exists in the sync folder (false when none is chosen). */

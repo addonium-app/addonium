@@ -285,7 +285,20 @@ async fn choose_sync_folder(app: AppHandle) -> Result<Option<String>, String> {
 /// Lets the user pick where backups go, in the system's own folder dialog.
 #[tauri::command]
 async fn choose_backup_folder(app: AppHandle) -> Result<Option<String>, String> {
-    pick_folder(&app, "Choose where to keep backups").await
+    let picked = pick_folder(&app, "Choose where to keep backups").await?;
+    // A backup folder inside a WTF folder would back itself up, and restoring would move it
+    // away (the install crate refuses it too).
+    if picked.as_deref().is_some_and(|p| {
+        std::path::Path::new(p)
+            .components()
+            .any(|c| c.as_os_str().eq_ignore_ascii_case("WTF"))
+    }) {
+        return Err(
+            "Backups can't go inside a WTF folder, the folder they back up. Choose another folder."
+                .to_owned(),
+        );
+    }
+    Ok(picked)
 }
 
 /// Addonium's data folder: the state database and default backups. Debug builds use a `dev`
@@ -863,14 +876,17 @@ fn checked_reviews(app: &AppHandle) -> CheckedReviews {
     app.state::<CheckedReviews>().inner().clone()
 }
 
-/// The game version discovery finds for `folder`, and its folder's path (validated IPC input).
-/// Undoes interrupted installs in every known game version (ADR-0013).
+/// Undoes interrupted installs (ADR-0013) and `WTF` restores (#195) in every known game version.
 fn recover_interrupted_installs() {
     let Ok(installs) = discover_all() else {
         return;
     };
     for install in installs {
         for game in install.game_versions {
+            // A `WTF` restore stopped between its two renames gets the previous `WTF` back (#195).
+            let _ = addonium_install::restore::recover(
+                &std::path::Path::new(&install.root).join(&game.folder),
+            );
             if let Some(addons_dir) = game.addons_dir {
                 let _ = addonium_install::recover(std::path::Path::new(&addons_dir));
             }
@@ -1411,16 +1427,110 @@ fn back_up_settings(
     if !prefs.backups {
         return Ok(None);
     }
-    let root = prefs
-        .backup_folder
-        .clone()
-        .map_or(backup_default, std::path::PathBuf::from);
-    let dest = addonium_install::backup::folder_for(&root, folder);
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let now_secs = (now_ms() / 1000.0) as u64;
-    addonium_install::backup::back_up_wtf(game_dir, &dest, prefs.backups_keep, now_secs)
+    let dest = addonium_install::backup::folder_for(&backup_root(prefs, backup_default), folder);
+    addonium_install::backup::back_up_wtf(game_dir, &dest, prefs.backups_keep, now_secs())
         .map(|b| b.map(|b| b.path.display().to_string()))
         .map_err(|e| format!("Couldn't back up your addon settings, so nothing was {done}: {e}"))
+}
+
+/// Where backups go: the user's chosen folder, or the default.
+fn backup_root(
+    prefs: &addonium_core::Preferences,
+    backup_default: std::path::PathBuf,
+) -> std::path::PathBuf {
+    prefs
+        .backup_folder
+        .clone()
+        .map_or(backup_default, std::path::PathBuf::from)
+}
+
+fn now_secs() -> u64 {
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let secs = (now_ms() / 1000.0) as u64;
+    secs
+}
+
+/// Each game version's `WTF` backups, newest first, for Settings → Backups (#195). Game
+/// versions without backups are left out. Read-only.
+#[tauri::command]
+async fn wtf_backups(app: AppHandle) -> Result<Vec<addonium_core::GameBackups>, String> {
+    let backup_default = default_backup_folder(&app)?;
+    let prefs = with_store(&app, |store, _| {
+        store.preferences().map_err(|e| e.to_string())
+    })
+    .await?;
+    blocking(move || {
+        let root = backup_root(&prefs, backup_default);
+        let mut out: Vec<addonium_core::GameBackups> = Vec::new();
+        for game in discover_all()?.into_iter().flat_map(|i| i.game_versions) {
+            if out.iter().any(|g| g.game_folder == game.folder) {
+                continue;
+            }
+            let dest = addonium_install::backup::folder_for(&root, &game.folder);
+            #[allow(clippy::cast_precision_loss)]
+            let backups: Vec<addonium_core::WtfBackup> = addonium_install::backup::list(&dest)
+                .into_iter()
+                .filter_map(|b| {
+                    Some(addonium_core::WtfBackup {
+                        file: b.path.file_name()?.to_str()?.to_owned(),
+                        taken_ms: b.taken_secs as f64 * 1000.0,
+                        bytes: b.bytes as f64,
+                    })
+                })
+                .collect();
+            if !backups.is_empty() {
+                out.push(addonium_core::GameBackups {
+                    game_folder: game.folder,
+                    label: game.label,
+                    backups,
+                });
+            }
+        }
+        Ok(out)
+    })
+    .await
+}
+
+/// Restores a game version's `WTF` from one of its backups (#195), after the user confirmed and
+/// was asked to quit the game. The current `WTF` is backed up first, whether or not backups are
+/// on; a failure leaves it as it was. Returns where that backup went.
+///
+/// `file` must name a backup in the game version's backup folder (as `wtf_backups` lists it);
+/// any other name is refused.
+#[tauri::command]
+async fn restore_wtf_backup(
+    app: AppHandle,
+    folder: String,
+    file: String,
+) -> Result<Option<String>, String> {
+    let backup_default = default_backup_folder(&app)?;
+    let prefs = with_store(&app, |store, _| {
+        store.preferences().map_err(|e| e.to_string())
+    })
+    .await?;
+    blocking(move || {
+        let (_, game_dir) = find_game(&folder)?;
+        let dest =
+            addonium_install::backup::folder_for(&backup_root(&prefs, backup_default), &folder);
+        let backup = addonium_install::backup::find(&dest, &file)
+            .ok_or_else(|| "That backup is no longer there.".to_owned())?;
+        addonium_install::restore::restore_wtf(
+            &game_dir,
+            &backup.path,
+            &dest,
+            prefs.backups_keep,
+            now_secs(),
+        )
+        .map(|taken| taken.map(|b| b.path.display().to_string()))
+        .map_err(|e| match e {
+            addonium_install::InstallError::WtfIsLink
+            | addonium_install::InstallError::RestoreIncomplete { .. } => {
+                format!("Couldn't restore the backup: {e}.")
+            }
+            _ => format!("Couldn't restore the backup: {e}. Your settings weren't changed."),
+        })
+    })
+    .await
 }
 
 /// Removes an addon (by main folder): backs up `WTF` when backups are on, moves its folders to
@@ -2158,6 +2268,8 @@ pub fn run() {
             choose_backup_folder,
             backup_location,
             reveal_backup_folder,
+            wtf_backups,
+            restore_wtf_backup,
             remove_sync_file,
             sync_file_exists,
             open_help

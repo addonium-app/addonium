@@ -12,7 +12,7 @@ workspace of small crates. The Tauri crate only wires commands to them.
 /crates/toc         TOC parsing, addon folder grouping
 /crates/sources     source clients: CurseForge, Wago, WoWInterface, GitHub
 /crates/matching    fingerprinting + matching pipeline
-/crates/install     download, verify, atomic install, rollback, WTF backup
+/crates/install     download, verify, atomic install, rollback, WTF backup and restore
 /crates/launcher    Battle.net --exec, Blizzard Agent client + watchdog
 /crates/news        feed fetching and normalisation
 /crates/svparse     SavedVariables Lua-table parser (data only)
@@ -29,7 +29,7 @@ workspace of small crates. The Tauri crate only wires commands to them.
 | `addonium-toc` | TOC parsing (encodings, flavour-specific TOCs) and multi-folder grouping | M1 |
 | `addonium-sources` | One client per source behind a common trait; rate limiting, redaction | M2 |
 | `addonium-matching` | TOC IDs → fingerprints → name search, with confidence | M2 |
-| `addonium-install` | Download, verify, atomic swap, rollback, WTF backup rotation | M3 |
+| `addonium-install` | Download, verify, atomic swap, rollback, WTF backup rotation and restore | M3 |
 | `addonium-launcher` | Battle.net `--exec`, Agent client behind a trait, watchdog | M4 |
 | `addonium-news` | Feed fetching and normalisation (excerpts only) | M5 |
 | `addonium-svparse` | SavedVariables parsing as data, never executed | post-v1 |
@@ -550,6 +550,44 @@ installed record and ignore choice.
 - After each backup, only the newest `backups_keep` are kept. Other files in the folder are left
   alone.
 - Symbolic links inside `WTF` are skipped, never followed. `WTF` itself is only read.
+- `backup::find` looks a backup up by file name among the ones `list` returns, so a name from the
+  UI can't point anywhere else.
+
+**Restoring a WTF backup** (`restore`, #195) happens only when the user chooses **Restore…** in
+Settings → Backups & sync and confirms they have quit the game. There is no game-running detection
+yet, so the confirmation asks them to quit it first. The command `restore_wtf_backup` takes a game
+folder and a backup file name (as `wtf_backups` lists them) and calls `restore::restore_wtf`,
+which holds `backup::WTF_LOCK` (also taken by every backup) throughout:
+1. `restore::recover` finishes or undoes an earlier interrupted restore.
+2. Refused before anything changes:
+   - a `WTF` that is a symbolic link (`WtfIsLink`): swapping it would replace the player's link
+     with a plain folder;
+   - a `WTF` with a link anywhere inside it (`WtfHasLinks`): backups skip links, so the restore
+     would drop it;
+   - a backup folder inside `WTF` or the staging folder (`BackupInsideWtf`): it would be moved
+     away with the previous `WTF`. Plain backups refuse such a folder too, since the zip would
+     include itself, and Settings refuses to pick a folder inside any `WTF`.
+3. The backup's `WTF/` folder is extracted into `<game dir>/.addonium-restore/new/`, next to `WTF`
+   and so on the same volume, by `extract::extract_folder`. It applies the addon archive checks
+   (no absolute paths, `..` or symbolic links; capped entries and bytes; no names that differ only
+   in case) and writes nothing outside `WTF/`. A refusal is `BadBackup`. The extracted files and
+   folders are synced to disk.
+4. The current `WTF` is backed up (`backup::take_locked`), whether or not the `backups`
+   preference is on. Older backups are rotated out only after the restore succeeds, keeping the
+   backup being restored even if it is the oldest, so failed attempts never cost backups.
+   Every backup's folder is synced after the rename that saves it.
+5. `WTF` is renamed to `.addonium-restore/old`, then `new` is renamed to `WTF`. If the second
+   rename fails, `old` is renamed back. If that fails too, `old` stays in the staging, the error
+   (`RestoreIncomplete`) says where, and recovery moves it back later.
+6. The game folder is synced, then the staging folder, with the previous `WTF`, is deleted.
+
+Until step 5, nothing touches `WTF`; a failure only deletes the staging. `restore::recover` also
+runs at startup for every game version. With both `old/` and `new/` in the staging, the app
+stopped between the two renames, so `old/` goes back to `WTF`. With `old/` but no `new/`, the
+restore finished and only its cleanup was cut short. If a new `WTF` appeared while the previous
+one is still in `old/`, recovery changes nothing and reports it, rather than replace either. Tests
+inject a failure or a simulated crash at every step and check that `WTF` is byte-identical
+afterwards (after `recover`, for crashes), or is the backup once the swap has happened.
 
 `recover` runs at startup:
 - Operations with a journal get their `old/` folders moved back, and release folders that didn't

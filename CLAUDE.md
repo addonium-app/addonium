@@ -46,7 +46,7 @@ Tauri commands must stay thin: validate input, call a crate, map errors. All log
 ## Hard rules (non-negotiable)
 
 1. **Never execute Lua.** SavedVariables and TOC files are parsed as data with a strict parser. No `mlua`, no embedded interpreter.
-2. **Never modify Blizzard game files** (CASC data, `.build.info`, executables). We only write inside `Interface/AddOns` and our own backup locations under `WTF` copies.
+2. **Never modify Blizzard game files** (CASC data, `.build.info`, executables). We only write inside `Interface/AddOns` and our own backup locations. `WTF` is changed only on an explicit user action in the app (such as restoring a backup), always after backing it up, atomically (ADR-0015).
 3. **Never handle Battle.net credentials.** Login and patching are delegated to Battle.net and the Blizzard Agent. We send commands; they act.
 4. **No proxy service.** Every API call goes from the client to the source using the user's own key.
 5. **Keys only in the keychain.** Never print, log, serialise, or export them. Redact in error messages.

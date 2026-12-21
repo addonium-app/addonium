@@ -12,6 +12,7 @@
 use serde::Serialize;
 
 mod addon;
+mod backups;
 mod game;
 mod hash_cache;
 mod installed;
@@ -25,6 +26,7 @@ pub use addon::{
     AddonFolder, AddonScan, AddonStatus, GroupReason, InstalledAddon, InterfaceStatus, Source,
     SourceIdList, SourceLink,
 };
+pub use backups::{GameBackups, WtfBackup};
 pub use game::{GameVersion, InstallState, WowInstall, launcher_games};
 pub use hash_cache::{CachedHashes, FolderSignature};
 pub use installed::InstalledRelease;
