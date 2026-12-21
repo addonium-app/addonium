@@ -135,7 +135,7 @@ pub fn scan_addons(addons_dir: &Path, game_version: Option<&str>) -> std::io::Re
             .unwrap_or_default();
         let toc = choose_toc(&name, &files, family).and_then(|choice| {
             let bytes = std::fs::read(dir.join(&choice.file)).ok()?;
-            Some((choice.file, parse_toc(&bytes).ok()?))
+            Some((choice.file, parse_toc(&bytes).ok()?.for_family(family)))
         });
         match toc {
             Some((file, toc)) => loaded.push((name, file, toc)),
@@ -410,6 +410,25 @@ mod tests {
             format!("## Interface: 16001\n{meta}"),
         )
         .expect("write");
+    }
+
+    /// #245: per-line load conditions resolve for the scanned game version.
+    #[test]
+    fn titles_and_dependencies_follow_per_line_conditions() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let root = tmp.path();
+        write_addon(
+            root,
+            "Shell",
+            "## Title: Shell Mists [AllowLoadGameType mists]\n\
+             ## Title: Shell Forever [AllowLoadGameType camelot][ExcludeLoadGameType standard]\n\
+             ## Dependencies: RetailOnlyLib [AllowLoadGameType standard]\n",
+        );
+        let scan = scan_addons(root, Some("1.60.1")).expect("scans");
+        let shell = &scan.addons[0];
+        assert_eq!(shell.title, "Shell Forever");
+        assert!(shell.required_dependencies.is_empty());
+        assert!(shell.missing_dependencies.is_empty());
     }
 
     #[test]

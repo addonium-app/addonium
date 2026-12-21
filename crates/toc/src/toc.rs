@@ -2,11 +2,24 @@
 //!
 //! Parsed as data, never executed (hard rule 1). Lines starting `##` are metadata, other `#`
 //! lines are comments, and the remaining non-empty lines are files to load.
+//!
+//! A metadata line can end in load conditions, and a field can then appear once per game version
+//! (#245). Observed in ElvUI 16.04:
+//!
+//! ```text
+//! ## Title: ElvUI Mists [AllowLoadGameType mists]
+//! ## Title: ElvUI Midnight [AllowLoadGameType standard]
+//! ## Title: ElvUI Forever [AllowLoadGameType camelot][ExcludeLoadGameType standard, classic]
+//! ```
+//!
+//! The conditions are kept apart from the value, and [`Toc::for_family`] picks the line that
+//! applies to a game version.
 
 use thiserror::Error;
 
 use crate::decode::{TextEncoding, decode};
 use crate::escapes::strip_escapes;
+use crate::select::ClientFamily;
 
 /// Upper bound on TOC size. Most TOCs are tiny, but some addons generate huge ones on purpose:
 /// QuestieDB ships 13–57 MB TOCs that act as a data store (observed 2026-12-15). The cap is
@@ -29,13 +42,68 @@ pub struct SourceIds {
     pub tukui: Option<i64>,
 }
 
+/// One metadata line: its value without load conditions, and those conditions (lower-cased).
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Field {
+    key: String,
+    value: String,
+    allow: Vec<String>,
+    exclude: Vec<String>,
+}
+
+impl Field {
+    fn unconditional(&self) -> bool {
+        self.allow.is_empty() && self.exclude.is_empty()
+    }
+
+    /// Whether the line applies to a game of these game types.
+    fn applies(&self, types: &[&str]) -> bool {
+        (self.allow.is_empty() || self.allow.iter().any(|a| types.contains(&a.as_str())))
+            && !self.exclude.iter().any(|e| types.contains(&e.as_str()))
+    }
+}
+
+/// Splits trailing `[AllowLoadGameType …]` / `[ExcludeLoadGameType …]` groups off a value.
+/// Other bracketed text (`Foo [beta]`) is part of the value.
+fn split_conditions(value: &str) -> (String, Vec<String>, Vec<String>) {
+    let (mut allow, mut exclude) = (Vec::new(), Vec::new());
+    let mut rest = value.trim_end();
+    while let Some(body) = rest.strip_suffix(']') {
+        let Some(open) = body.rfind('[') else { break };
+        let inner = body[open + 1..].trim();
+        let (target, list_text) = if let Some(l) = strip_prefix_ci(inner, "AllowLoadGameType") {
+            (&mut allow, l)
+        } else if let Some(l) = strip_prefix_ci(inner, "ExcludeLoadGameType") {
+            (&mut exclude, l)
+        } else {
+            break;
+        };
+        target.extend(
+            list(Some(list_text.trim_start_matches(':')))
+                .into_iter()
+                .map(|t| t.to_ascii_lowercase()),
+        );
+        rest = body[..open].trim_end();
+    }
+    (rest.to_owned(), allow, exclude)
+}
+
+fn strip_prefix_ci<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
+    let head = text.get(..prefix.len())?;
+    head.eq_ignore_ascii_case(prefix)
+        .then(|| &text[prefix.len()..])
+        .filter(|rest| rest.is_empty() || rest.starts_with([' ', ':', '\t']))
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Toc {
     /// Metadata in file order, keys as written.
-    fields: Vec<(String, String)>,
+    fields: Vec<Field>,
     /// Files to load, in order (may include `[Family]`-style conditional tokens).
     pub files: Vec<String>,
     pub encoding: TextEncoding,
+    /// The game types lines are resolved for (see [`Toc::for_family`]); `None` until set.
+    game_types: Option<&'static [&'static str]>,
 }
 
 /// Parses TOC bytes. Decoding never fails (see [`decode`]); only oversized input is rejected.
@@ -56,7 +124,13 @@ pub fn parse_toc(bytes: &[u8]) -> Result<Toc, TocError> {
             if let Some((key, value)) = meta.split_once(':') {
                 let key = key.trim();
                 if !key.is_empty() {
-                    fields.push((key.to_owned(), value.trim().to_owned()));
+                    let (value, allow, exclude) = split_conditions(value.trim());
+                    fields.push(Field {
+                        key: key.to_owned(),
+                        value,
+                        allow,
+                        exclude,
+                    });
                 }
             }
         } else if !line.is_empty() && !line.starts_with('#') {
@@ -67,6 +141,7 @@ pub fn parse_toc(bytes: &[u8]) -> Result<Toc, TocError> {
         fields,
         files,
         encoding,
+        game_types: None,
     })
 }
 
@@ -84,18 +159,43 @@ fn list(value: Option<&str>) -> Vec<String> {
 }
 
 impl Toc {
-    /// The first value of `key` (case-insensitive), as written.
+    /// Resolves per-line load conditions for a game of `family` (#245): each field then reads
+    /// from the first line that applies to it. A family whose game type isn't known keeps the
+    /// default (the first line without conditions, else the first line).
     #[must_use]
-    pub fn get(&self, key: &str) -> Option<&str> {
-        self.fields
-            .iter()
-            .find(|(k, _)| k.eq_ignore_ascii_case(key))
-            .map(|(_, v)| v.as_str())
+    pub fn for_family(mut self, family: Option<ClientFamily>) -> Self {
+        self.game_types = family.map(ClientFamily::line_game_types);
+        self
     }
 
-    /// All metadata in file order.
+    /// The value of `key` (case-insensitive) without load conditions. With a family set (see
+    /// [`Toc::for_family`]), the first line that applies to it, or `None` if none does.
+    /// Otherwise the first line without conditions, else the first line.
+    #[must_use]
+    pub fn get(&self, key: &str) -> Option<&str> {
+        let mut lines = self
+            .fields
+            .iter()
+            .filter(|f| f.key.eq_ignore_ascii_case(key));
+        let line = match self.game_types {
+            Some(types) => lines.find(|f| f.applies(types)),
+            None => {
+                let first = lines.next()?;
+                if first.unconditional() {
+                    Some(first)
+                } else {
+                    lines.find(|f| f.unconditional()).or(Some(first))
+                }
+            }
+        };
+        line.map(|f| f.value.as_str())
+    }
+
+    /// All metadata in file order, values without load conditions.
     pub fn fields(&self) -> impl Iterator<Item = (&str, &str)> {
-        self.fields.iter().map(|(k, v)| (k.as_str(), v.as_str()))
+        self.fields
+            .iter()
+            .map(|f| (f.key.as_str(), f.value.as_str()))
     }
 
     fn localized(&self, key: &str, locale: Option<&str>) -> Option<String> {
@@ -315,6 +415,60 @@ mod tests {
         let empty = fixture!("empty.toc");
         assert_eq!(empty.fields().count(), 0);
         assert!(empty.files.is_empty());
+    }
+
+    /// #245: a field repeated per game version, each line with load conditions (ElvUI 16.04).
+    #[test]
+    fn per_line_load_conditions() {
+        let toc = fixture!("line-conditions.toc");
+        assert_eq!(
+            toc.title(None).as_deref(),
+            Some("Example UI Mists"),
+            "no family: the first line, without its conditions"
+        );
+        assert_eq!(toc.notes(None).as_deref(), Some("A user interface [beta]"));
+        assert_eq!(toc.dependencies(), vec!["ExampleUI_Libraries"]);
+        assert_eq!(toc.source_ids().tukui, Some(-9));
+
+        let retail = toc.clone().for_family(Some(ClientFamily::Retail));
+        assert_eq!(retail.title(None).as_deref(), Some("Example UI Midnight"));
+        assert_eq!(retail.dependencies(), vec!["ExampleUI_Libraries"]);
+        assert!(retail.optional_dependencies().is_empty());
+        assert_eq!(
+            retail.get("IconTexture"),
+            Some("Interface\\AddOns\\ExampleUI\\icon")
+        );
+        assert_eq!(retail.version(), Some("v1.04"));
+
+        let era = toc.clone().for_family(Some(ClientFamily::Vanilla));
+        assert_eq!(era.title(None).as_deref(), Some("Example UI Classic"));
+        assert_eq!(
+            era.dependencies(),
+            vec!["ExampleUI_Libraries"],
+            "the first line that applies wins"
+        );
+        assert_eq!(era.optional_dependencies(), vec!["LibHealComm-4.0"]);
+        assert_eq!(era.get("IconTexture"), None);
+
+        let forever = toc.clone().for_family(Some(ClientFamily::Forever));
+        assert_eq!(forever.title(None).as_deref(), Some("Example UI Forever"));
+
+        let wrath = toc.for_family(Some(ClientFamily::Wrath));
+        assert_eq!(wrath.title(None), None, "no line applies");
+        assert_eq!(wrath.author().as_deref(), Some("Jane Doe"));
+    }
+
+    #[test]
+    fn conditions_are_only_split_off_the_end() {
+        let toc = parse_toc(
+            b"## Title: A [AllowLoadGameType standard] B\n## Notes: x [allowloadgametypes y]\n",
+        )
+        .expect("parses");
+        assert_eq!(
+            toc.title(None).as_deref(),
+            Some("A [AllowLoadGameType standard] B")
+        );
+        assert_eq!(toc.notes(None).as_deref(), Some("x [allowloadgametypes y]"));
     }
 
     /// Regression: real TOCs over the original 1 MiB cap (QuestieDB's generated data TOCs).

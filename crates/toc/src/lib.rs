@@ -168,7 +168,8 @@ mod real_install {
                     )
                     .or_default() += 1;
                 let toc = parse_toc(&std::fs::read(folder.join(&choice.file)).expect("read"))
-                    .expect("parses");
+                    .expect("parses")
+                    .for_family(family);
                 match compatibility(&toc, interface) {
                     Compatibility::Current => current += 1,
                     Compatibility::OutOfDate => out_of_date += 1,

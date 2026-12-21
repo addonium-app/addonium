@@ -8,6 +8,10 @@ dependency lists with stray spaces and trailing commas, source IDs (`X-Curse-Pro
 `X-Wago-ID`, `X-WoWI-ID`), and the grouping/loading hints `X-Part-Of`, `Group` and
 `AllowLoadGameType`.
 
+`line-conditions.toc` follows a pattern seen later (2026-12-21): header lines ending in
+`[AllowLoadGameType …]` / `[ExcludeLoadGameType …]`, with a field repeated once per game version
+(#245).
+
 Two encodings weren't seen in that survey but are handled defensively: Windows-1252
 (`windows-1252.toc`) and UTF-16 with a BOM (`utf16le.toc`).
 

@@ -1,0 +1,15 @@
+## Interface: 11509, 16001, 50504, 120107
+## Title: |cff1784d1Example UI|r |cfd9b9b9bMists|r [AllowLoadGameType mists]
+## Title: |cff1784d1Example UI|r |cfd9b9b9bMidnight|r [AllowLoadGameType standard]
+## Title: |cff1784d1Example UI|r |cfd9b9b9bForever|r [AllowLoadGameType camelot][ExcludeLoadGameType standard, classic]
+## Title: |cff1784d1Example UI|r |cfd9b9b9bClassic|r [AllowLoadGameType vanilla]
+## Notes: A user interface [beta]
+## Author: Jane Doe
+## Version: v1.04
+## Dependencies: ExampleUI_Libraries
+## Dependencies: ExampleUI_Libraries, ExampleUI_ClassicLib [allowloadgametype: vanilla]
+## OptionalDeps: LibHealComm-4.0 [AllowLoadGameType classic]
+## IconTexture: Interface\AddOns\ExampleUI\icon [AllowLoadGameType cata, standard, mists]
+## X-Tukui-ProjectID: -9
+
+Core.lua
