@@ -186,7 +186,7 @@ pub fn scan_addons(addons_dir: &Path, game_version: Option<&str>) -> std::io::Re
                 .filter_map(|f| folder_time_ms(&addons_dir.join(&f.name)))
                 .reduce(f64::max);
             let links = source_links(&ids);
-            Some(InstalledAddon {
+            let mut addon = InstalledAddon {
                 id: group.root.clone(),
                 title: root_toc.title(None).unwrap_or_else(|| group.root.clone()),
                 version: root_toc.version().map(str::to_owned),
@@ -204,11 +204,21 @@ pub fn scan_addons(addons_dir: &Path, game_version: Option<&str>) -> std::io::Re
                 ambiguous_with: group.ambiguous_with,
                 ignored: false,
                 pinned: false,
-            })
+                required_dependencies: Vec::new(),
+                missing_dependencies: Vec::new(),
+            };
+            for (member, _) in &group.members {
+                if let Some((_, _, toc)) = by_name(member) {
+                    addon.add_required_dependencies(toc.dependencies().iter().map(String::as_str));
+                }
+            }
+            Some(addon)
         })
         .collect();
     addons.sort_by_key(|a| sort_key(&a.title));
-    Ok(AddonScan { addons, unloadable })
+    let mut scan = AddonScan { addons, unloadable };
+    scan.refresh_missing_dependencies();
+    Ok(scan)
 }
 
 #[cfg(test)]
@@ -390,6 +400,78 @@ mod tests {
         let scan = scan_addons(tmp.path(), Some("1.60.1")).expect("scans");
         assert_eq!(scan.addons.len(), 1);
         assert_eq!(scan.addons[0].interface_status, InterfaceStatus::Current);
+    }
+
+    /// Writes `Name/Name.toc` with the given metadata lines (current for 1.60.1).
+    fn write_addon(root: &Path, name: &str, meta: &str) {
+        std::fs::create_dir_all(root.join(name)).expect("mkdir");
+        std::fs::write(
+            root.join(name).join(format!("{name}.toc")),
+            format!("## Interface: 16001\n{meta}"),
+        )
+        .expect("write");
+    }
+
+    #[test]
+    fn lists_required_dependencies_and_the_missing_ones() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let root = tmp.path();
+        write_addon(
+            root,
+            "Tracker",
+            "## Dependencies: LibAlpha, libbeta, Blizzard_Calendar, MissingLib, Suite_Core\n\
+             ## OptionalDeps: OptLib\n",
+        );
+        // Its own module requires the main folder (its own, so not listed) and more.
+        write_addon(
+            root,
+            "Tracker_Options",
+            "## Dependencies: Tracker\n## RequiredDeps: MISSINGLIB, OtherMissing\n",
+        );
+        write_addon(root, "LibAlpha", "");
+        // A folder the game won't load (no TOC) still counts as installed.
+        std::fs::create_dir_all(root.join("LibBeta")).expect("mkdir");
+        // A folder that's part of another addon counts too.
+        write_addon(root, "Suite", "");
+        write_addon(root, "Suite_Core", "## X-Part-Of: Suite\n");
+
+        let scan = scan_addons(root, Some("1.60.1")).expect("scans");
+        assert_eq!(scan.unloadable, vec!["LibBeta"]);
+        assert_eq!(
+            members(&scan, "Tracker"),
+            owned(&[("Tracker", Root), ("Tracker_Options", PrefixDependency)])
+        );
+        assert_eq!(
+            members(&scan, "Suite"),
+            owned(&[("Suite", Root), ("Suite_Core", Hint)])
+        );
+        let tracker = scan
+            .addons
+            .iter()
+            .find(|a| a.id == "Tracker")
+            .expect("tracker");
+        assert_eq!(
+            tracker.required_dependencies,
+            vec![
+                "LibAlpha",
+                "libbeta",
+                "Blizzard_Calendar",
+                "MissingLib",
+                "Suite_Core",
+                "OtherMissing"
+            ],
+            "union over folders, first spelling kept, own folder and optional deps left out"
+        );
+        assert_eq!(
+            tracker.missing_dependencies,
+            vec!["MissingLib", "OtherMissing"],
+            "case-insensitive; Blizzard's own addons never missing"
+        );
+        for other in ["LibAlpha", "Suite"] {
+            let addon = scan.addons.iter().find(|a| a.id == other).expect("addon");
+            assert!(addon.required_dependencies.is_empty(), "{other}");
+            assert!(addon.missing_dependencies.is_empty(), "{other}");
+        }
     }
 
     #[test]

@@ -590,6 +590,18 @@ installed records and ignore choices. It then reports `regrouped` so the UI read
 again. Every command reads the scan through `grouped_scan`, which merges stored groups and the
 folders of each installed record with `AddonScan::merge_into`.
 
+**Missing dependencies** (#242): `scan_addons` gives each `InstalledAddon` its
+`required_dependencies`: `Toc::dependencies` (`## Dependencies` and `## RequiredDeps`) of every
+folder's chosen TOC, main folder first, minus the addon's own folders, each once
+(case-insensitive, first spelling kept). `AddonScan::refresh_missing_dependencies` then fills
+`missing_dependencies`: those with no folder of that name in the game version's `AddOns`,
+compared case-insensitively against every addon's folders (ignored ones too) and the unloadable
+folders. `Blizzard_*` names are never missing: those addons ship inside the game. Merging only
+moves folders between addons, so `merge_into` re-adds the member's dependencies to the root
+(dropping the root's new folders) and refreshes the missing ones. All of this comes from local
+TOCs; nothing is fetched. The UI shows the missing ones in the details and, for addons that
+aren't ignored, a *Missing dependency* tag. Installing them comes later (#207).
+
 **Removing** (`remove`, #25) moves an addon's folders to the Trash, one by one, straight from
 `AddOns`, so Finder's Put Back restores them where they were. Folder names are checked first:
 plain names of existing entries only, and a link goes to the Trash, not its target. Nothing moves

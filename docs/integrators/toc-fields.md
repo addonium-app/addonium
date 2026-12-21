@@ -21,8 +21,8 @@
 | `## AllowLoadGameType` | "Not for this game version" when it excludes the game |
 | `## X-Curse-Project-ID`, `## X-Wago-ID`, `## X-WoWI-ID`, `## X-Tukui-ProjectID` | Grouping, and matching to that source |
 | `## X-Part-Of`, `## Group` | Grouping: names the addon a folder belongs to |
-| `## Dependencies`, `## RequiredDeps` | Grouping (with a shared name stem); dependency warnings later |
-| `## OptionalDeps` | Read; dependency warnings later |
+| `## Dependencies`, `## RequiredDeps` | Grouping (with a shared name stem); a "missing dependency" warning when one isn't installed |
+| `## OptionalDeps` | Read; never warned about |
 | `## SavedVariables`, `## SavedVariablesPerCharacter` | Read; used by the planned upload action |
 | `## LoadOnDemand` | Read |
 
@@ -41,7 +41,12 @@ Other fields are kept as-is but not used.
 - **`## Interface`** may list several versions separated by commas. Entries that aren't numbers
   are ignored.
 - **Dependencies:** `## Dependencies` and `## RequiredDeps` are merged; `## OptionalDeps` is read
-  separately.
+  separately. An addon's required dependencies are those of all its folders, minus its own
+  folders. One counts as installed if a folder of that name (case-insensitive) is in the same
+  game version's `AddOns`, even if it belongs to another addon or the game wouldn't load it.
+  Otherwise the addon is flagged *Missing dependency*. Blizzard's own `Blizzard_*` addons are
+  never reported missing. List only what your addon can't load without: anything it merely
+  works better with belongs in `## OptionalDeps`.
 - **Project IDs:** a malformed `X-Curse-Project-ID`, `X-WoWI-ID` or `X-Tukui-ProjectID` (not a number) is ignored, so
   check yours.
 - **Grouping and loading hints:** `## X-Part-Of` (or `## Group`) names the addon a folder belongs
