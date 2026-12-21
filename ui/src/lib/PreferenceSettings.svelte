@@ -204,8 +204,9 @@
             Check for addon updates when Addonium starts
           </label>
           <p class="note">
-            Asks your sources about your addons each time you open Addonium. Otherwise, it only
-            checks when you ask. Updates are installed only when you say so.
+            Each time you open Addonium, asks your sources about the addons of the game version it
+            shows first. Otherwise, it only checks when you ask. Updates are installed only when you
+            say so.
           </p>
         </div>
       </section>
@@ -318,8 +319,9 @@
         {@render row(CloudUpload, 'amber', 'Sync folder')}
         <div class="body">
           <p class="lead">
-            Optional: keep a copy of your setup in a folder that Dropbox, OneDrive, iCloud Drive or
-            similar keeps in sync. Another computer can then set itself up the same way.
+            Optional, not active yet: choose a folder that Dropbox, OneDrive, iCloud Drive or
+            similar keeps in sync. Once sync arrives, Addonium keeps a copy of your setup there, so
+            another computer can set itself up the same way. Nothing is written to it yet.
           </p>
           {#if p.syncFolder}
             <p class="folder">

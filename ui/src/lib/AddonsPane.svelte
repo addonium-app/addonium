@@ -153,12 +153,14 @@
   }
 
   /** Unconfirmed matches that need the user to look at them: not sure enough for Confirm all. */
-  const toReview = $derived(
+  /** Addons whose source the user has to choose (dashed source); named in the banner (#247). */
+  const needALook = $derived(
     (scan?.addons ?? []).filter((a) => {
       const r = reviews[a.id]
       return !a.ignored && r !== undefined && toLookAt(r)
-    }).length,
+    }),
   )
+  const toReview = $derived(needALook.length)
 
   const displayTitle = (a: InstalledAddon) => matchedProject(reviews[a.id])?.name ?? a.title
 
@@ -336,8 +338,21 @@
       scan = fresh
       setReviews(list)
       await loadRollbacks(folder)
-      if (batch.updated.length > 0) {
-        toast(`Updated ${plural(batch.updated.length, 'addon')}.`)
+      // Replacing changed files (#234) is said as such, not as an update (#247).
+      const replaced = batch.updated.filter((a) => overwrite.includes(a))
+      const plainCount = batch.updated.length - replaced.length
+      const titles = replaced.map((id) => {
+        const a = fresh.addons.find((x) => x.id === id)
+        return a ? displayTitle(a) : id
+      })
+      if (replaced.length > 0) {
+        toast(
+          plainCount > 0
+            ? `Updated ${plural(plainCount, 'addon')} and replaced ${listed(titles)}.`
+            : `Replaced ${listed(titles)} with the latest release.`,
+        )
+      } else if (plainCount > 0) {
+        toast(`Updated ${plural(plainCount, 'addon')}.`)
       }
       if (batch.movedToTrash.length > 0) {
         toast(
@@ -647,6 +662,12 @@
     high: 'A sure match.',
     medium: 'A likely match. Check it’s the right addon before confirming.',
     low: 'A guess from its name.',
+  }
+
+  /** The same, once the user confirmed that proposal: no "before confirming" advice (#247). */
+  const confirmedText: Record<Proposal['confidence'], string> = {
+    ...confidenceText,
+    medium: 'A likely match.',
   }
 
   /** The sources' settings, to say why a proposal's source can't be used. */
@@ -973,10 +994,20 @@
                   {displayTitle(a)}
                 </button>{i < waitingForYou.length - 1 ? ', ' : '.'}
               {/each}
+            {:else if toReview > 0 && toReview <= 3}
+              {toReview === 1 ? 'This one needs' : 'These need'} you to choose:
+              {#each needALook as a, i (a.id)}
+                <button
+                  class="link"
+                  onclick={() => {
+                    openAddon(a.id)
+                  }}
+                >
+                  {displayTitle(a)}
+                </button>{i < needALook.length - 1 ? ', ' : '.'}
+              {/each}
             {:else if toReview > 0}
-              {plural(toReview, 'addon')}
-              {toReview === 1 ? 'needs' : 'need'} a look: open
-              {toReview === 1 ? 'it' : 'one'} (dashed source) to choose.
+              {plural(toReview, 'addon')} need a look: open one (dashed source) to choose.
             {:else}
               To check one first, open it in the list.
             {/if}
@@ -1026,7 +1057,7 @@
                 {/if}
                 <span class="title">
                   <span class="disclosure" aria-hidden="true"><ChevronRight size={14} /></span>
-                  {displayTitle(a)}
+                  <span class="name">{displayTitle(a)}</span>
                   {#if a.ignored}<span class="tag">Ignored</span>{/if}
                   {#if !a.ignored && a.pinned}
                     <span class="tag" title="Pinned: Addonium keeps this version">Pinned</span>
@@ -1095,8 +1126,10 @@
                           <p class="hint">
                             {#if r.confirmed && proposalKey(r.confirmed) === proposalKey(shown)}
                               <strong>Confirmed.</strong>
+                              {confirmedText[shown.confidence]}
+                            {:else}
+                              {confidenceText[shown.confidence]}
                             {/if}
-                            {confidenceText[shown.confidence]}
                             {#if shown.withheld}
                               Its author doesn’t let other apps download it from {sourceName[
                                 shown.source
@@ -1941,6 +1974,8 @@
   }
 
   .tag {
+    flex-shrink: 0;
+    white-space: nowrap;
     margin-left: 6px;
     padding: 1px 6px;
     border-radius: 6px;
@@ -1979,11 +2014,19 @@
     font-size: 12px;
   }
 
+  /* The name gives way to the tags, which stay whole (#247). */
   .title {
+    display: flex;
+    align-items: center;
+    min-width: 0;
     font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .title .name {
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
   .cell {
