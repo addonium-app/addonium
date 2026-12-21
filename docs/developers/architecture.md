@@ -449,7 +449,9 @@ finds their data folders under the home folder, and CurseBreaker's file in the g
   `/downloads/`), `https://github.com/<owner>/<repo>`, or the bare names `ElvUI` / `Tukui`
   (Tukui slugs). Entries CurseBreaker resolves through its own online configuration
   (`<name>:dev`) and sources it no longer supports (CurseForge, the old tukui.org pages,
-  Townlong Yak) are skipped. Nothing in `WTF` is ever written.
+  Townlong Yak) are skipped. Recorded folders must be plain addon folder names, as the install
+  crate's `is_folder_name` checks (not `.`, `..` or hidden, no separators), with no control
+  characters; others are dropped. Nothing in `WTF` is ever written.
 
 Records become `MatchedBy::Imported` evidence:
 

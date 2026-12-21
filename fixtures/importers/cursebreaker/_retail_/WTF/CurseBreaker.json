@@ -97,6 +97,19 @@
             "Name": "Example Escape",
             "URL": "https://github.com/example/escape",
             "Version": "1.0"
+        },
+        {
+            "Checksums": {},
+            "Directories": [
+                ".",
+                "..",
+                "ExampleBell\u0007",
+                "Example\nNewline",
+                ".ExampleHidden"
+            ],
+            "Name": "Example Dots",
+            "URL": "https://github.com/example/dots",
+            "Version": "1.0"
         }
     ],
     "AutoUpdate": true,

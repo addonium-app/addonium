@@ -1093,6 +1093,12 @@ fn cursebreaker_project(url: &str) -> Option<RecordedProject> {
     }
 }
 
+/// Whether a folder name another manager recorded is a plain addon folder name: what the install
+/// crate accepts (one path component, not hidden, so not `.` or `..`) and no control characters.
+fn recorded_folder_name(name: &str) -> bool {
+    addonium_install::is_folder_name(name) && !name.chars().any(char::is_control)
+}
+
 fn cursebreaker_channel(development: Option<&serde_json::Value>) -> Channel {
     match development {
         Some(serde_json::Value::Bool(true)) => Channel::Beta,
@@ -1139,8 +1145,7 @@ pub fn read_cursebreaker(found: &FoundManager) -> Result<Vec<ImportedRecord>, Im
             let mut folders: Vec<String> = Vec::new();
             for folder in addon.directories {
                 let folder = folder.trim();
-                if !folder.is_empty()
-                    && !folder.contains(['/', '\\'])
+                if recorded_folder_name(folder)
                     && !folders.iter().any(|f| f.eq_ignore_ascii_case(folder))
                 {
                     folders.push(folder.to_owned());
@@ -1911,7 +1916,8 @@ mod tests {
                     Some("https://addons.wago.io/addons/example-raid-frames/"),
                 ),
             ],
-            ":dev, CurseForge, folderless, malformed, hostile and escaping records are skipped"
+            ":dev, CurseForge, folderless, malformed, hostile, escaping and dot-folder records are \
+             skipped"
         );
         assert_eq!(
             folders,
@@ -2038,6 +2044,25 @@ mod tests {
             ("", None),
         ] {
             assert_eq!(cursebreaker_project(url), expected, "{url:?}");
+        }
+        for name in ["ElvUI", "ElvUI_Options", "Example Bars", "Δοκιμή"] {
+            assert!(recorded_folder_name(name), "{name:?}");
+        }
+        for name in [
+            "",
+            ".",
+            "..",
+            ".hidden",
+            "../Escape",
+            "a/b",
+            "a\\b",
+            "nul\0",
+            "bell\u{7}",
+            "line\nbreak",
+            "tab\there",
+            "del\u{7f}",
+        ] {
+            assert!(!recorded_folder_name(name), "{name:?}");
         }
         assert_eq!(cursebreaker_channel(None), Channel::Stable);
         assert_eq!(
