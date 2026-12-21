@@ -15,8 +15,8 @@ GitHub Actions (#7, ADR-0011), or locally as a fallback (#45).
   **public key compiled into it** (`plugins.updater.pubkey` in `src-tauri/tauri.conf.json`) before
   installing anything. Whoever serves the manifest can't make the app install a bundle we didn't
   sign.
-- Checks only happen when the user asks (Settings → Software update), or later when they have
-  turned on automatic checks during onboarding (#46). Installing always needs a click (spec §9).
+- Checks only happen when the user asks (the status bar, or Settings → General → Software
+  update), or at startup, at most once a day, if they turned on automatic checks (#46). Installing always needs a click (spec §9).
 - A missing manifest (no release yet, HTTP 404) counts as "no update". Only real network failures
   are reported as errors.
 - The update logic lives in Rust (`check_for_update` / `install_update` in `src-tauri`). The UI has

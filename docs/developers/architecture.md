@@ -25,7 +25,7 @@ workspace of small crates. The Tauri crate only wires commands to them.
 
 | Crate (package) | Responsibility | Milestone |
 |---|---|---|
-| `addonium-core` | Domain types, local SQLite state, sync snapshots | M0 (stub), M3, M6 |
+| `addonium-core` | Domain types, local SQLite state, sync snapshots | M0 (stub), M1–M3, M6 |
 | `addonium-toc` | TOC parsing (encodings, flavour-specific TOCs) and multi-folder grouping | M1 |
 | `addonium-sources` | One client per source behind a common trait; rate limiting, redaction | M2 |
 | `addonium-matching` | TOC IDs → fingerprints → name search, with confidence | M2 |
@@ -445,7 +445,7 @@ Records become `MatchedBy::Imported` evidence:
 
 CurseForge IDs are looked up like any other. Wago and other IDs keep the recorded name and a
 source link, so enabling the source later needs no re-matching. Records WowUp couldn't attribute
-(`Unknown`) and unsupported providers (WowUp Hub, TukUI) are skipped. A manager whose files can't
+(`Unknown`) and unsupported providers (WowUp Hub) are skipped; TukUI records map to Tukui. A manager whose files can't
 be read is reported, and the others still count. Other managers follow (#145).
 
 Run it against a real install with the opt-in `live_matching` test (see [Testing](testing.md)).
@@ -716,7 +716,7 @@ First-run setup (spec §5) is `ui/src/lib/Onboarding.svelte`. `App.svelte` shows
 `onboarding.completed` is set, and **Settings → Run setup again** clears that.
 
 - **Steps:** Welcome, Sources, Games (`GamesStep`), Import (`ImportStep`), Preferences, Finish.
-  Matching and confirmation join with #20.
+  Matching and confirmation happen afterwards, in the Addons pane.
 - **Progress:** the current step's ID is saved (`onboarding.step`), so quitting mid-way resumes
   there.
 - **Added installs:** install roots outside the default location are stored in `installs.extra`.
@@ -779,8 +779,10 @@ First-run setup (spec §5) is `ui/src/lib/Onboarding.svelte`. `App.svelte` shows
   and the Window menu.
 - **Unsafe code:** `unsafe_code = "forbid"` across the workspace (`[workspace.lints]`).
   Exceptions need an ADR.
-- **Network:** the app makes no network calls at startup. Each request must trace back to a user
-  action or an explicitly chosen setting (hard rule 8).
+- **Network:** the app makes no network calls at startup unless the user turned on a setting that
+  asks for one: the automatic app update check (at most once a day) or the addon check at
+  startup (#235). Each request must trace back to a user action or an explicitly chosen setting
+  (hard rule 8).
 
 ## App identity
 

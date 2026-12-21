@@ -14,7 +14,7 @@ Each candidate project gets a confidence:
 | CurseForge fingerprints or Wago hashes: the main folder is exactly in a release | High |
 | A project ID in your TOC (`X-Curse-Project-ID`, `X-WoWI-ID`, `X-Tukui-ProjectID`) | High |
 | WoWInterface or Tukui lists a file with exactly your folders, and only one project does | High |
-| Another addon manager (WowUp) recorded this project for the addon | High |
+| Another addon manager (WowUp, instawow, the Wago App, the CurseForge app) recorded this project for the addon | High |
 | Several projects contain your main folder | Medium |
 | Evidence that would be High names two or more projects on one source (for example two managers' records naming different GitHub repositories), and no Certain match settles it | Medium, each |
 | A name search finds a project with exactly your addon's title | Medium |
@@ -73,7 +73,7 @@ addon. Until Addonium matches your addon to its source (which tells it exactly w
 release contains), it groups folders from what's installed, conservatively and in this order:
 
 1. **`## X-Part-Of: <Folder>`** (or `## Group: <Folder>`) naming a folder that's present.
-2. **The same project ID** (`X-Curse-Project-ID`, `X-Wago-ID` or `X-WoWI-ID`) in several folders.
+2. **The same project ID** (`X-Curse-Project-ID`, `X-Wago-ID`, `X-WoWI-ID` or `X-Tukui-ProjectID`) in several folders.
 3. **A shared name prefix with an established group**, for example `MyMods-Party-*`.
 4. **A required dependency with the same name stem**, for example `MyAddon_Mage` requiring
    `MyAddon`.
