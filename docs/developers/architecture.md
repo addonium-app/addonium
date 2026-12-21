@@ -398,8 +398,8 @@ The match runs on a blocking thread with `block_on`. rustc can't prove the pipel
 (rust-lang/rust#102211).
 
 **Importing from other managers** (`addonium_matching::import`, #105, #145): users switching from
-WowUp, WowUp-CF, instawow, the Wago App or the CurseForge app already have an exact record of where each addon came from. `detect`
-finds their data folders under the home folder and `read` dispatches per manager:
+WowUp, WowUp-CF, instawow, the Wago App, the CurseForge app or CurseBreaker already have an exact record of where each addon came from. `detect(home, game_dirs)`
+finds their data folders under the home folder, and CurseBreaker's file in the game version folders it's given (the setup summary passes every discovered game version; a check passes its own). `read` dispatches per manager:
 
 - **WowUp / WowUp-CF** (`read_wowup`): `addons.json` plus **only** the `wow_installations`
   setting of `preferences.json`. No other setting is read, since some may hold keys. Each
@@ -436,6 +436,20 @@ finds their data folders under the home folder and `read` dispatches per manager
   URL, so it's large (about 4.6 MB for 24 addons; capped at 512 MiB). Those fields are skipped
   while parsing and never kept (hard rule 6, and CurseForge's terms on caching API data). The app
   registers only the game versions it detects itself; others simply have no records.
+- **CurseBreaker** (`read_cursebreaker`, #201): a terminal app run from the WoW folder. Its
+  records are in each game version folder, in `WTF/CurseBreaker.json` (builds before it moved
+  the file wrote `<game version folder>/CurseBreaker.json`, read when the first is missing). Only
+  the `Addons` list is deserialised: `Name`, `URL`, `Version`, `Directories` and `Development`
+  (1 beta, 2 alpha; `true` in old files). The same file holds the user's Wago Addons
+  (`WAAAPIKey`), WeakAuras (`WAAPIKey`) and GitHub (`GHAPIKey`) keys and account names. Those
+  fields are skipped while parsing (serde's `IgnoredAny`), never kept, and can't reach an error:
+  a format error gives only the line and column. Each entry is converted on its own, and one that
+  doesn't parse is skipped. `URL` names the project: `https://addons.wago.io/addons/<slug>`
+  (Wago, by slug), `…wowinterface.com/downloads/info<id>…` (the first digits after
+  `/downloads/`), `https://github.com/<owner>/<repo>`, or the bare names `ElvUI` / `Tukui`
+  (Tukui slugs). Entries CurseBreaker resolves through its own online configuration
+  (`<name>:dev`) and sources it no longer supports (CurseForge, the old tukui.org pages,
+  Townlong Yak) are skipped. Nothing in `WTF` is ever written.
 
 Records become `MatchedBy::Imported` evidence:
 
@@ -444,7 +458,16 @@ Records become `MatchedBy::Imported` evidence:
 - **Low** when it merely lists the folder inside another addon's package.
 
 CurseForge IDs are looked up like any other. Wago and other IDs keep the recorded name and a
-source link, so enabling the source later needs no re-matching. Records WowUp couldn't attribute
+source link, so enabling the source later needs no re-matching.
+
+**Slugs:** some managers record a project by slug, not ID (CurseBreaker's Wago URLs, `ElvUI`).
+Those go in `ImportedRecord::slugs`. During a check, and only for records covering an installed
+addon's main folder, the source resolves them to its project: Wago by `GET
+/api/external/addons/{slug}` (the endpoint the managers use themselves; a slug a found project's
+page already names costs no request), and Tukui from its cached list. Only sources that are on
+are asked, each with the user's own key. A slug that doesn't resolve is dropped, like an unknown
+CurseForge ID, so a slug never becomes a stored project ID. Wago's ID check allows `-` and `_`
+for this, and still refuses anything else (`/`, `.`, `%`, whitespace, non-ASCII). Records WowUp couldn't attribute
 (`Unknown`) and unsupported providers (WowUp Hub) are skipped; TukUI records map to Tukui. A manager whose files can't
 be read is reported, and the others still count. Other managers follow (#145).
 

@@ -89,6 +89,28 @@ impl Tukui {
             .collect())
     }
 
+    /// Projects by slug (ignoring case), as other managers record them (`elvui`), from the same
+    /// list. Unknown slugs are left out. Gives each slug as asked with its project.
+    ///
+    /// # Errors
+    ///
+    /// When the list can't be fetched.
+    pub async fn projects_by_slug(
+        &self,
+        slugs: &[&str],
+    ) -> Result<Vec<(String, Project)>, SourceError> {
+        let list = self.list().await?;
+        Ok(slugs
+            .iter()
+            .filter_map(|slug| {
+                let found = list
+                    .iter()
+                    .find(|a| a.slug.eq_ignore_ascii_case(slug.trim()))?;
+                Some(((*slug).to_owned(), found.to_project()))
+            })
+            .collect())
+    }
+
     /// Projects with a folder named like one of `names` (ignoring case) that support the family,
     /// with all of their folders.
     ///
@@ -320,6 +342,17 @@ mod tests {
                 .map(|p| p.id.as_str())
                 .collect::<Vec<_>>(),
             vec!["-2", "-1"]
+        );
+        assert_eq!(
+            tukui
+                .projects_by_slug(&["ExampleUI", "unknown"])
+                .await
+                .expect("slugs")
+                .iter()
+                .map(|(slug, p)| (slug.as_str(), p.id.as_str()))
+                .collect::<Vec<_>>(),
+            vec![("ExampleUI", "-2")],
+            "slugs ignore case; unknown slugs are left out"
         );
         let found = tukui
             .projects_with_folders(&["exampleui_options".to_owned()], ClientFamily::Mists)
