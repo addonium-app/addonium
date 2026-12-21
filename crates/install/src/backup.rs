@@ -6,8 +6,8 @@
 //!   counts as a backup, and its leftover is removed the next time.
 //! - After each backup, only the newest `keep` are kept.
 //! - Symbolic links inside `WTF` are skipped, never followed.
-//! - Nothing in `WTF` is changed; we only read it (hard rule 2). Restoring a backup is
-//!   [`crate::restore`].
+//! - Nothing in `WTF` is changed; we only read it. Restoring a backup is [`crate::restore`],
+//!   which changes `WTF` only because the user asked (hard rule 2, ADR-0015).
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};

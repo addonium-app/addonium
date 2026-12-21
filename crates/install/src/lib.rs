@@ -14,7 +14,7 @@
 //!
 //! Rules that apply here:
 //! - Writes only inside `Interface/AddOns` and our own backup locations (hard rule 2), and
-//!   `WTF` (with a staging folder next to it) when the user restores a backup of it.
+//!   `WTF` (with a staging folder next to it) when the user restores a backup of it (ADR-0015).
 //! - Atomic writes: temp, verify, rename. Interrupted operations leave the previous version
 //!   intact (hard rule 7).
 //! - Download URLs are used once and never stored or logged (ADR-0010).
