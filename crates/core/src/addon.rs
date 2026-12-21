@@ -140,6 +140,8 @@ pub struct InstalledAddon {
     /// Addonium leaves it alone: no matching, update checks or updates. The user's choice, or by
     /// default when it's not for this game version (see [`AddonScan::apply_ignore_choices`]).
     pub ignored: bool,
+    /// The user pinned it at its installed version: Addonium offers no updates for it (#25).
+    pub pinned: bool,
 }
 
 /// Result of reading one game version's `Interface/AddOns`.
@@ -194,6 +196,13 @@ impl AddonScan {
         true
     }
 
+    /// Sets each addon's `pinned` flag from the pinned main folders.
+    pub fn apply_pins(&mut self, pinned: &std::collections::HashSet<String>) {
+        for addon in &mut self.addons {
+            addon.pinned = pinned.contains(&addon.id);
+        }
+    }
+
     /// Sets each addon's `ignored` flag: the user's choice for it (by main folder), else ignored
     /// when it's not for this game version.
     pub fn apply_ignore_choices(&mut self, choices: &std::collections::HashMap<String, bool>) {
@@ -228,6 +237,7 @@ mod tests {
             folders: vec![],
             ambiguous_with: vec![],
             ignored: false,
+            pinned: false,
         }
     }
 

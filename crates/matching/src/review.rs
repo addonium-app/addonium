@@ -77,6 +77,7 @@ fn confirmed_source(mapping: Option<&Mapping>) -> Option<ConfirmedSource> {
     mapping.filter(|m| m.confirmed).map(|m| ConfirmedSource {
         source: m.source,
         project_id: m.project_id.clone(),
+        channel: m.channel,
     })
 }
 
@@ -129,18 +130,22 @@ pub fn reviews(matches: &[AddonMatch], mappings: &[Mapping], order: &[Source]) -
 /// confirmed mapping (its source known, its project name not, until the next check).
 #[must_use]
 pub fn current_reviews(checked: Option<&[AddonReview]>, mappings: &[Mapping]) -> Vec<AddonReview> {
-    let confirmed =
-        |addon: &str| confirmed_source(mappings.iter().find(|m| m.addon == addon && m.confirmed));
+    let confirmed_mapping = |addon: &str| mappings.iter().find(|m| m.addon == addon && m.confirmed);
+    let confirmed = |addon: &str| confirmed_source(confirmed_mapping(addon));
     let mut out: Vec<AddonReview> = checked
         .unwrap_or_default()
         .iter()
         .map(|r| {
             let confirmed = confirmed(&r.addon);
-            // An update check belongs to the source and project it was made for.
-            let update = confirmed.as_ref().and_then(|c| {
+            // An update check belongs to the source, project and channel it was made for.
+            let update = confirmed_mapping(&r.addon).and_then(|m| {
                 r.prepared_updates
                     .iter()
-                    .find(|u| c.source == u.source && c.project_id == u.project_id)
+                    .find(|u| {
+                        m.source == u.source
+                            && m.project_id == u.project_id
+                            && m.channel == u.channel
+                    })
                     .cloned()
             });
             AddonReview {
@@ -227,9 +232,11 @@ fn attach_update(
             .filter(|m| m.addon == review.addon)
             .filter_map(|m| {
                 let found = releases.get(&(m.source, m.project_id.clone()))?;
-                Some(crate::updates::assess(m, version, local, found))
+                Some(crate::updates::assess_channels(m, version, local, found))
             })
+            .flatten()
             .collect();
+        // Each prospective mapping's own channel comes first among its checks.
         review.update = review.confirmed.as_ref().and_then(|c| {
             review
                 .prepared_updates
@@ -758,7 +765,8 @@ mod tests {
             done.confirmed,
             Some(ConfirmedSource {
                 source: Source::Wago,
-                project_id: "9".to_owned()
+                project_id: "9".to_owned(),
+                channel: Channel::Stable,
             })
         );
     }
@@ -849,6 +857,57 @@ mod tests {
         assert_eq!(other[0].update, None::<UpdateCheck>);
     }
 
+    /// Changing the channel shows that channel's latest release at once, without checking again
+    /// (#25).
+    #[test]
+    fn changing_the_channel_shows_its_update_at_once() {
+        use addonium_core::UpdateStatus;
+        let m = found(vec![candidate(
+            Source::Curseforge,
+            "c",
+            Confidence::High,
+            false,
+        )]);
+        let mut cf = mapping(Source::Curseforge, true);
+        cf.project_id = "c".to_owned();
+        let mut checked = reviews(std::slice::from_ref(&m), std::slice::from_ref(&cf), &ORDER);
+        let prospective = prospective_mappings("_retail_", &checked, std::slice::from_ref(&cf));
+        let mut list = release_list("c");
+        list[0].version = "1.2.2".to_owned();
+        list.push(Release {
+            id: "11".to_owned(),
+            version: "1.3.0-beta".to_owned(),
+            channel: Channel::Beta,
+            released_ms: Some(2.0),
+            ..list[0].clone()
+        });
+        let releases = HashMap::from([((Source::Curseforge, "c".to_owned()), list)]);
+        attach_updates(&mut checked, &[m], &prospective, &versions(), &releases);
+        let shown = |mapping: &Mapping| {
+            current_reviews(Some(&checked), std::slice::from_ref(mapping))[0]
+                .update
+                .clone()
+                .map(|u| (u.channel, u.status, u.latest.map(|l| l.version)))
+        };
+        assert_eq!(
+            shown(&cf),
+            Some((
+                Channel::Stable,
+                UpdateStatus::UpToDate,
+                Some("1.2.2".to_owned())
+            ))
+        );
+        cf.channel = Channel::Beta;
+        assert_eq!(
+            shown(&cf),
+            Some((
+                Channel::Beta,
+                UpdateStatus::UpdateAvailable,
+                Some("1.3.0-beta".to_owned())
+            ))
+        );
+    }
+
     /// After an update, reloading the reviews (as the pane does) shows it up to date, not the
     /// update from before (#25).
     #[test]
@@ -872,7 +931,7 @@ mod tests {
             Some(UpdateStatus::UpdateAvailable)
         );
 
-        checked[0].mark_updated(Source::Curseforge, "c", "2.0", "Addon");
+        checked[0].mark_updated((Source::Curseforge, "c"), Channel::Stable, "2.0", "Addon");
         let after = current_reviews(Some(&checked), std::slice::from_ref(&cf));
         assert_eq!(status(&after), Some(UpdateStatus::UpToDate));
         assert_eq!(

@@ -8,6 +8,7 @@
   import RefreshCw from '@lucide/svelte/icons/refresh-cw'
   import Search from '@lucide/svelte/icons/search'
   import EmptyState from './EmptyState.svelte'
+  import { hasChannels } from './sources'
   import GameIcon from './GameIcon.svelte'
   import StatusIcon from './StatusIcon.svelte'
   import {
@@ -20,6 +21,8 @@
     forgetAddonSource,
     preferences,
     setAddonIgnored,
+    setAddonPinned,
+    setAddonChannel,
     launcherGames,
     removeAddon,
     rollBackAddon,
@@ -35,6 +38,7 @@
     type InstalledAddon,
     type InstalledRelease,
     type Proposal,
+    type ReleaseChannel,
     type Source,
     type SourceLink,
     type UpdateProgress,
@@ -163,7 +167,8 @@
 
   /** The row's icon: a confirmed addon's update check, where it says more than the scan. */
   function rowStatus(a: InstalledAddon, r: AddonReview | undefined): AddonStatus {
-    const update = a.ignored ? undefined : r?.update?.status
+    // A pinned addon shows no update: it stays at its installed version.
+    const update = a.ignored || a.pinned ? undefined : r?.update?.status
     if (update === 'updateAvailable') return 'updateAvailable'
     // An out-of-date interface still matters when the latest release is installed.
     if (update === 'upToDate' && a.status !== 'outOfDate') return 'upToDate'
@@ -177,6 +182,7 @@
   /** Whether Addonium can install the addon's update: confirmed, newer, and downloadable. */
   const canUpdate = (a: InstalledAddon, r: AddonReview | undefined) =>
     !a.ignored &&
+    !a.pinned &&
     r?.confirmed != null &&
     r.update?.status === 'updateAvailable' &&
     r.update.latest != null &&
@@ -485,6 +491,27 @@
     changeSource(addon, (folder) => confirmAddonSource(folder, addon, p.source, p.projectId))
   const forget = (addon: string) =>
     changeSource(addon, (folder) => forgetAddonSource(folder, addon))
+  const setChannel = (addon: string, channel: ReleaseChannel) =>
+    changeSource(addon, (folder) => setAddonChannel(folder, addon, channel))
+
+  const channelText: Record<ReleaseChannel, string> = {
+    stable: 'Stable releases',
+    beta: 'Beta and stable',
+    alpha: 'Everything, alphas included',
+  }
+
+  async function setPinned(id: string, pinned: boolean) {
+    const folder = selected
+    const addon = scan?.addons.find((a) => a.id === id)
+    if (!folder || !addon) return
+    addon.pinned = pinned
+    try {
+      await setAddonPinned(folder, id, pinned)
+    } catch {
+      addon.pinned = !pinned
+      toast('Couldn’t save that change. Try again.', 'error')
+    }
+  }
 
   async function confirmAll() {
     const confirmed = (list: AddonReview[]) => list.filter((r) => r.confirmed !== null).length
@@ -818,6 +845,9 @@
                   <span class="disclosure" aria-hidden="true"><ChevronRight size={14} /></span>
                   {displayTitle(a)}
                   {#if a.ignored}<span class="tag">Ignored</span>{/if}
+                  {#if !a.ignored && a.pinned}
+                    <span class="tag" title="Pinned: Addonium keeps this version">Pinned</span>
+                  {/if}
                   {#if !a.ignored && r?.local.kind === 'modifiedLocally'}
                     <span class="tag warn">Modified locally</span>
                   {/if}
@@ -1073,6 +1103,45 @@
                     Might belong with {a.ambiguousWith.join(' or ')}; Addonium will know once it's
                     matched to its source.
                   </p>
+                {/if}
+                {#if !a.ignored && r?.confirmed}
+                  {@const c = r.confirmed}
+                  <div class="updates">
+                    <h3>Updates</h3>
+                    {#if hasChannels[c.source]}
+                      <label class="channel">
+                        Get
+                        <select
+                          value={c.channel}
+                          disabled={saving !== null || checking || busyUpdating}
+                          onchange={(e) =>
+                            setChannel(a.id, e.currentTarget.value as ReleaseChannel)}
+                        >
+                          {#each ['stable', 'beta', 'alpha'] as const as ch (ch)}
+                            <option value={ch}>{channelText[ch]}</option>
+                          {/each}
+                        </select>
+                      </label>
+                      {#if c.channel !== 'stable'}
+                        <p class="muted hint">
+                          Test versions can have bugs. Switch back to stable releases any time; the
+                          next stable release then replaces the test version.
+                        </p>
+                      {/if}
+                    {/if}
+                    <label class="ignore">
+                      <input
+                        type="checkbox"
+                        checked={a.pinned}
+                        disabled={busyUpdating}
+                        onchange={(e) => setPinned(a.id, e.currentTarget.checked)}
+                      />
+                      Pin at {a.version ?? 'this version'}
+                    </label>
+                    <p class="muted hint">
+                      Addonium keeps this version and won’t update it, not even with Update all.
+                    </p>
+                  </div>
                 {/if}
                 <label class="ignore">
                   <input
@@ -1491,7 +1560,8 @@
     cursor: default;
   }
 
-  .origin h3 {
+  .origin h3,
+  .updates h3 {
     margin: 0 0 6px;
     font-size: 12px;
     font-weight: 600;
@@ -1651,6 +1721,22 @@
     align-items: center;
     gap: 8px;
     margin-top: 10px;
+    font-weight: 500;
+  }
+
+  .updates {
+    margin-top: 10px;
+  }
+
+  .updates .hint {
+    margin: 2px 0 6px;
+    font-size: 12px;
+  }
+
+  .channel {
+    display: flex;
+    align-items: center;
+    gap: 8px;
     font-weight: 500;
   }
 

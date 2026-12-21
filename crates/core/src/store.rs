@@ -139,6 +139,9 @@ const MIGRATIONS: &[&str] = &[
         wago_hash       TEXT,
         PRIMARY KEY (game_folder, folder)
     ) STRICT;",
+    // 10: pinned addons (#25): Addonium keeps the installed version and offers no updates.
+    "ALTER TABLE addon_setting ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0
+        CHECK (pinned IN (0, 1));",
 ];
 
 /// Setting key: the user's source order (a JSON list of sources).
@@ -606,6 +609,60 @@ impl Store {
             Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?))
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// A game version's pinned addons, by main folder (#25).
+    ///
+    /// # Errors
+    ///
+    /// Fails on a database error.
+    pub fn pinned_addons(
+        &self,
+        game_folder: &str,
+    ) -> Result<std::collections::HashSet<String>, StoreError> {
+        let mut statement = self
+            .conn
+            .prepare("SELECT addon FROM addon_setting WHERE game_folder = ?1 AND pinned = 1")?;
+        let rows = statement.query_map(params![game_folder], |r| r.get::<_, String>(0))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Pins an addon at its installed version, or unpins it.
+    ///
+    /// # Errors
+    ///
+    /// Fails on a database error.
+    pub fn set_addon_pinned(
+        &self,
+        game_folder: &str,
+        addon: &str,
+        pinned: bool,
+    ) -> Result<(), StoreError> {
+        self.conn.execute(
+            "INSERT INTO addon_setting (game_folder, addon, pinned) VALUES (?1, ?2, ?3)
+             ON CONFLICT (game_folder, addon) DO UPDATE SET pinned = excluded.pinned",
+            params![game_folder, addon, pinned],
+        )?;
+        Ok(())
+    }
+
+    /// Sets the release channel an addon follows, on every source it's mapped to. Returns whether
+    /// it had a mapping to change.
+    ///
+    /// # Errors
+    ///
+    /// Fails on a database error.
+    pub fn set_addon_channel(
+        &self,
+        game_folder: &str,
+        addon: &str,
+        channel: crate::Channel,
+    ) -> Result<bool, StoreError> {
+        let changed = self.conn.execute(
+            "UPDATE mapping SET channel = ?3 WHERE game_folder = ?1 AND addon = ?2",
+            params![game_folder, addon, channel.stored()],
+        )?;
+        Ok(changed > 0)
     }
 
     /// Records the user's choice to ignore an addon, or not.
@@ -1579,6 +1636,70 @@ mod tests {
             assert!(store.addon_groups("_retail_").expect("table").is_empty());
             assert!(store.folder_hashes("_retail_").expect("table").is_empty());
         }
+    }
+
+    #[test]
+    fn pins_and_channels_are_kept_per_game_version() {
+        let store = Store::open_in_memory().expect("opens");
+        assert!(store.pinned_addons("_retail_").expect("read").is_empty());
+        store
+            .set_addon_ignored("_retail_", "DBM-Core", true)
+            .expect("ignore");
+        store
+            .set_addon_pinned("_retail_", "DBM-Core", true)
+            .expect("pin");
+        store
+            .set_addon_pinned("_classic_", "Details", true)
+            .expect("pin");
+        let pinned = store.pinned_addons("_retail_").expect("read");
+        assert_eq!(pinned.into_iter().collect::<Vec<_>>(), vec!["DBM-Core"]);
+        // Pinning keeps the ignore choice, and unpinning keeps the row's other choices.
+        assert_eq!(
+            store
+                .ignore_choices("_retail_")
+                .expect("read")
+                .get("DBM-Core"),
+            Some(&true)
+        );
+        store
+            .set_addon_pinned("_retail_", "DBM-Core", false)
+            .expect("unpin");
+        assert!(store.pinned_addons("_retail_").expect("read").is_empty());
+        assert_eq!(store.pinned_addons("_classic_").expect("read").len(), 1);
+        // Removing the addon forgets its pin.
+        store.forget_addon("_classic_", "Details").expect("forget");
+        assert!(store.pinned_addons("_classic_").expect("read").is_empty());
+
+        assert!(
+            !store
+                .set_addon_channel("_retail_", "DBM-Core", crate::Channel::Beta)
+                .expect("no mapping")
+        );
+        let mapping = |source| Mapping {
+            game_folder: "_retail_".to_owned(),
+            addon: "DBM-Core".to_owned(),
+            source,
+            project_id: "3358".to_owned(),
+            channel: crate::Channel::Stable,
+            matched_by: crate::MatchedBy::TocId,
+            confirmed: false,
+        };
+        store
+            .put_mapping(&mapping(Source::Curseforge))
+            .expect("put");
+        store.put_mapping(&mapping(Source::Wago)).expect("put");
+        assert!(
+            store
+                .set_addon_channel("_retail_", "DBM-Core", crate::Channel::Alpha)
+                .expect("set")
+        );
+        assert!(
+            store
+                .mappings("_retail_")
+                .expect("read")
+                .iter()
+                .all(|m| m.channel == crate::Channel::Alpha)
+        );
     }
 
     fn hashes(folder: &str, size: u64, fingerprint: Option<u32>) -> CachedHashes {

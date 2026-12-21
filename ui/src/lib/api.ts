@@ -9,6 +9,7 @@ import type { AddonScan } from './bindings/AddonScan'
 import type { AddonStatus } from './bindings/AddonStatus'
 import type { AppInfo } from './bindings/AppInfo'
 import type { CheckProgress } from './bindings/CheckProgress'
+import type { Channel as ReleaseChannel } from './bindings/Channel'
 import type { GameVersion } from './bindings/GameVersion'
 import type { GroupReason } from './bindings/GroupReason'
 import type { InstalledAddon } from './bindings/InstalledAddon'
@@ -55,6 +56,7 @@ export type {
   OnboardingState,
   Preferences,
   Proposal,
+  ReleaseChannel,
   Source,
   SourceLink,
   SourceState,
@@ -91,6 +93,23 @@ export function addonScan(folder: string): Promise<AddonScan> {
 /** Records whether Addonium should leave an addon alone in this game version. */
 export function setAddonIgnored(folder: string, addon: string, ignored: boolean): Promise<void> {
   return invoke('set_addon_ignored', { folder, addon, ignored })
+}
+
+/** Pins an addon at its installed version (no updates, Update all included), or unpins it. */
+export function setAddonPinned(folder: string, addon: string, pinned: boolean): Promise<void> {
+  return invoke('set_addon_pinned', { folder, addon, pinned })
+}
+
+/**
+ * Sets the release channel a confirmed addon follows. Returns the game version's reviews, which
+ * show the new channel's latest release when this session checked it.
+ */
+export function setAddonChannel(
+  folder: string,
+  addon: string,
+  channel: ReleaseChannel,
+): Promise<AddonReview[]> {
+  return invoke<AddonReview[]>('set_addon_channel', { folder, addon, channel })
 }
 
 /**

@@ -8,3 +8,12 @@ export const sourceName: Record<Source, string> = {
   github: 'GitHub',
   tukui: 'Tukui',
 }
+
+/** Sources that publish beta and alpha releases, so an addon can follow those channels. */
+export const hasChannels: Record<Source, boolean> = {
+  curseforge: true,
+  wago: true,
+  wowinterface: false,
+  github: true,
+  tukui: false,
+}
