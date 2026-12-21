@@ -613,7 +613,11 @@ fn toc_version(folder: &Path, name: &str, family: Option<ClientFamily>) -> Optio
         .collect();
     let choice = choose_toc(name, &files, family).or_else(|| choose_toc(name, &files, None))?;
     let bytes = std::fs::read(folder.join(choice.file)).ok()?;
-    parse_toc(&bytes).ok()?.version().map(str::to_owned)
+    parse_toc(&bytes)
+        .ok()?
+        .for_family(family)
+        .version()
+        .map(str::to_owned)
 }
 
 #[cfg(test)]

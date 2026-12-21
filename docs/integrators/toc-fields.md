@@ -37,7 +37,22 @@ Other fields are kept as-is but not used.
   atlas icons (`|A…|a`) are removed from `Title` and `Notes`, and `||` becomes `|`.
 - **Localised fields:** `Title-deDE`, `Notes-frFR` and so on are used for that locale, falling
   back to the plain field.
-- **If a field appears twice, the first one counts.** Keys are case-insensitive.
+- **If a field appears twice, the first one counts.** Keys are case-insensitive. Lines with
+  load conditions are the exception (next point).
+- **Per-line load conditions:** a line may end in `[AllowLoadGameType …]` and/or
+  `[ExcludeLoadGameType …]`, and the same field may then appear once per game version:
+
+    ```toc
+    ## Title: MyAddon Mists [AllowLoadGameType mists]
+    ## Title: MyAddon [AllowLoadGameType standard]
+    ## Title: MyAddon Forever [AllowLoadGameType camelot][ExcludeLoadGameType standard, classic]
+    ```
+
+    For each game version, the first line that applies counts; a line without conditions applies
+    to every game version. The conditions are never shown. This works for every field, including
+    `## Dependencies` and `## OptionalDeps`. If no line applies, the field counts as absent for
+    that game version. The values are the same as for `## AllowLoadGameType` (below), plus
+    `camelot` for WoW Forever (observed on lines only).
 - **`## Interface`** may list several versions separated by commas. Entries that aren't numbers
   are ignored.
 - **Dependencies:** `## Dependencies` and `## RequiredDeps` are merged; `## OptionalDeps` is read

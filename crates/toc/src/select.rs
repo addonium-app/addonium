@@ -74,6 +74,15 @@ impl ClientFamily {
             Self::Retail => Some(&["standard", "mainline"]),
         }
     }
+
+    /// Game types for choosing among a TOC's per-line conditions (#245). Like the
+    /// `AllowLoadGameType` check, plus Forever as `camelot`: ElvUI 16.04 marks its Forever line
+    /// `[AllowLoadGameType camelot][ExcludeLoadGameType standard, classic]`. That's the only
+    /// observed use, so whole-TOC `AllowLoadGameType` still isn't judged on Forever.
+    #[must_use]
+    pub(crate) fn line_game_types(self) -> &'static [&'static str] {
+        self.game_types().unwrap_or(&["camelot"])
+    }
 }
 
 /// The interface number for a game version: `1.15.9.71313` → `11509`, `12.0.7` → `120007`.
