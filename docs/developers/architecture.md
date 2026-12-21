@@ -313,14 +313,28 @@ only withheld projects), and decides again. A source that fails is reported in
 candidate per source at Medium or above: what the UI offers for confirmation. Only confirmed
 mappings are stored.
 
+**Contested projects** (#218): when two or more projects on one source are High (two managers'
+records naming different repositories, a TOC ID and a record that disagree) and no candidate on
+that source is Certain, `decide` demotes them to Medium and lists them in
+`AddonMatch::contested`. `proposals` then gives all of them for that source instead of one, so
+the conflict reaches the user rather than being settled by name order.
+
 **Confirmation** (`addonium_matching::review`, #20) turns a run into one `AddonReview` per addon
 for the UI:
 
-- The proposals, in the user's source order.
-- The source to **preselect**: availability before order (spec §4). Among sources that don't
-  withhold the addon, the highest-ordered one with a High or Certain match wins. A Medium one is
-  preselected only when no source is that sure. `withheld_above` lists the withholding sources
-  passed over, so the UI can say why.
+- The proposals, in the user's source order. Each says whether its source is usable now
+  (`source_usable`): turned on with a client, so with a key where one is needed (#219).
+- `contested`: the sources whose proposals conflict (see above).
+- The source to **preselect**: availability before order (spec §4). Among sources that can
+  deliver the addon (usable, not withholding it, not contested), the highest-ordered one with a
+  High or Certain match wins. A Medium one is preselected only when no source is that sure.
+  `withheld_above` lists the withholding sources passed over, so the UI can say why; the UI
+  words unusable ones from the source settings.
+- Which sources are usable comes in as a `SourceChoice` (the user's order and the usable
+  sources), so the rules stay pure. `check` derives it from its clients (`usable_sources`).
+  `current_reviews`, which rebuilds reviews without checking, gets it from the settings
+  (`addonium_sources::setup::usable_sources`, no Keychain access) and preselects again, so
+  turning a source off after a check takes effect at once. Confirmed mappings are untouched.
 - The local state: a known release, modified locally, or unknown.
 - The confirmed mapping, if there is one.
 
@@ -333,8 +347,9 @@ The app's commands:
 - `confirm_addon_source` accepts only a project that session's check proposed for that addon.
   `Store::confirm_mapping` makes it the addon's **only** mapping, so the user's pick wins over
   the source order, and keeps the addon's channel.
-- `confirm_all_addon_sources` confirms every unconfirmed addon whose preselected match is High
-  or Certain. `forget_addon_source` removes an addon's mappings.
+- `confirm_all_addon_sources` confirms every unconfirmed, uncontested addon whose preselected
+  match is High or Certain (`AddonReview::confirmable_in_bulk`). `forget_addon_source` removes an
+  addon's mappings.
 - `addon_reviews` returns the session's reviews merged with the stored confirmations. After a
   restart only the confirmed source is known, until the next check.
 - `open_source_link` also opens a project page that session's check returned, such as a

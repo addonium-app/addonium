@@ -4,7 +4,8 @@ import type { MatchedBy } from "./MatchedBy";
 import type { Source } from "./Source";
 
 /**
- * A source project matching proposes for an addon: the best candidate on one source.
+ * A source project matching proposes for an addon: the best candidate on one source, or one of
+ * several equally strong ones (see [`AddonReview::contested`]).
  */
 export type Proposal = { source: Source, projectId: string, 
 /**
@@ -18,4 +19,9 @@ url: string | null, confidence: Confidence, matchedBy: MatchedBy,
 /**
  * The author withholds downloads from third-party clients on this source (hard rule 6).
  */
-withheld: boolean, };
+withheld: boolean, 
+/**
+ * Its source is turned on and ready to use (it has a key where it needs one). Proposals
+ * from other sources are listed but never preselected (#219).
+ */
+sourceUsable: boolean, };

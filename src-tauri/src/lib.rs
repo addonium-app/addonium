@@ -2041,12 +2041,20 @@ fn current_reviews_for(
     folder: &str,
 ) -> Result<Vec<AddonReview>, String> {
     let mappings = store.mappings(folder).map_err(|e| e.to_string())?;
+    // The source settings now: a source turned off since the check is no longer preselected
+    // (#219). Read from the settings only, never the Keychain.
+    let order = store.source_order().map_err(|e| e.to_string())?;
+    let usable = setup::usable_sources(store).map_err(|e| e.to_string())?;
     let checked = checked
         .lock()
         .map_err(|_| "the check results are unavailable".to_owned())?;
     Ok(addonium_matching::current_reviews(
         checked.get(folder).map(Vec::as_slice),
         &mappings,
+        addonium_matching::SourceChoice {
+            order: &order,
+            usable: &usable,
+        },
     ))
 }
 
@@ -2079,7 +2087,8 @@ async fn confirm_addon_source(
 }
 
 /// Confirms the preselected source of every addon matched at High or Certain and not yet
-/// confirmed. Medium matches are left for the user to look at one by one.
+/// confirmed. Medium matches and contested addons (#218) are left for the user to look at one by
+/// one; only usable sources are ever preselected (#219).
 #[tauri::command]
 async fn confirm_all_addon_sources(
     app: AppHandle,

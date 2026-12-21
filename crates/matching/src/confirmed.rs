@@ -285,6 +285,7 @@ pub(crate) fn settle(
         candidates,
         local,
         source_code_hints,
+        contested: vec![],
     })
 }
 

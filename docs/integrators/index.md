@@ -16,6 +16,7 @@ Each candidate project gets a confidence:
 | WoWInterface or Tukui lists a file with exactly your folders, and only one project does | High |
 | Another addon manager (WowUp) recorded this project for the addon | High |
 | Several projects contain your main folder | Medium |
+| Evidence that would be High names two or more projects on one source (for example two managers' records naming different GitHub repositories), and no Certain match settles it | Medium, each |
 | A name search finds a project with exactly your addon's title | Medium |
 | Other name search results | Low |
 | Another manager's record lists your folder inside a differently named addon | Low |
@@ -23,7 +24,9 @@ Each candidate project gets a confidence:
 The search uses your addon's title without version numbers (`QuestieDB v1.1.10` searches for
 `QuestieDB`). A result counts as an exact name when it equals that title or the folder name.
 A name search only runs when nothing reached High, or when every High result is withheld from
-third-party clients (see below). Users confirm matches; Addonium never acts on a guess. Once a
+third-party clients (see below). Conflicting projects on one source are all offered, and the user
+picks one; none of them is suggested or confirmed in bulk. Users confirm matches; Addonium never
+acts on a guess. Once a
 user confirms a project, Addonium stops matching the addon and asks only that project for
 updates.
 

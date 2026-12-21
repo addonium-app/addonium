@@ -24,7 +24,10 @@ pub use pipeline::{
     AddonInput, AddonMatch, Candidate, Clients, Evidence, FolderInput, LocalState, MatchReport,
     decide, gather, match_addons, match_addons_progressively,
 };
-pub use review::{CheckRun, CheckScope, attach_updates, check, current_reviews, review, reviews};
+pub use review::{
+    CheckRun, CheckScope, SourceChoice, attach_updates, check, current_reviews, review, reviews,
+    usable_sources,
+};
 
 #[cfg(test)]
 mod live {

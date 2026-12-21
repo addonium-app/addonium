@@ -14,19 +14,26 @@ export type AddonReview = {
  */
 addon: string, 
 /**
- * At most one per source, in the user's source order. Empty when nothing matched, or when
- * the addon wasn't checked this session (then only `confirmed` is known).
+ * One per source, in the user's source order, except on a contested source. Empty when
+ * nothing matched, or when the addon wasn't checked this session (then only `confirmed` is
+ * known).
  */
 proposals: Array<Proposal>, 
 /**
- * The source to preselect: availability first, then the user's order (spec §4).
+ * The source to preselect: availability first, then the user's order (spec §4). Never a
+ * contested source, or one that isn't usable.
  */
 preselected: Source | null, 
 /**
  * Sources ordered above the preselected one that withhold the addon, so the UI can say why
  * they weren't chosen.
  */
-withheldAbove: Array<Source>, local: LocalStatus, confirmed: ConfirmedSource | null, 
+withheldAbove: Array<Source>, 
+/**
+ * Sources on which equally strong evidence names different projects, such as two other
+ * addon managers' records (#218). All of them are proposed, and the user picks one.
+ */
+contested: Array<Source>, local: LocalStatus, confirmed: ConfirmedSource | null, 
 /**
  * The update check for the confirmed source, from this session's last check.
  */
