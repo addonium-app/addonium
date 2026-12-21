@@ -93,7 +93,11 @@ The site you're reading is built with MkDocs (Material theme) from `/docs` and p
 - **Workflow:** `.github/workflows/docs.yml` runs only on demand. Publishing a release starts it
   for that tag (`scripts/release-macos.sh publish`); to redeploy by hand, run
   `gh workflow run docs.yml` (the latest release) or `gh workflow run docs.yml -f tag=vX.Y.Z`. It
-  runs from `main`, which the `github-pages` environment allows, and checks out the tag's docs.
+  runs from `main`, which the `github-pages` environment allows. It doesn't build anything: the
+  release build makes the site from its tag and attaches it to the release as
+  `addonium-docs-X.Y.Z.tar.gz` (see [Signing and updates](signing.md)), and this workflow
+  downloads that file and deploys it. So no code from a tag runs in `main`'s context, where it
+  could plant something in a cache `main`'s workflows share.
 - **Build:** `mkdocs build --strict` with versions pinned in `docs/requirements.txt`. MkDocs stays on
   1.x because Material for MkDocs doesn't support MkDocs 2.
 - **Look:** `docs/stylesheets/brand.css` gives Material the brand colours, Space Grotesk headings

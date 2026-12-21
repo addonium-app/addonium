@@ -191,13 +191,15 @@ instead doesn't redeploy the site until its daily build; run
     - `stapler validate` on both;
     - the same checks on the app inside the updater bundle;
     - the updater `.sig` with `minisign`, against the public key in `tauri.conf.json`.
-7. Creates a **draft** GitHub Release with `Addonium_<version>_aarch64.dmg`,
-   `Addonium_<version>_aarch64.app.tar.gz` and its `.sig`. Its notes record where it was built
+7. Builds the docs site from the same checkout (`mkdocs build --strict`). Rehearsals do this too.
+8. Creates a **draft** GitHub Release with `Addonium_<version>_aarch64.dmg`,
+   `Addonium_<version>_aarch64.app.tar.gz` and its `.sig`, and the docs site as
+   `addonium-docs-<version>.tar.gz`. Its notes record where it was built
    (with a link to the workflow run on GitHub Actions), the commit, the toolchain versions and
    SHA-256 checksums.
-8. On GitHub Actions, the workflow then runs `scripts/release-macos.sh publish vX.Y.Z`: it
+9. On GitHub Actions, the workflow then runs `scripts/release-macos.sh publish vX.Y.Z`: it
    publishes the draft, starts the docs deploy for that tag (`docs.yml`, with the job's own token
-   and `actions: write`), and starts the website's deploy workflow with `WEBSITE_DISPATCH_TOKEN`.
+   and `actions: write`), which publishes the release's docs file, and starts the website's deploy workflow with `WEBSITE_DISPATCH_TOKEN`.
 
 GitHub calls (creating the draft, uploading, publishing, starting the docs and website deploys)
 are tried up to 4 times with a growing pause, so a dropped request doesn't waste a signed and
@@ -226,7 +228,7 @@ of the tag: `scripts/release-macos.sh build`.
 
 **Needs:** Xcode (for `notarytool` and `stapler`), the Rust target `aarch64-apple-darwin`, `gh`
 signed in, the 1Password CLI `op` signed in to the maintainer's account, `minisign`
-(`brew install minisign`), and the Developer ID identity in the login keychain. The keychain
+(`brew install minisign`), MkDocs (`pip install -r docs/requirements.txt`), and the Developer ID identity in the login keychain. The keychain
 asks to allow `codesign` to use the key (once per signature, or always if you choose so).
 
 ### Renewing secrets

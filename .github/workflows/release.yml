@@ -50,6 +50,11 @@ jobs:
       - run: rustup show active-toolchain
       # Verifies the updater signature against the public key in tauri.conf.json.
       - run: brew install minisign
+      # Builds the docs site attached to the release (#222). No pip cache, like the build.
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - run: pip install -r docs/requirements.txt
       # No build caches: a release builds from scratch, so nothing cached by another run can
       # end up in it.
       - name: Build, sign, notarize and verify

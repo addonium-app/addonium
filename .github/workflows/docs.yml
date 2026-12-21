@@ -1,9 +1,11 @@
 name: Docs
 
-# Builds the MkDocs site from a release tag and publishes it to GitHub Pages at
-# https://docs.addonium.app, so the user guide matches the app people can download (#222).
-# Publishing a release starts it (scripts/release-macos.sh publish); run it by hand to redeploy.
-# Pull requests and main are checked by CI (mkdocs build --strict); they don't deploy.
+# Publishes a release's docs to GitHub Pages at https://docs.addonium.app, so the user guide
+# matches the app people can download (#222). The release build makes the site from its tag and
+# attaches it as addonium-docs-X.Y.Z.tar.gz (scripts/release-macos.sh); this workflow only
+# downloads that file and deploys it, so no code from the tag runs here, in main's context.
+# Publishing a release starts it; run it by hand to redeploy. Pull requests and main are checked
+# by CI (mkdocs build --strict); they don't deploy.
 on:
   workflow_dispatch:
     inputs:
@@ -23,8 +25,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Choose the release
-        id: release
+      - name: Download the release's docs
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
@@ -35,22 +36,13 @@ jobs:
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::not a release tag: $TAG"; exit 1; }
           gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft | grep -qx false ||
             { echo "::error::$TAG isn't a published release"; exit 1; }
-          # The tag's commit, so a branch of the same name can't stand in for it.
-          SHA=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$TAG" --jq .sha)
-          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::couldn't resolve $TAG"; exit 1; }
-          echo "sha=$SHA" >>"$GITHUB_OUTPUT"
-          echo "Publishing the docs of $TAG ($SHA)"
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ steps.release.outputs.sha }}
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.13"
-          # No pip cache: this job runs in main's context on a release's files, and a cache it
-          # saved would be shared with main's other workflows (CodeQL: cache poisoning).
-      - run: pip install -r docs/requirements.txt
-      - run: mkdocs build --strict
+          FILE="addonium-docs-${TAG#v}.tar.gz"
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p "$FILE" -D "$RUNNER_TEMP" ||
+            { echo "::error::$TAG has no $FILE"; exit 1; }
+          mkdir site
+          tar -xzf "$RUNNER_TEMP/$FILE" -C site --no-same-owner --no-same-permissions
+          [ -f site/index.html ] || { echo "::error::$FILE has no index.html"; exit 1; }
+          echo "Publishing the docs of $TAG"
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: site
