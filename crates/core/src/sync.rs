@@ -1,5 +1,6 @@
 //! The sync folder (spec §10): each machine writes its own snapshot, `state-<machine id>.json`.
-//! Exports arrive in M6; removing this machine's file is available now.
+//! Exports arrive with the Sync and importers milestone; removing this machine's file is
+//! available now.
 
 use std::fs;
 use std::io;

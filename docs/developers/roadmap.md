@@ -3,6 +3,10 @@
 Each milestone below exists as a [GitHub milestone](https://github.com/addonium-app/addonium/milestones)
 with the same name, and each bullet has a matching issue. Claude Code creates and maintains them with `gh`.
 
+Milestones up to M3 are numbered. Later ones are named after their feature set and listed in the
+order they're worked on, each with the release it targets: Addon lifecycle, Sync and importers,
+then Launcher and News.
+
 ## M0: Foundations
 - Cargo workspace + Tauri 2 + Svelte 5/TS scaffold matching the layout in `CLAUDE.md`
 - GitHub Actions CI: fmt, clippy, tests, svelte-check, eslint, `mkdocs build --strict`
@@ -35,13 +39,33 @@ with the same name, and each bullet has a matching issue. Claude Code creates an
   the source keeps no release history (ADR-0014)
 - WTF backup rotation, and restoring a backup from Settings (ADR-0015)
 - Addons pane: list, statuses, update / update all, update all game versions, channels, pins,
-  dependency warnings, search and install, manual mapping
-- Changelogs in details, installing missing libraries, installing from a pasted link
+  dependency warnings
 - Native Settings… menu; DMG background
 - Fixes from the external review of 0.1.3
+- Ships in 0.1.4
+
+## Addon lifecycle (target 0.1.5)
+Make the core addon lifecycle as solid as possible, with the best UX we can give it.
+- Recognise addons you already have, including those other managers know about; hints when an
+  addon names a source that's turned off; finding the source of an unmatched addon by hand
+- Find new addons: search and install across enabled sources, browse by category and popularity,
+  install from a pasted link, install missing libraries
+- Keep them updated: changelogs in details, startup checks for the game versions you choose,
+  rollback after a first update
+- Clean up leftovers of removed addons
 - Docs: user guide for daily use
 
-## M4: Launcher
+## Sync and importers (target 0.1.6)
+- Per-machine snapshots, machine identity, import with preview, follow and resync (Mirror/Merge),
+  forget machine
+- Onboarding "Restore from sync folder"
+- Sharing an addon list; sharing source keys between machines (spike first)
+- More importers: CurseBreaker, LemonUp and others, and reporting an importer that can't read a
+  manager's data
+- Docs: moving to a new computer, switching managers
+
+## Launcher
+After Sync and importers; release not set yet. Formerly M4.
 - Traffic-capture notes on Battle.net ↔ Agent (developer docs)
 - `--exec` launch; hidden Battle.net start
 - Agent client behind a trait; health probe; restart flow
@@ -49,14 +73,10 @@ with the same name, and each bullet has a matching issue. Claude Code creates an
 - Flag updates made while the game runs ("takes effect after /reload")
 - Docs: troubleshooting "Agent not responding"
 
-## M5: News
+## News
+After Sync and importers; release not set yet. Formerly M5.
 - Feed fetching, normalisation, per-game filtering, attribution
 - News pane
-
-## M6: Sync
-- Per-machine snapshots, machine identity, import with preview, follow and resync (Mirror/Merge), forget machine
-- Onboarding "Restore from sync folder"
-- Docs: moving to a new computer
 
 ## Backlog
 - Upload action (integrator spec draft exists)
@@ -64,6 +84,5 @@ with the same name, and each bullet has a matching issue. Claude Code creates an
 - Linux build
 - Native cloud sync APIs
 - GitLab Releases client (ADR-0012)
-- More importers (CurseBreaker and others), exporting the addon list, screenshots, cleanup,
-  install links, notifications for opted-in automatic actions, browsing by category
+- Screenshots, "Install with Addonium" links, notifications for opted-in automatic actions
 - Other issues in the Backlog milestone

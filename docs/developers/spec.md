@@ -134,6 +134,6 @@ GitHub and GitLab install only files uploaded to a release, never the generated 
 - [x] App name: **Addonium**, bundle identifier `app.addonium.addonium`. Three components because Flathub (a likely Linux channel) requires at least three; macOS and Tauri would accept two.
 - [x] sqlx vs rusqlite: rusqlite with bundled SQLite and our own migration runner ([ADR-0009](adr/0009-sqlite-library.md)).
 - [x] Wago Addons fingerprint/match API capabilities. Verified (#91): `POST /api/external/addons/_match` takes folder names and hashes (MD5 over the same files as CurseForge's fingerprint) and returns the matched release, its modules, and the addon's CurseForge and WoWInterface IDs. See the developer architecture page.
-- [ ] Exact Agent API surface on current macOS builds (capture before M4).
+- [ ] Exact Agent API surface on current macOS builds (capture before the Launcher milestone).
 - [ ] Battle.net `--exec` behaviour on macOS (open -a args vs binary path).
 - [ ] News feed sources and their terms.
