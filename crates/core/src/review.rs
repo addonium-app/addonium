@@ -112,6 +112,10 @@ pub struct AddonReview {
     /// Sources on which equally strong evidence names different projects, such as two other
     /// addon managers' records (#218). All of them are proposed, and the user picks one.
     pub contested: Vec<Source>,
+    /// Sources whose proposed project has no release on the stable channel for this game
+    /// version, as this session's check found (#229). Never preselected: confirming them
+    /// couldn't update the addon. The UI says why.
+    pub no_release: Vec<Source>,
     pub local: LocalStatus,
     pub confirmed: Option<ConfirmedSource>,
     /// The update check for the confirmed source, from this session's last check.
@@ -414,6 +418,7 @@ mod tests {
             preselected,
             withheld_above: vec![],
             contested: vec![],
+            no_release: vec![],
             local: LocalStatus::Unknown,
             confirmed: None,
             update: None,

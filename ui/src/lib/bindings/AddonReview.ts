@@ -33,7 +33,13 @@ withheldAbove: Array<Source>,
  * Sources on which equally strong evidence names different projects, such as two other
  * addon managers' records (#218). All of them are proposed, and the user picks one.
  */
-contested: Array<Source>, local: LocalStatus, confirmed: ConfirmedSource | null, 
+contested: Array<Source>, 
+/**
+ * Sources whose proposed project has no release on the stable channel for this game
+ * version, as this session's check found (#229). Never preselected: confirming them
+ * couldn't update the addon. The UI says why.
+ */
+noRelease: Array<Source>, local: LocalStatus, confirmed: ConfirmedSource | null, 
 /**
  * The update check for the confirmed source, from this session's last check.
  */

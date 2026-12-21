@@ -2370,6 +2370,93 @@ mod flow {
         assert_eq!(seen[1].review, run.reviews[0]);
     }
 
+    /// The TOC names a CurseForge project with no release for this game version and a
+    /// WoWInterface one that has one: CurseForge comes first in the order, but WoWInterface is
+    /// preselected once CurseForge's releases show none fit, and its releases are fetched (#229).
+    #[tokio::test]
+    async fn a_project_without_a_release_hands_over_to_the_next_source() {
+        let cf_server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/v1/fingerprints/1"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "data": { "exactMatches": [], "partialMatches": [] }
+            })))
+            .mount(&cf_server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/v1/mods"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(fixture("curseforge", "mods.json")),
+            )
+            .mount(&cf_server)
+            .await;
+        Mock::given(path("/v1/mods/900101/files"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "data": [], "pagination": { "index": 0, "pageSize": 50, "resultCount": 0, "totalCount": 0 }
+            })))
+            .mount(&cf_server)
+            .await;
+        let wowi = wowi_server().await;
+        Mock::given(path("/v4/game/WOW/filedetails/90001.json"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(fixture("wowinterface", "filedetails.json")),
+            )
+            .expect(1..)
+            .mount(&wowi)
+            .await;
+        let clients = Clients {
+            github: None,
+            tukui: None,
+            curseforge: Some(
+                Curseforge::with_base_url(&cf_server.uri(), Secret::new("synthetic-key-123"))
+                    .expect("cf"),
+            ),
+            wowinterface: Some(Wowinterface::with_base_url(&wowi.uri()).expect("wowi")),
+            wago: None,
+        };
+        let addons = [checked(
+            input(
+                "ExampleMapPins",
+                &[("ExampleMapPins", Some(111)), ("ExampleMapPins_Data", None)],
+                SourceIdList {
+                    curseforge: Some("900101".into()),
+                    wowinterface: Some("90001".into()),
+                    ..SourceIdList::default()
+                },
+            ),
+            Some("r1-old"),
+        )];
+        let run = crate::check(
+            &clients,
+            crate::CheckScope {
+                game_folder: "_retail_",
+                family: ClientFamily::Retail,
+                addons: &addons,
+                imported: &[],
+                order: &addonium_core::DEFAULT_SOURCE_ORDER,
+                mappings: &[],
+                installed: &[],
+                hash_addon: &|_| None,
+            },
+            &|_| {},
+        )
+        .await;
+        let r = &run.reviews[0];
+        assert!(run.failures.is_empty(), "{:?}", run.failures);
+        assert_eq!(r.no_release, vec![Source::Curseforge]);
+        assert_eq!(r.preselected, Some(Source::Wowinterface));
+        assert!(
+            r.prepared_updates
+                .iter()
+                .any(|u| u.source == Source::Wowinterface
+                    && u.channel == addonium_core::Channel::Stable
+                    && u.latest.is_some()),
+            "{:?}",
+            r.prepared_updates
+        );
+    }
+
     /// A WoWInterface addon has no fingerprints, and its TOC version ("r1-old") says nothing
     /// about the source's "2.4.0". What Addonium recorded at install decides instead.
     #[tokio::test]

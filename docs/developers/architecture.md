@@ -300,7 +300,9 @@ date" from stale data.
   and WoWInterface, GitHub and Tukui addons Addonium didn't install.
 - **A confirmed project that withholds its downloads is always matched**, so the sources its
   author also publishes to are found and offered (hard rule 6).
-- **Unconfirmed addons are matched**, then their preselected sources' releases are fetched.
+- **Unconfirmed addons are matched**, then their preselected sources' releases are fetched. A
+  preselected project with no stable release for the game version hands over to the next source
+  (`no_release`, below).
 - **Release groups** compare files, so an untouched install that an exact match names is hashed
   then (`CheckScope::hash_addon`).
 
@@ -332,6 +334,12 @@ for the UI:
   High or Certain match wins. A Medium one is preselected only when no source is that sure.
   `withheld_above` lists the withholding sources passed over, so the UI can say why; the UI
   words unusable ones from the source settings.
+- `no_release` (#229): sources whose proposed project has no release on the stable channel for
+  this game version, which are passed over too. After a check fetches the preselected projects'
+  releases, a preselected project whose stable check has no latest release is added there. The
+  next deliverable source is then preselected and its releases fetched, round by round (at most
+  one round per source). A source whose releases couldn't be fetched isn't ruled out. With no
+  source left, nothing is preselected, so Confirm all leaves the addon out.
 - Which sources are usable comes in as a `SourceChoice` (the user's order and the usable
   sources), so the rules stay pure. `check` derives it from its clients (`usable_sources`).
   `current_reviews`, which rebuilds reviews without checking, gets it from the settings

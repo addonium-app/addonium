@@ -37,9 +37,20 @@ fn rank(order: &[Source], source: Source) -> usize {
 /// highest-ordered one with a High or Certain match wins. Only when none is that sure does a
 /// Medium match get preselected, again by order (the UI asks the user to look at those one by
 /// one).
-fn preselect(proposals: &[Proposal], contested: &[Source]) -> (Option<Source>, Vec<Source>) {
-    let deliverable =
-        |p: &Proposal| !p.withheld && p.source_usable && !contested.contains(&p.source);
+///
+/// `no_release` sources are passed over too: their project has no release on the stable channel
+/// for this game version (#229).
+fn preselect(
+    proposals: &[Proposal],
+    contested: &[Source],
+    no_release: &[Source],
+) -> (Option<Source>, Vec<Source>) {
+    let deliverable = |p: &Proposal| {
+        !p.withheld
+            && p.source_usable
+            && !contested.contains(&p.source)
+            && !no_release.contains(&p.source)
+    };
     let tier = if proposals
         .iter()
         .any(|p| deliverable(p) && p.confidence >= Confidence::High)
@@ -129,7 +140,8 @@ fn choose(review: &mut AddonReview, sources: SourceChoice<'_>) {
     review
         .proposals
         .sort_by_key(|p| rank(sources.order, p.source));
-    let (preselected, withheld_above) = preselect(&review.proposals, &review.contested);
+    let (preselected, withheld_above) =
+        preselect(&review.proposals, &review.contested, &review.no_release);
     review.preselected = preselected;
     review.withheld_above = withheld_above;
 }
@@ -168,6 +180,7 @@ pub fn review(
         preselected: None,
         withheld_above: vec![],
         contested,
+        no_release: vec![],
         local: local_status(&found.local),
         confirmed: confirmed_source(mapping),
         update: None,
@@ -177,6 +190,23 @@ pub fn review(
     };
     choose(&mut review, sources);
     review
+}
+
+/// The preselected source, when its project has no release on the stable channel for this game
+/// version: the check found its releases, and none fits (#229). A source whose releases couldn't
+/// be fetched isn't ruled out.
+fn without_release(review: &AddonReview) -> Option<Source> {
+    let p = review.preselected_proposal()?;
+    review
+        .prepared_updates
+        .iter()
+        .any(|u| {
+            u.source == p.source
+                && u.project_id == p.project_id
+                && u.channel == Channel::Stable
+                && u.latest.is_none()
+        })
+        .then_some(p.source)
 }
 
 /// Reviews for every matched addon, with the game version's stored mappings.
@@ -243,6 +273,7 @@ pub fn current_reviews(
                 preselected: None,
                 withheld_above: vec![],
                 contested: vec![],
+                no_release: vec![],
                 local: LocalStatus::Unknown,
                 confirmed: confirmed_source(Some(mapping)),
                 update: None,
@@ -575,11 +606,49 @@ pub async fn check(
             }
         }
     };
-    let (more, release_failures) =
+    let (more, mut release_failures) =
         crate::updates::fetch_releases(clients, family, &wanted, &mut on_found).await;
     let mut releases = fetched.releases;
     releases.extend(more);
     attach_updates(&mut reviews, &matches, &prospective, &versions, &releases);
+    // A preselected project with no stable release for this game version couldn't update the
+    // addon: preselect the next source that can deliver it, and ask that one for releases too
+    // (#229). Each round rules out a source per addon, so it ends.
+    let mut prospective = prospective;
+    for _ in 0..order.len() {
+        let mut moved: Vec<String> = Vec::new();
+        for review in reviews.iter_mut().filter(|r| r.confirmed.is_none()) {
+            if let Some(source) = without_release(review) {
+                review.no_release.push(source);
+                choose(review, sources);
+                moved.push(review.addon.clone());
+            }
+        }
+        if moved.is_empty() {
+            break;
+        }
+        let next: Vec<Mapping> = prospective_mappings(game_folder, &reviews, mappings)
+            .into_iter()
+            .filter(|m| moved.contains(&m.addon) && !prospective.contains(m))
+            .collect();
+        let wanted: Vec<Mapping> = next
+            .iter()
+            .filter(|m| !releases.contains_key(&(m.source, m.project_id.clone())))
+            .cloned()
+            .collect();
+        prospective.extend(next);
+        let (more, failed) =
+            crate::updates::fetch_releases(clients, family, &wanted, &mut |_, _, _| {}).await;
+        releases.extend(more);
+        add_failures(&mut release_failures, failed);
+        for review in reviews.iter_mut().filter(|r| moved.contains(&r.addon)) {
+            attach_update(review, &matches, &prospective, &versions, &releases);
+            on_progress(CheckProgress {
+                review: review.clone(),
+                pending: false,
+            });
+        }
+    }
     // Matched after their releases arrived: announced as pending, so once more.
     for review in reviews
         .iter()
@@ -757,6 +826,61 @@ mod tests {
             matched_by: MatchedBy::User,
             confirmed,
         }
+    }
+
+    #[test]
+    fn a_project_without_a_release_here_is_passed_over() {
+        use addonium_core::{UpdateCheck, UpdateStatus};
+        let m = found(vec![
+            candidate(Source::Curseforge, "c", Confidence::High, false),
+            candidate(Source::Wago, "w", Confidence::High, false),
+        ]);
+        let mut r = review(&m, None, ALL);
+        assert_eq!(r.preselected, Some(Source::Curseforge));
+        assert_eq!(
+            without_release(&r),
+            None,
+            "no releases fetched yet: not ruled out"
+        );
+
+        let check = |source, id: &str, latest: bool| UpdateCheck {
+            source,
+            project_id: id.to_owned(),
+            channel: Channel::Stable,
+            latest: latest.then(|| addonium_core::LatestRelease {
+                version: "1.0".to_owned(),
+                released_ms: None,
+                channel: Channel::Stable,
+                withheld: false,
+            }),
+            status: UpdateStatus::Unknown,
+        };
+        r.prepared_updates = vec![check(Source::Curseforge, "c", false)];
+        assert_eq!(without_release(&r), Some(Source::Curseforge));
+        r.no_release.push(Source::Curseforge);
+        choose(&mut r, ALL);
+        assert_eq!(
+            r.preselected,
+            Some(Source::Wago),
+            "the next source with the addon"
+        );
+        assert!(r.withheld_above.is_empty());
+
+        r.prepared_updates.push(check(Source::Wago, "w", true));
+        assert_eq!(without_release(&r), None, "Wago has a release");
+
+        r.no_release.push(Source::Wago);
+        choose(&mut r, ALL);
+        assert_eq!(
+            r.preselected, None,
+            "no source can update it: left out of Confirm all"
+        );
+        assert!(!r.confirmable_in_bulk());
+
+        // Reloading keeps the choice.
+        let again = current_reviews(Some(std::slice::from_ref(&r)), &[], ALL);
+        assert_eq!(again[0].no_release, vec![Source::Curseforge, Source::Wago]);
+        assert_eq!(again[0].preselected, None);
     }
 
     #[test]
