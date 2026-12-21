@@ -96,6 +96,11 @@ The site you're reading is built with MkDocs (Material theme) from `/docs` and p
   runs from `main`, which the `github-pages` environment allows, and checks out the tag's docs.
 - **Build:** `mkdocs build --strict` with versions pinned in `docs/requirements.txt`. MkDocs stays on
   1.x because Material for MkDocs doesn't support MkDocs 2.
+- **Look:** `docs/stylesheets/brand.css` gives Material the brand colours, Space Grotesk headings
+  and addonium.app's dark header, in light and dark mode following the system (#231). The brand
+  lives in `assets/brand`, and `npm run brand` copies the docs' lockup and font into
+  `docs/assets/brand`. The website derives its styles from the same brand, so a brand change
+  means updating both; the docs skin stays in this repo, next to the docs it styles.
 - **Deploy:** `actions/upload-pages-artifact` + `actions/deploy-pages`. The Pages source is
   "GitHub Actions", so there's no `gh-pages` branch.
 - **Smoke test:** after each deploy the workflow fetches the home page, the developer guide and the

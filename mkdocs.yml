@@ -9,8 +9,24 @@ strict: true
 
 theme:
   name: material
-  logo: assets/brand/mark-symbol.svg
+  logo: assets/brand/lockup-dark.svg
   favicon: assets/brand/mark-symbol.svg
+  # Brand colours, set in stylesheets/brand.css; light or dark follows the system (#231).
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
   # System fonts: Material's default loads Roboto from Google, which would send every
   # visitor's IP address there (#139).
   font: false
@@ -20,6 +36,13 @@ theme:
     - navigation.top
     - search.suggest
     - content.code.copy
+
+extra_css:
+  - stylesheets/brand.css
+
+extra:
+  # The logo leads back to the website.
+  homepage: https://addonium.app
 
 markdown_extensions:
   - admonition
@@ -73,4 +96,6 @@ nav:
           - "0011 macOS builds on GitHub Actions": developers/adr/0011-macos-builds-on-github-actions.md
           - "0012 GitLab and Tukui sources": developers/adr/0012-gitlab-and-tukui-sources.md
           - "0013 Atomic addon installs": developers/adr/0013-atomic-addon-installs.md
+          - "0014 Keep the previous version for rollback": developers/adr/0014-keep-previous-version-for-rollback.md
+          - "0015 Write to WTF only on an explicit user action": developers/adr/0015-write-wtf-on-explicit-user-action.md
           - Template: developers/adr/template.md

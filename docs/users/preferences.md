@@ -5,6 +5,9 @@ on its own. **Nothing automatic is switched on unless you tick it.** You can cha
 later in Settings: update checks are under **General**, backups and the sync folder under
 **Backups & sync**.
 
+To open Settings, click **Settings** at the bottom of the sidebar, or choose
+**Addonium → Settings…** in the menu bar. The shortcut is **⌘,** (Command and comma).
+
 <!-- screenshot: the Preferences step of setup -->
 
 ## Addonium updates
@@ -46,21 +49,26 @@ for example after you went back to an older copy. Download the latest version fr
 ## Addon updates
 
 **Check for addon updates when Addonium starts** (off until you turn it on). Each time you open
-Addonium, it asks your sources whether your addons have new versions. Turned off, it only checks
-when you ask. Either way, updates are installed only when you say so.
+Addonium, it will ask your sources whether your addons have new versions. Turned off, it only
+checks when you ask. Either way, updates are installed only when you say so.
+
+!!! note "Not active yet"
+    Addonium saves this choice, but doesn't check at startup yet. Until it does, it checks only
+    when you click the check button in the **Addons** pane.
 
 ## Before launching
 
 **Check for addon updates before launching** (off until you turn it on, in **Settings →
 Launcher**). When you launch a game version, Addonium asks your sources about that game
 version's addons. The game starts right away; anything new is shown to you, never installed by
-itself.
+itself. Launching from Addonium is coming in a later version; you can set this now, and it takes
+effect then.
 
 ## Backups
 
 **Back up addon settings before changing addons** (on unless you turn it off). Your addon
 settings, such as your bars, your raid frames and your saved data, live in the game's `WTF`
-folder. Before Addonium installs, updates or removes addons, it copies that folder, so you can
+folder. Before Addonium updates, rolls back or removes addons, it copies that folder, so you can
 go back if something goes wrong. Choose how many backups to keep for each game version (3, 5,
 10 or 20). Older ones are removed.
 
@@ -75,11 +83,35 @@ Under the backups option you see the current location, with:
 Each backup holds only your addon *settings* (the `WTF` folder), usually a few megabytes. Addon
 files aren't copied, so large addons such as voice packs don't fill your disk. Each backup is one
 zip file named after when it was taken, in UTC (world time), for example
-`WTF-2026-12-20T15-58-44Z.zip`. Addonium never changes your `WTF` folder when it backs it up.
+`WTF-2026-12-20T15-58-44Z.zip`. Addonium never changes your `WTF` folder when it backs it up,
+only when you restore a backup.
 
 ### Restoring a backup
 
-Addonium can't restore a backup for you yet, but you can do it in Finder:
+If an update has messed up your settings, you can put a backup back in **Settings → Backups &
+sync**, under **Restore a backup**. Each game version's backups are listed, newest first, with
+when they were taken and their size.
+
+1. Quit World of Warcraft. The game saves your settings when it quits, so if it's still running
+   it would overwrite the restored ones.
+2. Choose **Restore…** next to the backup you want.
+3. Addonium reminds you to quit the game. Choose **Restore**.
+
+Before it restores anything, Addonium backs up the settings you have now, even if backups are
+turned off. If you change your mind, restore that newer backup. If anything goes wrong during the
+restore, your current settings stay exactly as they were.
+
+<!-- screenshot: Settings, Backups & sync, the Restore a backup list with the quit-the-game reminder -->
+
+If your `WTF` folder, or a folder inside it, is a link to a folder elsewhere (some players sync
+their settings with Dropbox this way), Addonium won't restore over it, because the link would be
+lost. Use the steps below instead.
+
+Backups can't be kept inside a `WTF` folder: choose a folder somewhere else.
+
+#### Restoring by hand
+
+You can also restore a backup yourself in Finder:
 
 1. Quit World of Warcraft.
 2. Under the backups option, choose **Show in Finder**. Open the folder for your game version,
@@ -88,8 +120,6 @@ Addonium can't restore a backup for you yet, but you can do it in Finder:
 4. In your game version's folder (for example `World of Warcraft/_retail_`), rename the current
    `WTF` folder to `WTF-old`. Keep it until you're happy with the restored settings.
 5. Move the unzipped `WTF` folder into your game version's folder, where the old one was.
-6. Start the game. If something looks wrong, quit, delete the restored `WTF` and rename `WTF-old`
-   back to `WTF`.
 
 <!-- screenshot: a backup folder in Finder with the zip files -->
 
@@ -101,9 +131,10 @@ troubleshooting; most players don't need it.
 
 ## Sync folder
 
-**Optional.** Choose a folder that Dropbox, OneDrive, iCloud Drive or a similar service keeps in
-sync. Addonium keeps a copy of your setup there: which addons you use, where they come from, and
-your choices. Another computer can then set itself up the same way.
+**Optional, not active yet.** Choose a folder that Dropbox, OneDrive, iCloud Drive or a similar
+service keeps in sync. Once sync arrives, Addonium will keep a copy of your setup there: which
+addons you use, where they come from, and your choices. Another computer can then set itself up
+the same way. You can choose the folder now; nothing is written to it yet.
 
 - It never contains your API keys or anything else secret.
 - Each computer writes its own file, so two computers never overwrite each other.
@@ -113,5 +144,6 @@ your choices. Another computer can then set itself up the same way.
   confirm first, and only ever removes this computer's own file, never other computers' files.
 
 !!! note "In development"
-    Backups are taken before updates. Automatic update checks and the sync folder are still
-    being built. Your choices are saved now, and each feature uses them as soon as it arrives.
+    Checking for addon updates when Addonium starts, checking before launching, and the sync
+    folder are still being built. Your choices are saved now, and each feature uses them as soon
+    as it arrives.

@@ -2,6 +2,7 @@
 // src-tauri. The data types come from ./bindings, generated from the Rust structs by ts-rs
 // (`cargo test`), so their shapes can't drift; CI fails if the bindings are stale.
 import { Channel, invoke } from '@tauri-apps/api/core'
+import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import type { AddonCheck } from './bindings/AddonCheck'
 import type { AddonFolder } from './bindings/AddonFolder'
 import type { AddonReview } from './bindings/AddonReview'
@@ -10,6 +11,7 @@ import type { AddonStatus } from './bindings/AddonStatus'
 import type { AllVersionsProgress } from './bindings/AllVersionsProgress'
 import type { AppInfo } from './bindings/AppInfo'
 import type { CheckProgress } from './bindings/CheckProgress'
+import type { GameBackups } from './bindings/GameBackups'
 import type { Channel as ReleaseChannel } from './bindings/Channel'
 import type { GameVersion } from './bindings/GameVersion'
 import type { GameVersionUpdates } from './bindings/GameVersionUpdates'
@@ -22,6 +24,8 @@ import type { LocalStatus } from './bindings/LocalStatus'
 import type { KeyRequirement } from './bindings/KeyRequirement'
 import type { KeyImport } from './bindings/KeyImport'
 import type { KeyImportReport } from './bindings/KeyImportReport'
+import type { ImportFailure } from './bindings/ImportFailure'
+import type { ImportSummary } from './bindings/ImportSummary'
 import type { KnownManager } from './bindings/KnownManager'
 import type { ManagerSummary } from './bindings/ManagerSummary'
 import type { OnboardingState } from './bindings/OnboardingState'
@@ -34,6 +38,7 @@ import type { UpdateBatch } from './bindings/UpdateBatch'
 import type { UpdateInfo } from './bindings/UpdateInfo'
 import type { UpdateProgress } from './bindings/UpdateProgress'
 import type { WowInstall } from './bindings/WowInstall'
+import type { WtfBackup } from './bindings/WtfBackup'
 
 export type {
   AddonCheck,
@@ -44,9 +49,12 @@ export type {
   AddonStatus,
   AllVersionsProgress,
   AppInfo,
+  GameBackups,
   GameVersion,
   GameVersionUpdates,
   GroupReason,
+  ImportFailure,
+  ImportSummary,
   InstalledAddon,
   InstalledRelease,
   InstallState,
@@ -68,6 +76,16 @@ export type {
   UpdateInfo,
   UpdateProgress,
   WowInstall,
+  WtfBackup,
+}
+
+/**
+ * Runs `handler` when the user chooses Addonium → Settings… (⌘,) in the native menu bar. The
+ * event name mirrors `menu::OPEN_SETTINGS_EVENT` in src-tauri. Resolves to a function that stops
+ * listening.
+ */
+export function onMenuSettings(handler: () => void): Promise<UnlistenFn> {
+  return listen('open-settings', handler)
 }
 
 export function getAppInfo(): Promise<AppInfo> {
@@ -371,6 +389,21 @@ export function revealBackupFolder(): Promise<void> {
   return invoke('reveal_backup_folder')
 }
 
+/** Each game version's `WTF` backups, newest first (game versions without any are left out). */
+export function wtfBackups(): Promise<GameBackups[]> {
+  return invoke<GameBackups[]>('wtf_backups')
+}
+
+/**
+ * Replaces a game version's `WTF` with one of its backups (by file name, as `wtfBackups` lists
+ * it), after backing up the current one. Resolves to where that backup went. Only call it after
+ * the user confirmed and was asked to quit the game. Rejects with a message to show; the current
+ * settings are then unchanged.
+ */
+export function restoreWtfBackup(folder: string, file: string): Promise<string | null> {
+  return invoke<string | null>('restore_wtf_backup', { folder, file })
+}
+
 /** Whether this Mac's file exists in the sync folder (false when none is chosen). */
 export function syncFileExists(): Promise<boolean> {
   return invoke<boolean>('sync_file_exists')
@@ -410,11 +443,11 @@ export function knownManagers(): Promise<KnownManager[]> {
 }
 
 /**
- * What other addon managers on this Mac know (empty if none is found). Looks in their data
- * folders: only call it after the user allowed it.
+ * What other addon managers on this Mac know (empty if none is found), and the ones found whose
+ * data couldn't be read. Looks in their data folders: only call it after the user allowed it.
  */
-export function importSummary(): Promise<ManagerSummary[]> {
-  return invoke<ManagerSummary[]>('import_summary')
+export function importSummary(): Promise<ImportSummary> {
+  return invoke<ImportSummary>('import_summary')
 }
 
 /** Whether matching may use other managers' records (null until chosen). */

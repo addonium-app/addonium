@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import FolderSearch from '@lucide/svelte/icons/folder-search'
+  import FileWarning from '@lucide/svelte/icons/file-warning'
   import History from '@lucide/svelte/icons/history'
   import LoaderCircle from '@lucide/svelte/icons/loader-circle'
   import SearchX from '@lucide/svelte/icons/search-x'
@@ -9,6 +10,7 @@
     importSummary,
     knownManagers,
     setUseImports,
+    type ImportFailure,
     type KnownManager,
     type ManagerSummary,
   } from './api'
@@ -25,6 +27,8 @@
   let phase = $state<Phase>('ask')
   let known = $state<KnownManager[]>([])
   let managers = $state<ManagerSummary[]>([])
+  /** Managers that were found but whose data couldn't be read (#221). */
+  let failures = $state<ImportFailure[]>([])
   let use = $state(true)
   let error = $state<string | null>(null)
 
@@ -44,7 +48,9 @@
     phase = 'looking'
     error = null
     try {
-      managers = await importSummary()
+      const summary = await importSummary()
+      managers = summary.managers
+      failures = summary.failures
       if (managers.length > 0) {
         // Using local records makes no network call; propose it, saved as a visible choice.
         use = true
@@ -106,43 +112,62 @@
       <p class="error" role="alert">Couldn’t look for other addon managers. Try again.</p>
     {/if}
   </div>
-{:else if managers.length === 0}
+{:else if managers.length === 0 && failures.length === 0}
   <EmptyState
     icon={SearchX}
     title="No other addon managers found"
     text={`Addonium looked for ${knownNames || 'other addon managers'} and found nothing to import. Continue to the next step.`}
   />
 {:else}
-  <div class="managers">
-    {#each managers as m (m.name)}
-      <section class="manager">
-        <span class="art" aria-hidden="true"><History size={22} /></span>
-        <div>
-          <h3>{m.name}</h3>
-          <p>
-            Knows where {m.addons} of your addons came from, in {m.gameVersions} game version{m.gameVersions ===
-            1
-              ? ''
-              : 's'}.
-          </p>
-          {#if breakdown(m)}<p class="muted">{breakdown(m)}</p>{/if}
-        </div>
-      </section>
-    {/each}
-  </div>
+  {#if failures.length > 0}
+    <div class="managers">
+      {#each failures as f (f.manager)}
+        <section class="manager failed">
+          <span class="art" aria-hidden="true"><FileWarning size={22} /></span>
+          <div>
+            <h3>Couldn’t read {f.manager}</h3>
+            <p>{f.reason}</p>
+            <p class="muted">{f.advice}</p>
+          </div>
+        </section>
+      {/each}
+    </div>
+    {#if managers.length === 0}
+      <p class="note">Nothing else was found to import. Continue to the next step.</p>
+    {/if}
+  {/if}
+  {#if managers.length > 0}
+    <div class="managers">
+      {#each managers as m (m.name)}
+        <section class="manager">
+          <span class="art" aria-hidden="true"><History size={22} /></span>
+          <div>
+            <h3>{m.name}</h3>
+            <p>
+              Knows where {m.addons} of your addons came from, in {m.gameVersions} game version{m.gameVersions ===
+              1
+                ? ''
+                : 's'}.
+            </p>
+            {#if breakdown(m)}<p class="muted">{breakdown(m)}</p>{/if}
+          </div>
+        </section>
+      {/each}
+    </div>
 
-  <label class="toggle">
-    <input type="checkbox" checked={use} onchange={(e) => change(e.currentTarget.checked)} />
-    Use these records to recognise my addons
-  </label>
-  <p class="note">
-    Addonium only reads the list of your addons and where each came from. It changes nothing in
-    {managers.length === 1 ? managers[0]?.name : 'those apps'}, and never reads their other settings
-    (such as your keys). With these records, Addonium can tell exactly which addon each folder is,
-    even for builds it couldn’t recognise from the files alone.
-  </p>
+    <label class="toggle">
+      <input type="checkbox" checked={use} onchange={(e) => change(e.currentTarget.checked)} />
+      Use these records to recognise my addons
+    </label>
+    <p class="note">
+      Addonium only reads the list of your addons and where each came from. It changes nothing in
+      {managers.length === 1 ? managers[0]?.name : 'those apps'}, and never reads their other
+      settings (such as your keys). With these records, Addonium can tell exactly which addon each
+      folder is, even for builds it couldn’t recognise from the files alone.
+    </p>
 
-  {#if error}<p class="error" role="alert">{error}</p>{/if}
+    {#if error}<p class="error" role="alert">{error}</p>{/if}
+  {/if}
 {/if}
 
 <style>
@@ -162,6 +187,11 @@
     border-radius: 10px;
     border: 1px solid var(--border);
     background: var(--surface);
+  }
+
+  .failed .art {
+    background: color-mix(in srgb, #c0392b 14%, transparent);
+    color: #c0392b;
   }
 
   .art {

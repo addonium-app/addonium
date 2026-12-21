@@ -15,7 +15,9 @@
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-use addonium_core::{Confidence, InstalledAddon, MatchedBy, Source, SourceIdList};
+use addonium_core::{
+    Confidence, DEFAULT_SOURCE_ORDER, InstalledAddon, MatchedBy, Source, SourceIdList,
+};
 use addonium_sources::curseforge::{Curseforge, FingerprintHit, FolderFingerprint};
 use addonium_sources::github::Github;
 use addonium_sources::tukui::Tukui;
@@ -155,6 +157,10 @@ pub struct AddonMatch {
     /// Source repositories listed by withheld projects: where the same addon may be available
     /// (GitHub, #92).
     pub source_code_hints: Vec<String>,
+    /// Projects that equally strong evidence names on one source, such as two managers' records
+    /// naming different GitHub repositories (#218): demoted to [`Confidence::Medium`], all of
+    /// them proposed, for the user to pick from. By source, in candidate order.
+    pub contested: Vec<(Source, String)>,
 }
 
 impl AddonMatch {
@@ -167,14 +173,30 @@ impl AddonMatch {
     }
 
     /// The best candidate per source, at least [`Confidence::Medium`]: what to propose as
-    /// mappings for the user to confirm.
+    /// mappings for the user to confirm. On a [contested](Self::contested) source, every
+    /// contested project instead.
     #[must_use]
     pub fn proposals(&self) -> Vec<&Candidate> {
         let mut seen = HashSet::new();
         self.candidates
             .iter()
-            .filter(|c| c.confidence >= Confidence::Medium && seen.insert(c.source))
+            .filter(|c| c.confidence >= Confidence::Medium)
+            .filter(|c| {
+                if self.is_contested(c.source) {
+                    self.contested
+                        .iter()
+                        .any(|(s, id)| *s == c.source && *id == c.project.id)
+                } else {
+                    seen.insert(c.source)
+                }
+            })
             .collect()
+    }
+
+    /// Whether equally strong evidence names more than one project on `source`.
+    #[must_use]
+    pub fn is_contested(&self, source: Source) -> bool {
+        self.contested.iter().any(|(s, _)| *s == source)
     }
 
     /// Whether a name search could help: nothing confident, or every confident candidate is
@@ -681,6 +703,15 @@ fn decide_one(addon: &AddonInput, ev: &Evidence, order: &[Source]) -> AddonMatch
     // One entry per project: the strongest evidence wins.
     let mut seen = HashSet::new();
     candidates.retain(|c| seen.insert((c.source, c.project.id.clone())));
+    let contested = contest(&mut candidates);
+    if !contested.is_empty() {
+        candidates.sort_by(|a, b| {
+            b.confidence
+                .cmp(&a.confidence)
+                .then(rank(a.source).cmp(&rank(b.source)))
+                .then(a.project.name.cmp(&b.project.name))
+        });
+    }
 
     let source_code_hints = candidates
         .iter()
@@ -692,7 +723,34 @@ fn decide_one(addon: &AddonInput, ev: &Evidence, order: &[Source]) -> AddonMatch
         candidates,
         local,
         source_code_hints,
+        contested,
     }
+}
+
+/// Demotes equally strong, conflicting evidence on one source to [`Confidence::Medium`] (#218):
+/// two or more projects at High on a source without a Certain one, such as two managers'
+/// records naming different repositories. Returns those projects. `candidates` hold one entry
+/// per project.
+fn contest(candidates: &mut [Candidate]) -> Vec<(Source, String)> {
+    let mut contested = Vec::new();
+    for source in DEFAULT_SOURCE_ORDER {
+        let on_source = || candidates.iter().filter(|c| c.source == source);
+        let high = on_source()
+            .filter(|c| c.confidence == Confidence::High)
+            .count();
+        let settled = on_source().any(|c| c.confidence == Confidence::Certain);
+        if high < 2 || settled {
+            continue;
+        }
+        for c in candidates
+            .iter_mut()
+            .filter(|c| c.source == source && c.confidence == Confidence::High)
+        {
+            c.confidence = Confidence::Medium;
+            contested.push((source, c.project.id.clone()));
+        }
+    }
+    contested
 }
 
 /// Turns evidence into a match per addon, in input order.
@@ -1526,6 +1584,126 @@ mod tests {
         );
     }
 
+    fn named_record(
+        manager: crate::import::Manager,
+        source: Source,
+        id: &str,
+    ) -> crate::import::ImportedRecord {
+        crate::import::ImportedRecord {
+            manager,
+            game_dir: None,
+            name: "Cooldowns".into(),
+            folders: vec!["Cooldowns".into()],
+            installed_version: None,
+            ids: vec![(source, id.to_owned())],
+            url: None,
+            channel: Channel::Stable,
+        }
+    }
+
+    /// Two managers name different projects on one source, as strongly (#218): both are
+    /// proposed, below High, so the user picks.
+    #[test]
+    fn conflicting_records_on_one_source_are_all_proposed_and_contested() {
+        use crate::import::Manager;
+        let mut a = addon(&[("Cooldowns", None)], "Cooldowns");
+        a.ids.wowinterface = Some("20".into());
+        let mut ev = Evidence {
+            imported: vec![
+                named_record(Manager::Wowup, Source::Github, "old/cooldowns"),
+                named_record(Manager::Instawow, Source::Github, "fork/cooldowns"),
+            ],
+            ..Evidence::default()
+        };
+        ev.wowi_projects.insert(
+            "20".into(),
+            project(Source::Wowinterface, "20", "Cooldowns"),
+        );
+        let m = &decide(&[a], &ev, &ORDER)[0];
+        assert_eq!(
+            summary(m),
+            vec![
+                (
+                    Source::Wowinterface,
+                    "20".into(),
+                    MatchedBy::TocId,
+                    Confidence::High
+                ),
+                (
+                    Source::Github,
+                    "old/cooldowns".into(),
+                    MatchedBy::Imported,
+                    Confidence::Medium
+                ),
+                (
+                    Source::Github,
+                    "fork/cooldowns".into(),
+                    MatchedBy::Imported,
+                    Confidence::Medium
+                ),
+            ],
+            "the uncontested source keeps its confidence"
+        );
+        assert!(m.is_contested(Source::Github));
+        assert!(!m.is_contested(Source::Wowinterface));
+        let proposed: Vec<(Source, &str)> = m
+            .proposals()
+            .iter()
+            .map(|c| (c.source, c.project.id.as_str()))
+            .collect();
+        assert_eq!(
+            proposed,
+            vec![
+                (Source::Wowinterface, "20"),
+                (Source::Github, "old/cooldowns"),
+                (Source::Github, "fork/cooldowns"),
+            ],
+            "both GitHub projects are proposed"
+        );
+
+        // The same project from both managers is no conflict.
+        let a = addon(&[("Cooldowns", None)], "Cooldowns");
+        let ev = Evidence {
+            imported: vec![
+                named_record(Manager::Wowup, Source::Github, "old/cooldowns"),
+                named_record(Manager::Instawow, Source::Github, "old/cooldowns"),
+            ],
+            ..Evidence::default()
+        };
+        let m = &decide(&[a], &ev, &ORDER)[0];
+        assert!(m.contested.is_empty());
+        assert_eq!(m.proposals().len(), 1);
+        assert_eq!(m.proposals()[0].confidence, Confidence::High);
+    }
+
+    /// Files that are exactly one project's release settle a conflict on that source.
+    #[test]
+    fn a_certain_match_settles_conflicting_records() {
+        use crate::import::Manager;
+        let a = addon(&[("Cooldowns", Some(7))], "Cooldowns");
+        let r = release("10", "100", &[("Cooldowns", 7)]);
+        let mut ev = Evidence {
+            cf_hits: vec![hit("Cooldowns", 7, &r)],
+            imported: vec![
+                named_record(Manager::Wowup, Source::Curseforge, "11"),
+                named_record(Manager::CurseforgeApp, Source::Curseforge, "12"),
+            ],
+            ..Evidence::default()
+        };
+        with_cf(&mut ev, "10", "Cooldowns");
+        with_cf(&mut ev, "11", "Cooldowns Classic");
+        with_cf(&mut ev, "12", "Cooldowns Old");
+        let m = &decide(&[a], &ev, &ORDER)[0];
+        assert!(m.contested.is_empty());
+        assert_eq!(m.candidates[0].confidence, Confidence::Certain);
+        let proposed: Vec<&str> = m
+            .proposals()
+            .iter()
+            .map(|c| c.project.id.as_str())
+            .collect();
+        assert_eq!(proposed, vec!["10"], "one proposal per source again");
+    }
+
     fn wago_hit(folder: &str, project_id: &str, release_id: &str) -> WagoHit {
         WagoHit {
             folder: folder.to_owned(),
@@ -1697,6 +1875,7 @@ mod flow {
             input,
             toc_version: toc_version.map(str::to_owned),
             unchanged_since_install: false,
+            matches_installed_record: false,
         }
     }
 
@@ -1874,14 +2053,17 @@ mod flow {
             wowinterface: Some(Wowinterface::with_base_url(&wowi.uri()).expect("wowi")),
             wago: None,
         };
-        let addons = [checked(
-            input(
-                "ExampleMapPins",
-                &[("ExampleMapPins", None), ("ExampleMapPins_Data", None)],
-                SourceIdList::default(),
-            ),
-            Some("r1-old"),
-        )];
+        let pins = |as_recorded: bool| crate::CheckAddon {
+            matches_installed_record: as_recorded,
+            ..checked(
+                input(
+                    "ExampleMapPins",
+                    &[("ExampleMapPins", None), ("ExampleMapPins_Data", None)],
+                    SourceIdList::default(),
+                ),
+                Some("r1-old"),
+            )
+        };
         let mapping = addonium_core::Mapping {
             game_folder: "_retail_".into(),
             addon: "ExampleMapPins".into(),
@@ -1904,15 +2086,16 @@ mod flow {
             previous_release_id: None,
             previous_version: None,
         };
-        let status = |installed: Vec<addonium_core::InstalledRelease>| {
-            let (clients, addons, mapping) = (&clients, &addons, &mapping);
+        let review = |installed: Vec<addonium_core::InstalledRelease>, as_recorded: bool| {
+            let (clients, mapping) = (&clients, &mapping);
+            let addons = [pins(as_recorded)];
             async move {
                 let run = crate::check(
                     clients,
                     crate::CheckScope {
                         game_folder: "_retail_",
                         family: ClientFamily::Retail,
-                        addons,
+                        addons: &addons,
                         imported: &[],
                         order: &addonium_core::DEFAULT_SOURCE_ORDER,
                         mappings: std::slice::from_ref(mapping),
@@ -1922,22 +2105,44 @@ mod flow {
                     &|_| {},
                 )
                 .await;
-                run.reviews[0].update.as_ref().map(|u| u.status)
+                let r = run.reviews.into_iter().next().expect("one review");
+                (r.local, r.update.map(|u| u.status))
             }
         };
         assert_eq!(
-            status(vec![]).await,
-            Some(addonium_core::UpdateStatus::UpdateAvailable),
+            review(vec![], false).await,
+            (
+                addonium_core::LocalStatus::Unknown,
+                Some(addonium_core::UpdateStatus::UpdateAvailable)
+            ),
             "by version text alone"
         );
         assert_eq!(
-            status(vec![record("r1-old")]).await,
-            Some(addonium_core::UpdateStatus::UpToDate)
+            review(vec![record("r1-old")], true).await,
+            (
+                addonium_core::LocalStatus::Release {
+                    source: Source::Wowinterface,
+                    version: "2.4.0".into()
+                },
+                Some(addonium_core::UpdateStatus::UpToDate)
+            ),
+            "untouched since the install: the record names the release"
         );
         assert_eq!(
-            status(vec![record("changed since")]).await,
-            Some(addonium_core::UpdateStatus::UpdateAvailable),
-            "the files changed since the install: the record no longer counts"
+            review(vec![record("r1-old")], false).await,
+            (
+                addonium_core::LocalStatus::ModifiedLocally,
+                Some(addonium_core::UpdateStatus::Unknown)
+            ),
+            "the same TOC version, but the files changed since the install (#215)"
+        );
+        assert_eq!(
+            review(vec![record("changed since")], false).await,
+            (
+                addonium_core::LocalStatus::Unknown,
+                Some(addonium_core::UpdateStatus::UpdateAvailable)
+            ),
+            "another TOC version: the record no longer counts, so by version text"
         );
     }
 
@@ -2119,6 +2324,7 @@ mod flow {
         };
         let untouched = crate::CheckAddon {
             unchanged_since_install: true,
+            matches_installed_record: true,
             ..checked(timers(None), Some("1.9.0"))
         };
         let run = check_one(&cf_only(&server), untouched, std::slice::from_ref(&record)).await;
@@ -2155,6 +2361,7 @@ mod flow {
         let addons = [
             crate::CheckAddon {
                 unchanged_since_install: true,
+                matches_installed_record: true,
                 ..checked(root(None), Some("2.0.0"))
             },
             checked(

@@ -119,6 +119,31 @@ pub struct ManagerSummary {
     pub wowinterface: u32,
 }
 
+/// Another addon manager that was found but whose records couldn't be read (#221). Written for
+/// players: no file paths, no raw error text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct ImportFailure {
+    /// The manager's name, for example "instawow".
+    pub manager: String,
+    /// What went wrong, in plain words.
+    pub reason: String,
+    /// What the player can do about it.
+    pub advice: String,
+}
+
+/// What setup's import step found (#105, #221).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct ImportSummary {
+    /// Managers with records Addonium can use.
+    pub managers: Vec<ManagerSummary>,
+    /// Managers that were found but couldn't be read.
+    pub failures: Vec<ImportFailure>,
+}
+
 /// An addon manager whose records Addonium can import, and where it would look for them. Shown
 /// before the user allows looking (#129); building it reads nothing from disk.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

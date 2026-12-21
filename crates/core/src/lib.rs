@@ -12,6 +12,7 @@
 use serde::Serialize;
 
 mod addon;
+mod backups;
 mod game;
 mod hash_cache;
 mod installed;
@@ -25,7 +26,11 @@ pub use addon::{
     AddonFolder, AddonScan, AddonStatus, GroupReason, InstalledAddon, InterfaceStatus, Source,
     SourceIdList, SourceLink,
 };
-pub use game::{GameVersion, InstallState, WowInstall, launcher_games};
+pub use backups::{GameBackups, WtfBackup};
+pub use game::{
+    DuplicateGameVersions, GameVersion, IgnoredGameVersion, InstallState, WowInstall,
+    check_new_install, launcher_games, set_aside_duplicates,
+};
 pub use hash_cache::{CachedHashes, FolderSignature};
 pub use installed::InstalledRelease;
 pub use mapping::{Channel, Confidence, DEFAULT_SOURCE_ORDER, Mapping, MatchedBy};
@@ -35,8 +40,8 @@ pub use review::{
     UpdateCheck, UpdateFailure, UpdateProgress, UpdateStatus,
 };
 pub use setup::{
-    BACKUPS_KEEP, KeyImport, KeyImportOutcome, KeyImportReport, KeyRequirement, KnownManager,
-    ManagerSummary, OnboardingState, Preferences, SourceState,
+    BACKUPS_KEEP, ImportFailure, ImportSummary, KeyImport, KeyImportOutcome, KeyImportReport,
+    KeyRequirement, KnownManager, ManagerSummary, OnboardingState, Preferences, SourceState,
 };
 pub use store::{SOURCE_ORDER, SOURCES_ENABLED, Store, StoreError};
 pub use sync::{remove_sync_file, sync_file_name};

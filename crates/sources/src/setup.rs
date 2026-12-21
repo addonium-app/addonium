@@ -112,6 +112,21 @@ pub fn states(store: &Store) -> Result<Vec<SourceState>, SetupError> {
         .collect()
 }
 
+/// The sources Addonium can use now, in the user's order: turned on, available, and with a key
+/// where one is needed. The same sources the matching clients are built for, read from the
+/// settings alone (no Keychain access), so reviews shown without a check agree with it (#219).
+///
+/// # Errors
+///
+/// When the settings can't be read.
+pub fn usable_sources(store: &Store) -> Result<Vec<Source>, SetupError> {
+    Ok(states(store)?
+        .into_iter()
+        .filter(|s| s.enabled)
+        .map(|s| s.source)
+        .collect())
+}
+
 /// Checks a pasted key and verifies it with its source. Network: one request to that source.
 ///
 /// # Errors
@@ -413,6 +428,28 @@ mod tests {
         assert_eq!(
             state_of(&states(&store).expect("states"), Source::Wago),
             (Source::Wago, false, false)
+        );
+    }
+
+    #[test]
+    fn usable_sources_are_on_and_have_a_key_where_needed() {
+        let store = Store::open_in_memory().expect("store");
+        let secrets = MemoryStore::default();
+        set_enabled(&store, Source::Github, true).expect("no token needed");
+        set_enabled(&store, Source::Wowinterface, true).expect("no key needed");
+        save_key(&store, &secrets, Source::Wago, &Secret::new("wago-key-123")).expect("save");
+        assert_eq!(
+            usable_sources(&store).expect("read"),
+            vec![Source::Wago, Source::Wowinterface, Source::Github],
+            "in the user's order"
+        );
+        // Turned on in the settings, but its key is gone.
+        store
+            .set_source_has_key(Source::Wago, false)
+            .expect("forget");
+        assert_eq!(
+            usable_sources(&store).expect("read"),
+            vec![Source::Wowinterface, Source::Github]
         );
     }
 
