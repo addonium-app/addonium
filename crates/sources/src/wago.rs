@@ -209,10 +209,17 @@ fn query(pairs: &[(&str, &str)]) -> String {
     out.finish()
 }
 
-/// Wago IDs are short alphanumeric strings; anything else can't exist.
+/// Wago IDs are short alphanumeric strings, and slugs (which the same endpoint accepts, and other
+/// managers record, #201) add `-` and `_`. Anything else can't exist, and never reaches a URL.
 fn clean_id(id: &str) -> Result<&str, SourceError> {
     let id = id.trim();
-    if id.is_empty() || id.len() > 64 || !id.bytes().all(|b| b.is_ascii_alphanumeric()) {
+    if id.is_empty()
+        || id.len() > 64
+        || !id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        || !id.bytes().any(|b| b.is_ascii_alphanumeric())
+    {
         return Err(SourceError::NotFound);
     }
     Ok(id)
@@ -553,8 +560,26 @@ mod tests {
         assert_eq!(game_type(ClientFamily::Forever), Some("forever"));
         assert_eq!(game_type(ClientFamily::Cata), None);
         assert!(clean_id("baNDDpNo").is_ok());
-        assert_eq!(clean_id("../x"), Err(SourceError::NotFound));
-        assert_eq!(clean_id(""), Err(SourceError::NotFound));
+        assert_eq!(clean_id(" deadly-boss_mods "), Ok("deadly-boss_mods"));
+        for hostile in [
+            "../x",
+            "",
+            "-",
+            "a/b",
+            "..",
+            "a.b",
+            "a?b=1",
+            "a#b",
+            "a%2Fb",
+            "a b",
+            "a\\b",
+            "a\nb",
+            "caf\u{e9}",
+            "x@evil.example",
+        ] {
+            assert_eq!(clean_id(hostile), Err(SourceError::NotFound), "{hostile:?}");
+        }
+        assert_eq!(clean_id(&"a".repeat(65)), Err(SourceError::NotFound));
     }
 
     #[tokio::test]

@@ -176,6 +176,20 @@ fn all_addons_dirs() -> Result<Vec<std::path::PathBuf>, String> {
         .collect())
 }
 
+/// Every game version folder that discovery finds (`…/World of Warcraft/_retail_`).
+fn all_game_dirs() -> Result<Vec<std::path::PathBuf>, String> {
+    Ok(discover_all()?
+        .into_iter()
+        .flat_map(|install| {
+            let root = std::path::PathBuf::from(&install.root);
+            install
+                .game_versions
+                .into_iter()
+                .map(move |g| root.join(g.folder))
+        })
+        .collect())
+}
+
 /// Turns keeping previous versions for rolling back on or off for a source (#177). Turning it
 /// off deletes that source's kept copies in every game version: they're Addonium's own copies,
 /// and the installed addons aren't touched.
@@ -633,14 +647,16 @@ fn known_managers() -> Vec<addonium_core::KnownManager> {
 
 /// What other addon managers on this Mac know (read-only; only their addon lists and install
 /// locations are read, never their other settings). Looks only because the user allowed it in
-/// setup (#129).
+/// setup (#129): in the managers' data folders, and in each game version folder for managers
+/// that keep their records there (CurseBreaker).
 #[tauri::command]
 async fn import_summary(app: AppHandle) -> Result<addonium_core::ImportSummary, String> {
     let home = app.path().home_dir().map_err(|e| e.to_string())?;
     blocking(move || {
         let mut out = Vec::new();
         let mut failures = Vec::new();
-        for found in addonium_matching::import::detect(&home) {
+        let game_dirs = all_game_dirs()?;
+        for found in addonium_matching::import::detect(&home, &game_dirs) {
             let records = match addonium_matching::import::read(&found) {
                 Ok(records) => records,
                 Err(e) => {
@@ -652,7 +668,13 @@ async fn import_summary(app: AppHandle) -> Result<addonium_core::ImportSummary, 
                 u32::try_from(
                     records
                         .iter()
-                        .filter(|r| r.ids.first().is_some_and(|(src, _)| *src == s))
+                        .filter(|r| {
+                            r.ids
+                                .iter()
+                                .chain(&r.slugs)
+                                .next()
+                                .is_some_and(|(src, _)| *src == s)
+                        })
                         .count(),
                 )
                 .unwrap_or(u32::MAX)
