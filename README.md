@@ -53,8 +53,11 @@ a signed and notarized `.dmg` for Apple Silicon Macs.
 - **Addonium's own updates:** an optional check, chosen during setup. Installing always waits for
   you.
 
-**Coming next:** search and install, changelogs, installing missing libraries, GitLab Releases,
-the launcher (Battle.net and patch status), news and the sync folder.
+**Coming next:** 0.1.5 makes the addon lifecycle as solid as possible: search, browse and install
+new addons, changelogs, installing missing libraries, and choosing which game versions are
+checked at startup. 0.1.6 brings syncing between computers and more importers. The launcher
+(Battle.net and patch status) and news follow. See the
+[roadmap](https://docs.addonium.app/developers/roadmap/).
 
 ## Why
 

@@ -25,13 +25,13 @@ workspace of small crates. The Tauri crate only wires commands to them.
 
 | Crate (package) | Responsibility | Milestone |
 |---|---|---|
-| `addonium-core` | Domain types, local SQLite state, sync snapshots | M0 (stub), M1–M3, M6 |
+| `addonium-core` | Domain types, local SQLite state, sync snapshots | M0 (stub), M1–M3, Sync and importers |
 | `addonium-toc` | TOC parsing (encodings, flavour-specific TOCs) and multi-folder grouping | M1 |
 | `addonium-sources` | One client per source behind a common trait; rate limiting, redaction | M2 |
 | `addonium-matching` | TOC IDs → fingerprints → name search, with confidence | M2 |
 | `addonium-install` | Download, verify, atomic swap, rollback, WTF backup rotation and restore | M3 |
-| `addonium-launcher` | Battle.net `--exec`, Agent client behind a trait, watchdog | M4 |
-| `addonium-news` | Feed fetching and normalisation (excerpts only) | M5 |
+| `addonium-launcher` | Battle.net `--exec`, Agent client behind a trait, watchdog | Launcher |
+| `addonium-news` | Feed fetching and normalisation (excerpts only) | News |
 | `addonium-svparse` | SavedVariables parsing as data, never executed | post-v1 |
 | `addonium` (`src-tauri`) | Tauri commands: validate input, call a crate, map errors | all |
 

@@ -69,7 +69,7 @@ Tauri commands must stay thin: validate input, call a crate, map errors. All log
 The repository is `addonium-app/addonium` on GitHub; `gh` is already authenticated. Use `gh` for all tracking — do not ask the maintainer to create issues by hand.
 
 - **The repo is public.** Everything written in issues, PRs, commits and comments is world-readable: no secrets, private hostnames, internal infrastructure details or personal data.
-- **Milestones** mirror `docs/developers/roadmap.md` (M0…M6, then Backlog). `gh` has no milestone subcommand: list and create them with `gh api repos/addonium-app/addonium/milestones`. Create any that are missing at the start of work.
+- **Milestones** mirror `docs/developers/roadmap.md`: M0…M3, then milestones named after their feature set (Addon lifecycle, Sync and importers, Launcher, News) in the order the roadmap lists them, then Backlog. `gh` has no milestone subcommand: list and create them with `gh api repos/addonium-app/addonium/milestones`. Create any that are missing at the start of work.
 - **Issues:** before starting a piece of work, find or create its issue (`gh issue create --milestone … --label …`) with a short description, acceptance criteria as a checklist, milestone, and labels.
 - **Labels (scoped, one colour per scope):** `type:feature|bug|chore|docs|spike`, `area:ui|core|sources|matching|install|launcher|news|sync|ci|docs`, `prio:high|medium|low`. Don't add labels outside these scopes without asking.
 - Keep issues current: tick checklist items as you go, comment on notable decisions, close via PR.
