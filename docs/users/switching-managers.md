@@ -17,6 +17,10 @@ and, for the Wago App, the small `.wago` files it leaves in your addon folders.
 - If it finds another manager's data, you see a summary of what it knows, for example *70 addons
   in 3 game versions · 55 from Wago · 22 from CurseForge*, and **Use these records to recognise
   my addons**, ticked unless you untick it.
+- If it finds a manager but can't read its data, it says *Couldn't read* and the manager's name,
+  with the reason and what you can do. For example, if instawow's database is a newer version
+  than Addonium understands, update Addonium. Until then, confirm where each of those addons
+  comes from yourself in the **Addons** pane (see [Your addons](your-addons.md)).
 - If it finds nothing, it says *No other addon managers found*. Just continue.
 - Never used another manager? Click **Skip**. Addonium doesn't look, and doesn't use any records.
 
@@ -37,7 +41,14 @@ and, for the Wago App, the small `.wago` files it leaves in your addon folders.
 - It **changes nothing** in the other manager, and leaves your addon files and game settings as
   they are. You can keep using the other manager, or remove it, as you like.
 - Records whose folders are no longer installed aren't used.
-- Addons from Tukui (ElvUI, Tukui) are skipped for now: Addonium can't use Tukui yet.
+- Addons from Tukui (ElvUI, Tukui) are recognised too, from WowUp and instawow records.
+
+## When a check can't read another manager
+
+If you chose to use another manager's records, every addon check reads them again. If they can't
+be read any more, for example after the other manager updated and changed how it stores them, the
+check still runs, and a message says which manager it is, why, and what to do. Addons that only
+that manager's records could identify then need you to confirm where they come from.
 
 Addonium still asks you to confirm each match before managing an addon, and updates go through
 the usual update steps. If you'd rather the other manager keep looking after some addons, mark

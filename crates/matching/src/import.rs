@@ -19,7 +19,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use addonium_core::{Channel, Source};
+use addonium_core::{Channel, ImportFailure, Source};
 use serde::Deserialize;
 use thiserror::Error;
 
@@ -152,6 +152,67 @@ pub enum ImportError {
     TooLarge { file: String },
     #[error("{file} isn't in the expected format: {detail}")]
     Format { file: String, detail: String },
+    #[error(
+        "{file} is database version {found}; this version of Addonium reads version {supported}"
+    )]
+    UnsupportedVersion {
+        file: String,
+        found: i64,
+        supported: i64,
+    },
+}
+
+/// Explains why a manager's records couldn't be read, for players (#221). Leaves out file paths
+/// and raw error text; the [`ImportError`] itself keeps them for logs and tests.
+#[must_use]
+pub fn explain(manager: Manager, error: &ImportError) -> ImportFailure {
+    let name = manager.display_name();
+    let by_hand = "confirm where each addon comes from yourself in the Addons pane";
+    let (reason, advice) = match error {
+        ImportError::Read { source, .. }
+            if source.kind() == std::io::ErrorKind::PermissionDenied =>
+        {
+            (
+                format!("Addonium isn\u{2019}t allowed to open {name}\u{2019}s files."),
+                format!(
+                    "Check that your user account can open {name}\u{2019}s folder and try again, or \
+                 {by_hand}."
+                ),
+            )
+        }
+        ImportError::Read { .. } => (
+            format!("Addonium couldn\u{2019}t open {name}\u{2019}s files."),
+            format!("Quit {name} and try again, or {by_hand}."),
+        ),
+        ImportError::TooLarge { .. } => (
+            format!(
+                "{name}\u{2019}s files are much larger than expected, so Addonium didn\u{2019}t read them."
+            ),
+            format!("You can still {by_hand}."),
+        ),
+        ImportError::Format { .. } => (
+            format!(
+                "{name}\u{2019}s files aren\u{2019}t in a form Addonium understands. {name} may \
+                 have changed how it stores them, or they may be damaged."
+            ),
+            format!("Update Addonium, or {by_hand}."),
+        ),
+        ImportError::UnsupportedVersion {
+            found, supported, ..
+        } if found > supported => (
+            format!("{name}\u{2019}s database is a newer version than Addonium understands."),
+            format!("Update Addonium, or {by_hand}."),
+        ),
+        ImportError::UnsupportedVersion { .. } => (
+            format!("{name}\u{2019}s database is an older version than Addonium understands."),
+            format!("Update {name} and open it once, or {by_hand}."),
+        ),
+    };
+    ImportFailure {
+        manager: name.to_owned(),
+        reason,
+        advice,
+    }
 }
 
 /// One addon as another manager recorded it.
@@ -488,9 +549,11 @@ fn read_instawow_db(
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .map_err(|e| format(e.to_string()))?;
     if version != INSTAWOW_DB_VERSION {
-        return Err(format(format!(
-            "database version {version}; this version of Addonium reads version {INSTAWOW_DB_VERSION}"
-        )));
+        return Err(ImportError::UnsupportedVersion {
+            file: file.clone(),
+            found: version,
+            supported: INSTAWOW_DB_VERSION,
+        });
     }
     let mut packages = conn
         .prepare(
@@ -1300,6 +1363,75 @@ mod tests {
         };
         let err = read(&found).expect_err("refused");
         assert!(err.to_string().contains("database version 2"), "{err}");
+        let failure = explain(Manager::Instawow, &err);
+        assert_eq!(failure.manager, "instawow");
+        assert_eq!(
+            failure.reason,
+            "instawow\u{2019}s database is a newer version than Addonium understands."
+        );
+        assert!(
+            failure.advice.starts_with("Update Addonium, or "),
+            "{failure:?}"
+        );
+    }
+
+    #[test]
+    fn explains_import_errors_without_paths_or_raw_errors() {
+        let file = "/Users/someone/Library/Application Support/WowUp/addons.json".to_owned();
+        let io = |kind| ImportError::Read {
+            file: file.clone(),
+            source: std::io::Error::new(kind, "raw os error text"),
+        };
+        let cases = [
+            (
+                io(std::io::ErrorKind::PermissionDenied),
+                "Addonium isn\u{2019}t allowed to open WowUp\u{2019}s files.",
+                "Check that your user account can open WowUp\u{2019}s folder",
+            ),
+            (
+                io(std::io::ErrorKind::NotFound),
+                "Addonium couldn\u{2019}t open WowUp\u{2019}s files.",
+                "Quit WowUp and try again, or ",
+            ),
+            (
+                ImportError::TooLarge { file: file.clone() },
+                "WowUp\u{2019}s files are much larger than expected, so Addonium didn\u{2019}t read them.",
+                "You can still confirm where each addon comes from",
+            ),
+            (
+                ImportError::Format {
+                    file: file.clone(),
+                    detail: "expected value at line 1 column 1".to_owned(),
+                },
+                "WowUp\u{2019}s files aren\u{2019}t in a form Addonium understands. WowUp may \
+                 have changed how it stores them, or they may be damaged.",
+                "Update Addonium, or ",
+            ),
+            (
+                ImportError::UnsupportedVersion {
+                    file: file.clone(),
+                    found: 0,
+                    supported: 1,
+                },
+                "WowUp\u{2019}s database is an older version than Addonium understands.",
+                "Update WowUp and open it once, or ",
+            ),
+        ];
+        for (error, reason, advice) in cases {
+            let failure = explain(Manager::Wowup, &error);
+            assert_eq!(failure.manager, "WowUp");
+            assert_eq!(failure.reason, reason);
+            assert!(failure.advice.starts_with(advice), "{failure:?}");
+            assert!(
+                failure.advice.ends_with("yourself in the Addons pane."),
+                "{failure:?}"
+            );
+            for text in [&failure.reason, &failure.advice] {
+                assert!(!text.contains("/Users"), "{text}");
+                assert!(!text.contains("raw os error"), "{text}");
+                assert!(!text.contains("line 1"), "{text}");
+            }
+        }
     }
 
     #[test]

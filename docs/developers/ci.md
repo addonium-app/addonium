@@ -87,10 +87,29 @@ A tag runs the workflow file as it is at the tagged commit.
 The site you're reading is built with MkDocs (Material theme) from `/docs` and published to
 **GitHub Pages at [docs.addonium.app](https://docs.addonium.app)**.
 
-- **Workflow:** `.github/workflows/docs.yml` runs on every push to `main` that touches `docs/`,
-  `mkdocs.yml` or the workflow itself, and on demand (`gh workflow run docs.yml`).
+- **Follows releases, not `main`** (#222): the public site is the guide to the app people can
+  download, so it's built from the latest release tag. Pages describing features merged since
+  then go live with the next release. Contributors read the current docs in the repository.
+- **Workflow:** `.github/workflows/docs.yml` runs only on demand. Publishing a release starts it
+  for that tag (`scripts/release-macos.sh publish`); to redeploy by hand, run
+  `gh workflow run docs.yml` (the latest release) or `gh workflow run docs.yml -f tag=vX.Y.Z`. It
+  runs from `main`, which the `github-pages` environment allows. It doesn't build anything: the
+  release workflow makes the site from its tag and attaches it to the release as
+  `addonium-docs-X.Y.Z.tar.gz`, with a provenance attestation (see
+  [Signing and updates](signing.md)). This workflow downloads that file, verifies the attestation
+  (signed by `release.yml` for that tag), refuses archives with links or paths outside the site,
+  and deploys it. So no code from a tag runs in `main`'s context, where it could plant something
+  in a cache `main`'s workflows share, and a file swapped on the release later is refused.
+- **Releases without an attestation:** v0.1.3 predates this; its docs file was built from the tag
+  by hand. Such a release deploys only with the file's SHA-256 given explicitly:
+  `gh workflow run docs.yml -f tag=v0.1.3 -f sha256=<hash>`.
 - **Build:** `mkdocs build --strict` with versions pinned in `docs/requirements.txt`. MkDocs stays on
   1.x because Material for MkDocs doesn't support MkDocs 2.
+- **Look:** `docs/stylesheets/brand.css` gives Material the brand colours, Space Grotesk headings
+  and addonium.app's dark header, in light and dark mode following the system (#231). The brand
+  lives in `assets/brand`, and `npm run brand` copies the docs' lockup and font into
+  `docs/assets/brand`. The website derives its styles from the same brand, so a brand change
+  means updating both; the docs skin stays in this repo, next to the docs it styles.
 - **Deploy:** `actions/upload-pages-artifact` + `actions/deploy-pages`. The Pages source is
   "GitHub Actions", so there's no `gh-pages` branch.
 - **Smoke test:** after each deploy the workflow fetches the home page, the developer guide and the

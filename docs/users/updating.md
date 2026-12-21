@@ -77,8 +77,10 @@ See [Your preferences](preferences.md#backups) for where backups go.
 ## Files you changed yourself
 
 If an addon's files don't match any release, perhaps because you edited them, its row says
-**Modified locally**. Updating it replaces your changed files with the new release, so Addonium
-asks first:
+**Modified locally**. For addons Addonium installed itself, it also notices when you change
+their files afterwards, even on sites that can't compare files (WoWInterface, GitHub and
+Tukui), and looks again just before it updates. Updating replaces your changed files with the
+new release, so Addonium asks first:
 
 - **Replace and update** installs the update.
 - **Cancel** leaves the addon as it is.
@@ -145,6 +147,12 @@ Addonium swaps an addon's folders only after the whole download has arrived and 
 checks. If your Mac shuts down in the middle of an update, Addonium puts the previous version
 back the next time it starts. Addons that were already updated stay updated, and Addonium
 remembers their new version (for rolling back and checking for updates) the next time it starts.
+
+In rare cases, for example when the disk was damaged, Addonium can't tell safely how to finish an
+interrupted update. Then it changes nothing and shows a message listing the folders it left
+alone. They may hold an addon's previous version. Your addons work as they are; if one is
+missing, copy its folder from there into your AddOns folder. Delete the listed folders once you
+no longer need them.
 
 In rare cases, for example when the disk was damaged, Addonium can't tell safely how to finish an
 interrupted update. Then it changes nothing and shows a message listing the folders it left

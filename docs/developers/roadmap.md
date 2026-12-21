@@ -23,7 +23,7 @@ with the same name, and each bullet has a matching issue. Claude Code creates an
 - Docs: integrator TOC page updated with actual behaviour
 
 ## M2: Sources and matching
-- Source clients: WoWI, GitHub, Wago, CurseForge, GitLab, Tukui (ADR-0012; synthetic-fixture tests)
+- Source clients: WoWI, GitHub, Wago, CurseForge, Tukui (ADR-0012; synthetic-fixture tests)
 - Keychain storage; onboarding sources step
 - Matching pipeline (TOC IDs → fingerprint → search) and confidence
 - Adoption flow and mapping confirmation UI
@@ -31,9 +31,14 @@ with the same name, and each bullet has a matching issue. Claude Code creates an
 
 ## M3: Install, update, rollback
 - Local DB and migrations
-- Atomic install/update, rollback by re-downloading the previous release (no local version archive)
-- WTF backup rotation
-- Addons pane: list, statuses, update / update all, channels, pins, dependency warnings, search and install
+- Atomic install/update, rollback by re-downloading the previous release, or from a kept copy where
+  the source keeps no release history (ADR-0014)
+- WTF backup rotation, and restoring a backup from Settings (ADR-0015)
+- Addons pane: list, statuses, update / update all, update all game versions, channels, pins,
+  dependency warnings, search and install, manual mapping
+- Changelogs in details, installing missing libraries, installing from a pasted link
+- Native Settings… menu; DMG background
+- Fixes from the external review of 0.1.3
 - Docs: user guide for daily use
 
 ## M4: Launcher
@@ -41,6 +46,7 @@ with the same name, and each bullet has a matching issue. Claude Code creates an
 - `--exec` launch; hidden Battle.net start
 - Agent client behind a trait; health probe; restart flow
 - Launcher pane
+- Flag updates made while the game runs ("takes effect after /reload")
 - Docs: troubleshooting "Agent not responding"
 
 ## M5: News
@@ -57,3 +63,7 @@ with the same name, and each bullet has a matching issue. Claude Code creates an
 - Windows build and signing
 - Linux build
 - Native cloud sync APIs
+- GitLab Releases client (ADR-0012)
+- More importers (CurseBreaker and others), exporting the addon list, screenshots, cleanup,
+  install links, notifications for opted-in automatic actions, browsing by category
+- Other issues in the Backlog milestone

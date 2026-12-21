@@ -16,6 +16,22 @@ Warcraft folder: the one that holds `_retail_`, `_classic_` and so on. Choosing 
 folders, or the game app itself, works too. Addonium only reads it, and you can remove it again
 from the same place. Nothing on disk changes.
 
+### Two installs with the same game version
+
+Addonium can't yet manage two installs that have the same game version, for example two copies of
+*Retail* on different drives. This is planned
+([#224](https://github.com/addonium-app/addonium/issues/224)).
+
+- If you add an install whose game version Addonium already manages from another install, it isn't
+  added. The message says which game version and where Addonium already finds it. To use the new
+  copy instead, remove the other install first.
+- A leftover folder (the game isn't installed there any more) never blocks you. If you moved the
+  game to another drive, add the new folder and Addonium uses it.
+- If two installs with the same game version are found anyway, Addonium uses the first one. The
+  other one is listed in **Your games** as *Ignored*, and nothing Addonium does touches it.
+
+<!-- screenshot: Your games step with an ignored game version -->
+
 ## What you'll see
 
 Open the **Launcher** pane. Each game version you have installed, for example *Classic Era* or

@@ -70,5 +70,5 @@ All of these must pass before a PR is ready; CI runs the same commands on every 
 
 ## Signed release builds
 
-Signing, notarization and the updater key are covered in the release documentation (planned).
+Signing, notarization and the updater key are covered in [Signing and updates](signing.md).
 Day-to-day development needs none of them: debug builds run unsigned on your own Mac.

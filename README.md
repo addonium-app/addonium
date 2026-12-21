@@ -1,7 +1,7 @@
 # Addonium
 
-**One World of Warcraft addon manager for CurseForge, Wago Addons, WoWInterface and GitHub Releases,
-with a launcher that works with Battle.net instead of around it. Built for macOS first.**
+**One World of Warcraft addon manager for CurseForge, Wago Addons, WoWInterface, GitHub Releases and
+Tukui, with a launcher that works with Battle.net instead of around it. Built for macOS first.**
 
 [![Latest release](https://img.shields.io/github/v/release/addonium-app/addonium?include_prereleases&sort=semver&label=release)](https://github.com/addonium-app/addonium/releases)
 [![CI](https://github.com/addonium-app/addonium/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/addonium-app/addonium/actions/workflows/ci.yml)
@@ -19,40 +19,42 @@ with a launcher that works with Battle.net instead of around it. Built for macOS
 The latest preview is on the [Releases page](https://github.com/addonium-app/addonium/releases):
 a signed and notarized `.dmg` for Apple Silicon Macs.
 
-**Working in the preview (0.1.2):**
+**Working in the preview (0.1.3):**
 
 - **Setup** connects your sources: CurseForge and Wago with your own API keys, WoWInterface with
   no key, and GitHub Releases with no key (a token raises the rate limit). Keys are checked as you
-  add them and kept in the macOS Keychain. You can also import your keys from instawow.
+  add them and kept in the macOS Keychain. You can also import your keys from instawow. Tukui
+  (ElvUI and Tukui, with the Tukui team's permission) needs nothing.
 - **Finds your game:** every installed game version, test realms included.
 - **Your addons, per game version:** related folders grouped into one addon, with version and
   dates, and a search box.
 - **Where each addon comes from:** matched to its project by file fingerprints and TOC fields.
   You confirm one at a time, or all sure matches at once.
-- **Switching from another manager:** imports what WowUp, WowUp-CF or instawow know about your
-  addons, only if you allow it.
+- **Switching from another manager:** imports what WowUp, WowUp-CF, instawow, the Wago App or the
+  CurseForge app know about your addons, only if you allow it.
 - **Update checks** for confirmed addons (stable releases), only when you ask.
 - **Updating addons:** **Update** for one addon, **Update all** for a game version. Downloads are
   checked for size and hash where the source lists them. Folders are swapped atomically, and an
-  update interrupted by a crash is undone at the next start.
-- **WTF backups** before each batch of updates, rotated to the number you keep.
+  update interrupted by a crash is undone at the next start. An update that would remove folders
+  asks first and moves them to the Trash.
+- **Rollback:** **Roll back to** the release you had before, downloaded again from the addon's
+  source. For sources that keep only their newest release (Wago, WoWInterface, Tukui), Addonium
+  can keep the previous version on disk if you turn that on for the source.
+- **Removing addons:** to the Trash, after you confirm.
+- **WTF backups** before updates, rollbacks and removals, rotated to the number you keep.
 - **Addonium's own updates:** an optional check, chosen during setup. Installing always waits for
   you.
 
 **New on `main`, in the next preview:**
 
-- **Rollback:** **Roll back to** the release you had before, downloaded again from the addon's
-  source. For sources that keep only their newest release (Wago, WoWInterface, Tukui), Addonium
-  can keep the previous version on disk if you turn that on for the source.
-- **Tukui:** ElvUI and Tukui from tukui.org, with the Tukui team's permission.
-- **Removing addons:** to the Trash, after you confirm.
-- **Safer updates:** an update that would remove folders asks first and moves them to the Trash,
-  and an update whose folders don't fit the addon is refused.
-- **Switching from the Wago App and the CurseForge app:** their addon records, only if you allow
-  it.
+- **Beta and alpha releases** per addon, where the source offers them, and **pinning** an addon
+  to its version.
+- **Update all game versions** at once.
+- **Restoring a WTF backup** from Settings, after backing up the current one.
+- **Addonium → Settings…** (⌘,) in the menu bar.
 
-**Coming next:** release channels and pinning, search and install, GitLab Releases, the launcher
-(Battle.net and patch status), news and the sync folder.
+**Coming next:** search and install, changelogs, installing missing libraries, GitLab Releases,
+the launcher (Battle.net and patch status), news and the sync folder.
 
 ## Why
 
@@ -81,7 +83,8 @@ which ones are done.
 - **No telemetry.** The app sends nothing anywhere except the requests your actions need, plus
   an optional daily update check that you choose during setup. Updates install only when you say so.
 - **Hands off the game.** Addonium never modifies game files and never sees your Battle.net
-  login. It only writes inside `Interface/AddOns` and its own backups.
+  login. It writes inside `Interface/AddOns` and its own backups, and changes your `WTF` settings
+  folder only when you ask it to (restoring a backup), after backing it up first.
 - **Addon data is data.** TOC and SavedVariables files are parsed, never executed.
 - **Respect for authors.** If an author has turned off third-party distribution on a site, Addonium
   never downloads the addon from there. It offers the addon from another source the author

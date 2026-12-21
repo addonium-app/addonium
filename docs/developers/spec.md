@@ -81,7 +81,8 @@ GitHub and GitLab install only files uploaded to a release, never the generated 
 - Search and install new addons across enabled sources.
 - Game-running awareness: updates are allowed but flagged "takes effect after /reload"; uploads are blocked.
 - Before any update batch, back up `WTF` (rotating, configurable retention).
-- **Rollback re-downloads** the previous release from the addon's mapped source (sources keep release history), then verifies and swaps it in atomically like an update. Nothing large is kept on disk: some addons are gigabytes of already-compressed audio. Local copies exist only **during** an install, for atomicity, and are deleted once it succeeds. If the source no longer offers that release (removed, or withheld), the action explains why instead of failing. Decided with the maintainer, 2026-12-16 (#23).
+- **Rollback re-downloads** the previous release from the addon's mapped source where the source keeps release history (CurseForge, GitHub), then verifies and swaps it in atomically like an update. By default nothing large is kept on disk: some addons are gigabytes of already-compressed audio. For sources that offer only their newest release (Wago, WoWInterface, Tukui), the user can turn on keeping the previous version, per source (ADR-0014). If the source no longer offers that release (removed, or withheld) and no copy was kept, the action explains why instead of failing. Decided with the maintainer, 2026-12-16 (#23), extended by ADR-0014.
+- `WTF` is written only on an explicit user action, such as restoring a backup, always after backing it up and atomically (ADR-0015).
 - In an addon's details: **Roll back to <previous version>**; later, a version list to pick older releases. Settings → Backups & sync: **Restore…** a `WTF` backup per game version.
 
 ### 6.3 News

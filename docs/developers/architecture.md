@@ -313,14 +313,28 @@ only withheld projects), and decides again. A source that fails is reported in
 candidate per source at Medium or above: what the UI offers for confirmation. Only confirmed
 mappings are stored.
 
+**Contested projects** (#218): when two or more projects on one source are High (two managers'
+records naming different repositories, a TOC ID and a record that disagree) and no candidate on
+that source is Certain, `decide` demotes them to Medium and lists them in
+`AddonMatch::contested`. `proposals` then gives all of them for that source instead of one, so
+the conflict reaches the user rather than being settled by name order.
+
 **Confirmation** (`addonium_matching::review`, #20) turns a run into one `AddonReview` per addon
 for the UI:
 
-- The proposals, in the user's source order.
-- The source to **preselect**: availability before order (spec §4). Among sources that don't
-  withhold the addon, the highest-ordered one with a High or Certain match wins. A Medium one is
-  preselected only when no source is that sure. `withheld_above` lists the withholding sources
-  passed over, so the UI can say why.
+- The proposals, in the user's source order. Each says whether its source is usable now
+  (`source_usable`): turned on with a client, so with a key where one is needed (#219).
+- `contested`: the sources whose proposals conflict (see above).
+- The source to **preselect**: availability before order (spec §4). Among sources that can
+  deliver the addon (usable, not withholding it, not contested), the highest-ordered one with a
+  High or Certain match wins. A Medium one is preselected only when no source is that sure.
+  `withheld_above` lists the withholding sources passed over, so the UI can say why; the UI
+  words unusable ones from the source settings.
+- Which sources are usable comes in as a `SourceChoice` (the user's order and the usable
+  sources), so the rules stay pure. `check` derives it from its clients (`usable_sources`).
+  `current_reviews`, which rebuilds reviews without checking, gets it from the settings
+  (`addonium_sources::setup::usable_sources`, no Keychain access) and preselects again, so
+  turning a source off after a check takes effect at once. Confirmed mappings are untouched.
 - The local state: a known release, modified locally, or unknown.
 - The confirmed mapping, if there is one.
 
@@ -333,8 +347,9 @@ The app's commands:
 - `confirm_addon_source` accepts only a project that session's check proposed for that addon.
   `Store::confirm_mapping` makes it the addon's **only** mapping, so the user's pick wins over
   the source order, and keeps the addon's channel.
-- `confirm_all_addon_sources` confirms every unconfirmed addon whose preselected match is High
-  or Certain. `forget_addon_source` removes an addon's mappings.
+- `confirm_all_addon_sources` confirms every unconfirmed, uncontested addon whose preselected
+  match is High or Certain (`AddonReview::confirmable_in_bulk`). `forget_addon_source` removes an
+  addon's mappings.
 - `addon_reviews` returns the session's reviews merged with the stored confirmations. After a
   restart only the confirmed source is known, until the next check.
 - `open_source_link` also opens a project page that session's check returned, such as a
@@ -484,13 +499,22 @@ entry points are `install(downloader, plan, progress)` and `recover(addons_dir)`
   releases, picks the newest on its channel and runs `install`, three at a time.
 - The Tauri command `update_addons` wraps it:
   1. Refuses unconfirmed addons, and locally modified ones the user didn't agree to overwrite.
+     It also looks again at each addon Addonium installed, since the files may have changed
+     after the check (`changed_since_install`, #215): if the TOC still shows the recorded
+     version but the folders don't pass `unchanged_since_install`, the addon is refused the
+     same way and this session's review becomes *modified locally*, so the UI asks first.
   2. Backs up `WTF` once, if backups are on. A failed backup stops the batch.
   3. Records each update with `Store::record_install` as soon as its folders are swapped, through
      the `on_done` callback of `update_addons`, while the rest of the batch continues (#217). A
      renamed main folder takes its mapping along. Then it deletes the install's receipt.
   4. Marks this session's review as up to date.
 - Checks then treat a recorded install as the files' release while the TOC version matches
-  (`CheckScope::installed`).
+  and the folders are unchanged since the install (`CheckScope::installed`,
+  `CheckAddon::matches_installed_record`, the same test as `unchanged_since_install`, confirmed
+  or not). This is the only exact release evidence WoWInterface, GitHub and Tukui have. When
+  the TOC version matches but the folders changed, and no fingerprint names a release, the
+  addon is *modified locally* instead (#215): the version alone would hide an edit. A
+  different TOC version leaves the local state unknown, compared by version number.
 - `recover` runs over every game version on a background thread at startup, followed by the
   receipts (below).
 
@@ -694,12 +718,26 @@ First-run setup (spec §5) is `ui/src/lib/Onboarding.svelte`. `App.svelte` shows
 - **Added installs:** install roots outside the default location are stored in `installs.extra`.
   `add_install` accepts the root, a game-version folder or an app inside it
   (`addonium_launcher::install_root_for`), and discovery includes them from then on.
+- **Duplicate game versions (#220):** commands, the database, caches and backups identify a game
+  version by its folder alone, so only one `_retail_` can be managed until #224 adds an install id.
+  `discover_all` runs `addonium_core::set_aside_duplicates`: the first copy of each folder that
+  isn't a leftover (default locations first, then added installs in order) stays in
+  `game_versions`, and the others move to the install's `ignored_versions`, which `GamesStep`
+  lists as ignored. `add_install` refuses a new root with `addonium_core::check_new_install` when
+  one of its non-leftover versions is already managed elsewhere; leftovers never conflict.
 - **Import:** nothing is read from other managers' folders until the user allows it (#129).
     - The step first shows `known_managers`: names and locations from
       `import::Manager::location`, computed without touching the disk.
     - **Allow** calls `import_summary`, which runs `detect` and reads only the found managers'
       addon lists and install locations. It ends either in the summary with the
       use-these-records toggle, or in an empty state.
+    - Managers found but unreadable come back in `ImportSummary.failures` (#221), listed as
+      *Couldn't read*. `import::explain` turns the `ImportError` into an `ImportFailure`: plain
+      reason and advice, no paths or raw error text. An instawow database whose `user_version`
+      isn't the supported one is `ImportError::UnsupportedVersion`, so newer and older databases
+      get different advice. Checks (`check_addons`) return the same failures from `records_for`
+      in `AddonCheck.import_failures`, separate from source failures, and the Addons pane toasts
+      them.
     - **Skip** (the footer button until the user has looked) sets `import.useRecords` to off.
       That setting stores the user's choice for matching.
 - **Sources step:** `SourceSetup.svelte`, also used in Settings. It calls the source commands, whose
