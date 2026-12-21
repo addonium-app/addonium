@@ -145,7 +145,14 @@ example that the site couldn't be reached. Try again later.
 
 Addonium swaps an addon's folders only after the whole download has arrived and passed its
 checks. If your Mac shuts down in the middle of an update, Addonium puts the previous version
-back the next time it starts.
+back the next time it starts. Addons that were already updated stay updated, and Addonium
+remembers their new version (for rolling back and checking for updates) the next time it starts.
+
+In rare cases, for example when the disk was damaged, Addonium can't tell safely how to finish an
+interrupted update. Then it changes nothing and shows a message listing the folders it left
+alone. They may hold an addon's previous version. Your addons work as they are; if one is
+missing, copy its folder from there into your AddOns folder. Delete the listed folders once you
+no longer need them.
 
 In rare cases, for example when the disk was damaged, Addonium can't tell safely how to finish an
 interrupted update. Then it changes nothing and shows a message listing the folders it left

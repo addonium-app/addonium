@@ -873,7 +873,9 @@ impl Store {
     /// Records a finished install and returns the stored record. `previous_*` are filled in
     /// here, from the record it replaces: a different release becomes the previous one, and
     /// reinstalling the same release keeps the previous one it had. `replaces` names that record
-    /// when the addon's main folder changed with the update (`None`: the same addon).
+    /// when the addon's main folder changed with the update (`None`: the same addon). If there's
+    /// no record under that name but one under the new name, that one is replaced: the same
+    /// install recorded twice (an install receipt applied again, #217) changes nothing.
     ///
     /// # Errors
     ///
@@ -885,10 +887,12 @@ impl Store {
         replaces: Option<&str>,
     ) -> Result<InstalledRelease, StoreError> {
         let old_addon = replaces.unwrap_or(&install.addon);
-        let before = self
-            .installed(&install.game_folder)?
-            .into_iter()
-            .find(|r| r.addon == old_addon);
+        let records = self.installed(&install.game_folder)?;
+        let before = records
+            .iter()
+            .find(|r| r.addon == old_addon)
+            .or_else(|| records.iter().find(|r| r.addon == install.addon))
+            .cloned();
         let (previous_release_id, previous_version) = match before {
             Some(b) if b.source == install.source && b.project_id == install.project_id => {
                 if b.release_id == install.release_id {
@@ -1538,9 +1542,16 @@ mod tests {
         assert_eq!(previous(&moved), (Some("102".into()), Some("1.1".into())));
         assert_eq!(
             store.installed("_retail_").expect("read"),
-            vec![moved],
+            vec![moved.clone()],
             "the old record is replaced"
         );
+        let moved_again = store
+            .record_install(
+                &install("MetersNew", Source::Curseforge, "9", "103", "2.0"),
+                Some("Meters"),
+            )
+            .expect("recorded twice");
+        assert_eq!(moved_again, moved, "recording it again changes nothing");
 
         let switched = store
             .record_install(

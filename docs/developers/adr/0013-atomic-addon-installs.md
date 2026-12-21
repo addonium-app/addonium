@@ -41,6 +41,9 @@ Milestone M3 makes Addonium write to `Interface/AddOns` for the first time (#23)
    *Extended in #216:* the journal and its folder are synced before the first move. An operation
    is deleted only when it has no journal and nothing in `old/`; a journal that can't be read or
    parsed, or a missing journal with saved folders, leaves it untouched and reported to the user.
+   *Extended in #217:* a swap the app records writes a receipt after its last move and before
+   the commit; it stays until the database record commits, and startup records leftover ones.
+   Recovery deletes the receipt of a swap it undoes.
 5. **Never overwrite another addon:** if a release folder already exists in `AddOns` but isn't
    one of the addon's current folders, the install is refused with an explanation. Folders are
    compared by identity on disk, not by name, because macOS volumes ignore case and Unicode

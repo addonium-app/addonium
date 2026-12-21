@@ -484,7 +484,9 @@ entry points are `install(downloader, plan, progress)` and `recover(addons_dir)`
    - The addon's current folders, and existing folders the release also has, move to `old/`.
    - The release's folders move in.
    - An error undoes the moves in reverse.
-6. **Commit** by deleting the journal (synced), then **clean up** the operation folder. Nothing
+6. **Receipt:** with `Plan::origin` (the app always sets it), a receipt of the finished swap is
+   written after the last move and before the commit; see below.
+7. **Commit** by deleting the journal (synced), then **clean up** the operation folder. Nothing
    leaves or is deleted from `old/` before the commit. `Operation::discard` never deletes an
    uncommitted operation whose `old/` still holds folders (an undo that couldn't move them all
    back): `recover` puts them back at the next start. Then read the main folder's `## Version`
@@ -502,8 +504,9 @@ entry points are `install(downloader, plan, progress)` and `recover(addons_dir)`
      version but the folders don't pass `unchanged_since_install`, the addon is refused the
      same way and this session's review becomes *modified locally*, so the UI asks first.
   2. Backs up `WTF` once, if backups are on. A failed backup stops the batch.
-  3. Records each success with `Store::record_install`. A renamed main folder takes its mapping
-     along.
+  3. Records each update with `Store::record_install` as soon as its folders are swapped, through
+     the `on_done` callback of `update_addons`, while the rest of the batch continues (#217). A
+     renamed main folder takes its mapping along. Then it deletes the install's receipt.
   4. Marks this session's review as up to date.
 - Checks then treat a recorded install as the files' release while the TOC version matches
   and the folders are unchanged since the install (`CheckScope::installed`,
@@ -512,7 +515,27 @@ entry points are `install(downloader, plan, progress)` and `recover(addons_dir)`
   the TOC version matches but the folders changed, and no fingerprint names a release, the
   addon is *modified locally* instead (#215): the version alone would hide an edit. A
   different TOC version leaves the local state unknown, compared by version number.
-- `recover` runs over every game version on a background thread at startup.
+- `recover` runs over every game version on a background thread at startup, followed by the
+  receipts (below).
+
+**Install receipts** (`receipt`, #217) keep the database in step with the disk when the app stops
+between a swap and its record, or the record fails:
+- `swap` writes `AddOns/.addonium/receipts/<op>.json` after the last move and before the commit:
+  temp file, synced, renamed, folder synced. A failure writing it undoes the swap like any other.
+- It holds exactly what `record_update` needs, nothing more: the addon before and after (main
+  folder), source, project and release IDs, version, folders, TOC version, install time, and
+  whether it was a rollback. No URLs or other source API data (ADR-0010), no keys.
+- `Plan::origin` / `restore_kept`'s `origin` (addon, source, project, rollback) asks for one;
+  `Installed::receipt` names it. The app deletes it once the record commits
+  (`record_and_settle`). Every path that replaces folders and records goes through it: updates,
+  rollbacks by download, and rollbacks from a kept copy, including the keep step after them.
+- `recover` deletes the receipt of a swap it undoes. `receipt::pending` never returns a receipt
+  whose operation still has a journal (an uncommitted swap).
+- At startup, after `recover`, `receipt::apply_pending` hands each leftover receipt to
+  `record_update` and deletes it once recorded; one that fails stays for the next start. Corrupt
+  receipts are deleted (they hold no addon files).
+- Recording the same receipt twice changes nothing: `Store::record_install` keeps the previous
+  release for the same release, and finds the record under its new name after a rename.
 
 **Rolling back** (#23, spec §6.2) puts back the release Addonium installed before the current
 one: from a kept copy if there is one (#177, ADR-0014), otherwise downloaded again (ADR-0013):
