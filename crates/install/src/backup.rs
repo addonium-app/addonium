@@ -6,7 +6,8 @@
 //!   counts as a backup, and its leftover is removed the next time.
 //! - After each backup, only the newest `keep` are kept.
 //! - Symbolic links inside `WTF` are skipped, never followed.
-//! - Nothing in `WTF` is changed; we only read it (hard rule 2).
+//! - Nothing in `WTF` is changed; we only read it (hard rule 2). Restoring a backup is
+//!   [`crate::restore`].
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -19,12 +20,18 @@ const PREFIX: &str = "WTF-";
 const SUFFIX: &str = ".zip";
 const PARTIAL: &str = ".partial";
 
+/// Held while a game version's `WTF` is backed up or restored, so a backup never reads a `WTF`
+/// that a restore is swapping.
+pub(crate) static WTF_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// One backup on disk.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Backup {
     pub path: PathBuf,
     /// When it was taken, in seconds since the Unix epoch (from its name).
     pub taken_secs: u64,
+    /// Its size in bytes.
+    pub bytes: u64,
 }
 
 /// The folder a game version's backups go in.
@@ -45,6 +52,20 @@ pub fn back_up_wtf(
     dest: &Path,
     keep: u8,
     now_secs: u64,
+) -> Result<Option<Backup>, InstallError> {
+    let _lock = WTF_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    back_up_locked(game_dir, dest, keep, now_secs, None)
+}
+
+/// [`back_up_wtf`] with [`WTF_LOCK`] already held. Rotation never removes `protect`.
+pub(crate) fn back_up_locked(
+    game_dir: &Path,
+    dest: &Path,
+    keep: u8,
+    now_secs: u64,
+    protect: Option<&Path>,
 ) -> Result<Option<Backup>, InstallError> {
     let wtf = game_dir.join("WTF");
     if !wtf.is_dir() {
@@ -72,10 +93,12 @@ pub fn back_up_wtf(
         let _ = std::fs::remove_file(&partial);
         return Err(e);
     }
-    rotate(dest, keep);
+    rotate(dest, keep, protect);
+    let bytes = std::fs::metadata(&final_path).map_or(0, |m| m.len());
     Ok(Some(Backup {
         path: final_path,
         taken_secs: secs,
+        bytes,
     }))
 }
 
@@ -90,9 +113,11 @@ pub fn list(dest: &Path) -> Vec<Backup> {
         .filter_map(|e| {
             let name = e.file_name().into_string().ok()?;
             let taken_secs = secs_from_name(&name)?;
+            let meta = e.metadata().ok().filter(std::fs::Metadata::is_file)?;
             Some(Backup {
                 path: e.path(),
                 taken_secs,
+                bytes: meta.len(),
             })
         })
         .collect();
@@ -100,8 +125,21 @@ pub fn list(dest: &Path) -> Vec<Backup> {
     out
 }
 
-fn rotate(dest: &Path, keep: u8) {
+/// Keeps the newest `keep` backups in `dest`, and `protect` (the one being restored) too.
+/// The backup in `dest` with this file name (for example `WTF-2026-12-20T15-58-44Z.zip`), if
+/// there is one. Only names this module writes are found, so the name can't point elsewhere.
+#[must_use]
+pub fn find(dest: &Path, file_name: &str) -> Option<Backup> {
+    list(dest)
+        .into_iter()
+        .find(|b| b.path.file_name().is_some_and(|n| n == file_name))
+}
+
+fn rotate(dest: &Path, keep: u8, protect: Option<&Path>) {
     for old in list(dest).into_iter().skip(usize::from(keep.max(1))) {
+        if protect.is_some_and(|p| p == old.path) {
+            continue;
+        }
         let _ = std::fs::remove_file(old.path);
     }
 }

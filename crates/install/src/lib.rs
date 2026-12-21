@@ -1,4 +1,4 @@
-//! Download, verify, atomic install, rollback and WTF backups.
+//! Download, verify, atomic install, rollback, and WTF backups and restores.
 //!
 //! Part of [Addonium](https://github.com/addonium-app/addonium). How installs stay atomic is
 //! decided in ADR-0013:
@@ -13,7 +13,8 @@
 //! interrupted.
 //!
 //! Rules that apply here:
-//! - Writes only inside `Interface/AddOns` and our own backup locations (hard rule 2).
+//! - Writes only inside `Interface/AddOns` and our own backup locations (hard rule 2), and
+//!   `WTF` (with a staging folder next to it) when the user restores a backup of it.
 //! - Atomic writes: temp, verify, rename. Interrupted operations leave the previous version
 //!   intact (hard rule 7).
 //! - Download URLs are used once and never stored or logged (ADR-0010).
@@ -22,6 +23,7 @@ pub mod backup;
 mod extract;
 pub mod keep;
 pub mod remove;
+pub mod restore;
 mod swap;
 mod verify;
 
@@ -54,6 +56,18 @@ pub enum InstallError {
     Corrupt(String),
     #[error("the download can't be installed safely: {0}")]
     BadArchive(String),
+    #[error("the backup can't be restored safely: {0}")]
+    BadBackup(String),
+    /// `WTF` is a link to a folder elsewhere (some players sync it that way). Swapping it would
+    /// replace the link with a plain folder, so a restore is refused.
+    #[error(
+        "the WTF folder is a link to another folder, so it can't be restored safely; nothing was changed"
+    )]
+    WtfIsLink,
+    /// A restore failed after `WTF` was moved aside, and it couldn't be moved back. It's kept
+    /// whole at `kept`; the next restore or start puts it back if nothing is in its place.
+    #[error("{why}; your previous WTF folder is safe at {kept}")]
+    RestoreIncomplete { why: String, kept: String },
     #[error("the download contains no addon folders")]
     NoAddons,
     #[error("the release includes {}, which is already in your AddOns folder and isn't part of this addon; nothing was changed", .folders.join(", "))]

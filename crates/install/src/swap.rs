@@ -97,7 +97,7 @@ impl Operation {
     }
 }
 
-fn hook_io(fault: Fault, what: &str) -> Result<(), SwapStop> {
+pub(crate) fn hook_io(fault: Fault, what: &str) -> Result<(), SwapStop> {
     match fault {
         Fault::None => Ok(()),
         Fault::Fail => Err(SwapStop::Failed(InstallError::io(

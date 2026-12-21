@@ -2,6 +2,7 @@
   import { onMount, type Component } from 'svelte'
   import ArchiveRestore from '@lucide/svelte/icons/archive-restore'
   import CloudUpload from '@lucide/svelte/icons/cloud-upload'
+  import History from '@lucide/svelte/icons/history'
   import ListTree from '@lucide/svelte/icons/list-tree'
   import Rocket from '@lucide/svelte/icons/rocket'
   import RefreshCw from '@lucide/svelte/icons/refresh-cw'
@@ -17,10 +18,12 @@
     setPreferences,
     type Preferences,
   } from './api'
+  import BackupRestore from './BackupRestore.svelte'
   import { toast } from './toast.svelte'
 
-  /** The groups of choices; Settings shows some per tab, setup shows all. */
-  type Section = 'appUpdates' | 'addonUpdates' | 'beforeLaunch' | 'backups' | 'sync' | 'advanced'
+  /** The groups of choices; Settings shows some per tab, setup shows the default ones. */
+  type Section =
+    'appUpdates' | 'addonUpdates' | 'beforeLaunch' | 'backups' | 'restore' | 'sync' | 'advanced'
 
   interface Props {
     sections?: Section[]
@@ -296,6 +299,16 @@
               a few megabytes. Addon files themselves aren’t copied.
             </p>
           {/if}
+        </div>
+      </section>
+    {/if}
+
+    {#if sections.includes('restore') && backupsAt}
+      <section class="pref">
+        {@render row(History, 'amber', 'Restore a backup')}
+        <div class="body">
+          <!-- Listed again when the backup folder changes. -->
+          {#key backupsAt}<BackupRestore />{/key}
         </div>
       </section>
     {/if}

@@ -75,11 +75,32 @@ Under the backups option you see the current location, with:
 Each backup holds only your addon *settings* (the `WTF` folder), usually a few megabytes. Addon
 files aren't copied, so large addons such as voice packs don't fill your disk. Each backup is one
 zip file named after when it was taken, in UTC (world time), for example
-`WTF-2026-12-20T15-58-44Z.zip`. Addonium never changes your `WTF` folder when it backs it up.
+`WTF-2026-12-20T15-58-44Z.zip`. Addonium never changes your `WTF` folder when it backs it up,
+only when you restore a backup.
 
 ### Restoring a backup
 
-Addonium can't restore a backup for you yet, but you can do it in Finder:
+If an update has messed up your settings, you can put a backup back in **Settings → Backups &
+sync**, under **Restore a backup**. Each game version's backups are listed, newest first, with
+when they were taken and their size.
+
+1. Quit World of Warcraft. The game saves your settings when it quits, so if it's still running
+   it would overwrite the restored ones.
+2. Choose **Restore…** next to the backup you want.
+3. Addonium reminds you to quit the game. Choose **Restore**.
+
+Before it restores anything, Addonium backs up the settings you have now, even if backups are
+turned off. If you change your mind, restore that newer backup. If anything goes wrong during the
+restore, your current settings stay exactly as they were.
+
+<!-- screenshot: Settings, Backups & sync, the Restore a backup list with the quit-the-game reminder -->
+
+If your `WTF` folder is a link to a folder elsewhere (some players sync it with Dropbox this
+way), Addonium won't restore over it. Use the steps below instead.
+
+#### Restoring by hand
+
+You can also restore a backup yourself in Finder:
 
 1. Quit World of Warcraft.
 2. Under the backups option, choose **Show in Finder**. Open the folder for your game version,
@@ -88,8 +109,6 @@ Addonium can't restore a backup for you yet, but you can do it in Finder:
 4. In your game version's folder (for example `World of Warcraft/_retail_`), rename the current
    `WTF` folder to `WTF-old`. Keep it until you're happy with the restored settings.
 5. Move the unzipped `WTF` folder into your game version's folder, where the old one was.
-6. Start the game. If something looks wrong, quit, delete the restored `WTF` and rename `WTF-old`
-   back to `WTF`.
 
 <!-- screenshot: a backup folder in Finder with the zip files -->
 
