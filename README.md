@@ -19,7 +19,7 @@ Tukui, with a launcher that works with Battle.net instead of around it. Built fo
 The latest preview is on the [Releases page](https://github.com/addonium-app/addonium/releases):
 a signed and notarized `.dmg` for Apple Silicon Macs.
 
-**Working in the preview (0.1.3):**
+**Working in the preview (0.1.4):**
 
 - **Setup** connects your sources: CurseForge and Wago with your own API keys, WoWInterface with
   no key, and GitHub Releases with no key (a token raises the rate limit). Keys are checked as you
@@ -32,26 +32,26 @@ a signed and notarized `.dmg` for Apple Silicon Macs.
   You confirm one at a time, or all sure matches at once.
 - **Switching from another manager:** imports what WowUp, WowUp-CF, instawow, the Wago App or the
   CurseForge app know about your addons, only if you allow it.
-- **Update checks** for confirmed addons (stable releases), only when you ask.
+- **Update checks** for confirmed addons when you ask, or when Addonium starts if you turn that
+  on.
+- **Beta and alpha releases** per addon, where the source offers them, and **pinning** an addon
+  to its version.
 - **Updating addons:** **Update** for one addon, **Update all** for a game version. Downloads are
   checked for size and hash where the source lists them. Folders are swapped atomically, and an
   update interrupted by a crash is undone at the next start. An update that would remove folders
-  asks first and moves them to the Trash.
+  asks first and moves them to the Trash. **Update all game versions** does every game version at
+  once. An addon whose files were changed can be replaced with its latest release, after you
+  confirm.
+- **Missing dependencies:** an addon that needs another one that isn't installed is flagged.
 - **Rollback:** **Roll back to** the release you had before, downloaded again from the addon's
   source. For sources that keep only their newest release (Wago, WoWInterface, Tukui), Addonium
   can keep the previous version on disk if you turn that on for the source.
 - **Removing addons:** to the Trash, after you confirm.
-- **WTF backups** before updates, rollbacks and removals, rotated to the number you keep.
+- **WTF backups** before updates, rollbacks and removals, rotated to the number you keep, and
+  **restoring** one from Settings, after backing up the current one.
+- **Addonium → Settings…** (⌘,) in the menu bar.
 - **Addonium's own updates:** an optional check, chosen during setup. Installing always waits for
   you.
-
-**New on `main`, in the next preview:**
-
-- **Beta and alpha releases** per addon, where the source offers them, and **pinning** an addon
-  to its version.
-- **Update all game versions** at once.
-- **Restoring a WTF backup** from Settings, after backing up the current one.
-- **Addonium → Settings…** (⌘,) in the menu bar.
 
 **Coming next:** search and install, changelogs, installing missing libraries, GitLab Releases,
 the launcher (Battle.net and patch status), news and the sync folder.

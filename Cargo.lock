@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "addonium"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "addonium-core",
  "addonium-install",
@@ -24,7 +24,7 @@ dependencies = [
 
 [[package]]
 name = "addonium-core"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "rusqlite",
  "serde",
@@ -37,7 +37,7 @@ dependencies = [
 
 [[package]]
 name = "addonium-install"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "addonium-core",
  "addonium-sources",
@@ -56,7 +56,7 @@ dependencies = [
 
 [[package]]
 name = "addonium-launcher"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "addonium-core",
  "icns",
@@ -67,7 +67,7 @@ dependencies = [
 
 [[package]]
 name = "addonium-matching"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "addonium-core",
  "addonium-install",
@@ -87,11 +87,11 @@ dependencies = [
 
 [[package]]
 name = "addonium-news"
-version = "0.1.3"
+version = "0.1.4"
 
 [[package]]
 name = "addonium-sources"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "addonium-core",
  "addonium-toc",
@@ -110,11 +110,11 @@ dependencies = [
 
 [[package]]
 name = "addonium-svparse"
-version = "0.1.3"
+version = "0.1.4"
 
 [[package]]
 name = "addonium-toc"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "addonium-core",
  "encoding_rs",
