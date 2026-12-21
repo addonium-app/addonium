@@ -1,4 +1,4 @@
-//! Download, verify, atomic install, rollback and WTF backups.
+//! Download, verify, atomic install, rollback, and WTF backups and restores.
 //!
 //! Part of [Addonium](https://github.com/addonium-app/addonium). How installs stay atomic is
 //! decided in ADR-0013:
@@ -13,7 +13,8 @@
 //! interrupted.
 //!
 //! Rules that apply here:
-//! - Writes only inside `Interface/AddOns` and our own backup locations (hard rule 2).
+//! - Writes only inside `Interface/AddOns` and our own backup locations (hard rule 2), and
+//!   `WTF` (with a staging folder next to it) when the user restores a backup of it (ADR-0015).
 //! - Atomic writes: temp, verify, rename. Interrupted operations leave the previous version
 //!   intact (hard rule 7).
 //! - Download URLs are used once and never stored or logged (ADR-0010).
@@ -22,6 +23,7 @@ pub mod backup;
 mod extract;
 pub mod keep;
 pub mod remove;
+pub mod restore;
 mod swap;
 mod verify;
 
@@ -54,6 +56,29 @@ pub enum InstallError {
     Corrupt(String),
     #[error("the download can't be installed safely: {0}")]
     BadArchive(String),
+    #[error("the backup can't be restored safely: {0}")]
+    BadBackup(String),
+    /// `WTF` is a link to a folder elsewhere (some players sync it that way). Swapping it would
+    /// replace the link with a plain folder, so a restore is refused.
+    #[error(
+        "the WTF folder is a link to another folder, so it can't be restored safely; nothing was changed"
+    )]
+    WtfIsLink,
+    /// Something inside `WTF` is a link (some players link a folder in it elsewhere). Backups
+    /// skip links, so a restore would lose it; it's refused instead.
+    #[error(
+        "something inside the WTF folder is a link to another folder, so it can't be restored safely; nothing was changed"
+    )]
+    WtfHasLinks,
+    /// The backup folder is inside the `WTF` folder it backs up.
+    #[error(
+        "the backup folder is inside the WTF folder it backs up; choose another backup folder in Settings"
+    )]
+    BackupInsideWtf,
+    /// A restore failed after `WTF` was moved aside, and it couldn't be moved back. It's kept
+    /// whole at `kept`; the next restore or start puts it back if nothing is in its place.
+    #[error("{why}; your previous WTF folder is safe at {kept}")]
+    RestoreIncomplete { why: String, kept: String },
     #[error("the download contains no addon folders")]
     NoAddons,
     #[error("the release includes {}, which is already in your AddOns folder and isn't part of this addon; nothing was changed", .folders.join(", "))]
@@ -451,6 +476,11 @@ async fn download(
         .await?;
     file.sync_all()
         .map_err(|e| InstallError::io("saving the download", &e))
+}
+
+/// Writes a folder's entries (new names, renames) to disk.
+pub(crate) fn sync_dir(dir: &Path) -> std::io::Result<()> {
+    std::fs::File::open(dir)?.sync_all()
 }
 
 /// Whether `name` is a plain addon folder name: one path component that isn't hidden, so joining

@@ -12,7 +12,8 @@ npm run brand
 ```
 
 That rebuilds this folder, the macOS app icon set in `src-tauri/icons/` (via `tauri icon`), the
-sidebar mark in `ui/src/lib/brand/` and the docs logo in `docs/assets/brand/`. Text is converted
+sidebar mark in `ui/src/lib/brand/`, and the docs logo, header lockup and heading font in
+`docs/assets/brand/`. Text is converted
 to outlines, so no fonts need to be installed to render the files.
 
 ## Files

@@ -148,6 +148,14 @@ write(join(UI_OUT, 'mark-symbol.svg'), markSvg('symbol', 'Addonium'))
 write(join(UI_OUT, 'lockup-light.svg'), lockupSvg('light'))
 write(join(UI_OUT, 'lockup-dark.svg'), lockupSvg('dark'))
 write(join(ROOT, 'docs', 'assets', 'brand', 'mark-symbol.svg'), markSvg('symbol', 'Addonium'))
+// The docs header's lockup and heading font, matching addonium.app (#231).
+write(join(ROOT, 'docs', 'assets', 'brand', 'lockup-dark.svg'), lockupSvg('dark'))
+for (const file of ['SpaceGrotesk-Bold.ttf', 'OFL.txt']) {
+  const dest = join(ROOT, 'docs', 'assets', 'brand', 'fonts', file)
+  mkdirSync(dirname(dest), { recursive: true })
+  copyFileSync(join(OUT, 'fonts', file), dest)
+  console.log(`wrote ${dest.replace(ROOT + '/', '')}`)
+}
 
 // Regenerate the app icons with the Tauri CLI, keeping exactly the files the repo already
 // tracks (desktop set only; tauri also emits Android/iOS folders we don't ship).

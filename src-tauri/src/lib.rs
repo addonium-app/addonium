@@ -285,7 +285,20 @@ async fn choose_sync_folder(app: AppHandle) -> Result<Option<String>, String> {
 /// Lets the user pick where backups go, in the system's own folder dialog.
 #[tauri::command]
 async fn choose_backup_folder(app: AppHandle) -> Result<Option<String>, String> {
-    pick_folder(&app, "Choose where to keep backups").await
+    let picked = pick_folder(&app, "Choose where to keep backups").await?;
+    // A backup folder inside a WTF folder would back itself up, and restoring would move it
+    // away (the install crate refuses it too).
+    if picked.as_deref().is_some_and(|p| {
+        std::path::Path::new(p)
+            .components()
+            .any(|c| c.as_os_str().eq_ignore_ascii_case("WTF"))
+    }) {
+        return Err(
+            "Backups can't go inside a WTF folder, the folder they back up. Choose another folder."
+                .to_owned(),
+        );
+    }
+    Ok(picked)
 }
 
 /// Addonium's data folder: the state database and default backups. Debug builds use a `dev`
@@ -621,13 +634,18 @@ fn known_managers() -> Vec<addonium_core::KnownManager> {
 /// locations are read, never their other settings). Looks only because the user allowed it in
 /// setup (#129).
 #[tauri::command]
-async fn import_summary(app: AppHandle) -> Result<Vec<addonium_core::ManagerSummary>, String> {
+async fn import_summary(app: AppHandle) -> Result<addonium_core::ImportSummary, String> {
     let home = app.path().home_dir().map_err(|e| e.to_string())?;
     blocking(move || {
         let mut out = Vec::new();
+        let mut failures = Vec::new();
         for found in addonium_matching::import::detect(&home) {
-            let Ok(records) = addonium_matching::import::read(&found) else {
-                continue;
+            let records = match addonium_matching::import::read(&found) {
+                Ok(records) => records,
+                Err(e) => {
+                    failures.push(addonium_matching::import::explain(found.manager, &e));
+                    continue;
+                }
             };
             let count = |s: Source| {
                 u32::try_from(
@@ -654,7 +672,10 @@ async fn import_summary(app: AppHandle) -> Result<Vec<addonium_core::ManagerSumm
                 wowinterface: count(Source::Wowinterface),
             });
         }
-        Ok(out)
+        Ok(addonium_core::ImportSummary {
+            managers: out,
+            failures,
+        })
     })
     .await
 }
@@ -868,14 +889,17 @@ fn checked_reviews(app: &AppHandle) -> CheckedReviews {
     app.state::<CheckedReviews>().inner().clone()
 }
 
-/// The game version discovery finds for `folder`, and its folder's path (validated IPC input).
-/// Undoes interrupted installs in every known game version (ADR-0013).
+/// Undoes interrupted installs (ADR-0013) and `WTF` restores (#195) in every known game version.
 fn recover_interrupted_installs() {
     let Ok(installs) = discover_all() else {
         return;
     };
     for install in installs {
         for game in install.game_versions {
+            // A `WTF` restore stopped between its two renames gets the previous `WTF` back (#195).
+            let _ = addonium_install::restore::recover(
+                &std::path::Path::new(&install.root).join(&game.folder),
+            );
             if let Some(addons_dir) = game.addons_dir {
                 let _ = addonium_install::recover(std::path::Path::new(&addons_dir));
             }
@@ -947,7 +971,10 @@ fn now_ms() -> f64 {
 ///
 /// - `addons` are main folders. Each needs a confirmed source.
 /// - An addon this session's check found modified locally is updated only if it's also in
-///   `overwrite_modified`, which the user confirmed (spec §6.2).
+///   `overwrite_modified`, which the user confirmed (spec §6.2). So is one Addonium installed
+///   whose files changed since, though its TOC still shows the recorded version: checked again
+///   here, as the files may have changed after the check (#215). The session's review then says
+///   modified locally, so the UI asks.
 /// - Folders a new release no longer has go to the Trash. If Addonium didn't install them from
 ///   this source itself (the addon is only matched), the update is refused
 ///   (`UpdateFailure::would_remove`) unless the addon is in `remove_dropped` (#171).
@@ -1002,6 +1029,7 @@ async fn update_addons(
             .unwrap_or_default();
         let mut items = Vec::new();
         let mut failed = Vec::new();
+        let mut now_modified = Vec::new();
         for addon in &addons {
             let refuse = |message: &str| UpdateFailure {
                 addon: addon.clone(),
@@ -1023,10 +1051,19 @@ async fn update_addons(
             let modified = reviews
                 .iter()
                 .any(|r| &r.addon == addon && r.local == LocalStatus::ModifiedLocally);
-            if modified && !overwrite_modified.contains(addon) {
+            // Changed since Addonium installed it, perhaps after the check (#215).
+            let changed = !modified
+                && records.iter().any(|r| {
+                    &r.addon == addon
+                        && addonium_matching::changed_since_install(&addons_dir, installed, r)
+                });
+            if (modified || changed) && !overwrite_modified.contains(addon) {
                 failed.push(refuse(
                     "its files were changed locally; confirm that the update may replace them",
                 ));
+                if changed {
+                    now_modified.push(addon.clone());
+                }
                 continue;
             }
             let folders: Vec<String> = installed.folders.iter().map(|f| f.name.clone()).collect();
@@ -1053,6 +1090,20 @@ async fn update_addons(
                 remove_dropped: ours.is_some() || remove_dropped.contains(addon),
                 keep,
             });
+        }
+        // Shown as modified locally from now on, and left out of "Update all".
+        if !now_modified.is_empty() {
+            let mut checked = prep_checked
+                .lock()
+                .map_err(|_| "the check results are unavailable".to_owned())?;
+            for review in checked
+                .get_mut(&prep_folder)
+                .into_iter()
+                .flatten()
+                .filter(|r| now_modified.contains(&r.addon))
+            {
+                review.local = LocalStatus::ModifiedLocally;
+            }
         }
         let clients = clients_for(&store, secrets.as_ref())?;
         let prefs = store.preferences().map_err(|e| e.to_string())?;
@@ -1416,16 +1467,110 @@ fn back_up_settings(
     if !prefs.backups {
         return Ok(None);
     }
-    let root = prefs
-        .backup_folder
-        .clone()
-        .map_or(backup_default, std::path::PathBuf::from);
-    let dest = addonium_install::backup::folder_for(&root, folder);
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let now_secs = (now_ms() / 1000.0) as u64;
-    addonium_install::backup::back_up_wtf(game_dir, &dest, prefs.backups_keep, now_secs)
+    let dest = addonium_install::backup::folder_for(&backup_root(prefs, backup_default), folder);
+    addonium_install::backup::back_up_wtf(game_dir, &dest, prefs.backups_keep, now_secs())
         .map(|b| b.map(|b| b.path.display().to_string()))
         .map_err(|e| format!("Couldn't back up your addon settings, so nothing was {done}: {e}"))
+}
+
+/// Where backups go: the user's chosen folder, or the default.
+fn backup_root(
+    prefs: &addonium_core::Preferences,
+    backup_default: std::path::PathBuf,
+) -> std::path::PathBuf {
+    prefs
+        .backup_folder
+        .clone()
+        .map_or(backup_default, std::path::PathBuf::from)
+}
+
+fn now_secs() -> u64 {
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let secs = (now_ms() / 1000.0) as u64;
+    secs
+}
+
+/// Each game version's `WTF` backups, newest first, for Settings → Backups (#195). Game
+/// versions without backups are left out. Read-only.
+#[tauri::command]
+async fn wtf_backups(app: AppHandle) -> Result<Vec<addonium_core::GameBackups>, String> {
+    let backup_default = default_backup_folder(&app)?;
+    let prefs = with_store(&app, |store, _| {
+        store.preferences().map_err(|e| e.to_string())
+    })
+    .await?;
+    blocking(move || {
+        let root = backup_root(&prefs, backup_default);
+        let mut out: Vec<addonium_core::GameBackups> = Vec::new();
+        for game in discover_all()?.into_iter().flat_map(|i| i.game_versions) {
+            if out.iter().any(|g| g.game_folder == game.folder) {
+                continue;
+            }
+            let dest = addonium_install::backup::folder_for(&root, &game.folder);
+            #[allow(clippy::cast_precision_loss)]
+            let backups: Vec<addonium_core::WtfBackup> = addonium_install::backup::list(&dest)
+                .into_iter()
+                .filter_map(|b| {
+                    Some(addonium_core::WtfBackup {
+                        file: b.path.file_name()?.to_str()?.to_owned(),
+                        taken_ms: b.taken_secs as f64 * 1000.0,
+                        bytes: b.bytes as f64,
+                    })
+                })
+                .collect();
+            if !backups.is_empty() {
+                out.push(addonium_core::GameBackups {
+                    game_folder: game.folder,
+                    label: game.label,
+                    backups,
+                });
+            }
+        }
+        Ok(out)
+    })
+    .await
+}
+
+/// Restores a game version's `WTF` from one of its backups (#195), after the user confirmed and
+/// was asked to quit the game. The current `WTF` is backed up first, whether or not backups are
+/// on; a failure leaves it as it was. Returns where that backup went.
+///
+/// `file` must name a backup in the game version's backup folder (as `wtf_backups` lists it);
+/// any other name is refused.
+#[tauri::command]
+async fn restore_wtf_backup(
+    app: AppHandle,
+    folder: String,
+    file: String,
+) -> Result<Option<String>, String> {
+    let backup_default = default_backup_folder(&app)?;
+    let prefs = with_store(&app, |store, _| {
+        store.preferences().map_err(|e| e.to_string())
+    })
+    .await?;
+    blocking(move || {
+        let (_, game_dir) = find_game(&folder)?;
+        let dest =
+            addonium_install::backup::folder_for(&backup_root(&prefs, backup_default), &folder);
+        let backup = addonium_install::backup::find(&dest, &file)
+            .ok_or_else(|| "That backup is no longer there.".to_owned())?;
+        addonium_install::restore::restore_wtf(
+            &game_dir,
+            &backup.path,
+            &dest,
+            prefs.backups_keep,
+            now_secs(),
+        )
+        .map(|taken| taken.map(|b| b.path.display().to_string()))
+        .map_err(|e| match e {
+            addonium_install::InstallError::WtfIsLink
+            | addonium_install::InstallError::RestoreIncomplete { .. } => {
+                format!("Couldn't restore the backup: {e}.")
+            }
+            _ => format!("Couldn't restore the backup: {e}. Your settings weren't changed."),
+        })
+    })
+    .await
 }
 
 /// Removes an addon (by main folder): backs up `WTF` when backups are on, moves its folders to
@@ -1761,10 +1906,15 @@ async fn check_addons(
             .flat_map(|a| a.folders.iter().map(|f| f.name.clone()))
             .collect();
         let wanted: Vec<_> = scan.addons.into_iter().filter(|a| !a.ignored).collect();
-        let imported = if use_imports {
-            addonium_matching::import::records_for(&home, &game_dir).0
+        let (imported, import_failures) = if use_imports {
+            let (records, failures) = addonium_matching::import::records_for(&home, &game_dir);
+            let failures: Vec<_> = failures
+                .iter()
+                .map(|(manager, e)| addonium_matching::import::explain(*manager, e))
+                .collect();
+            (records, failures)
         } else {
-            Vec::new()
+            (Vec::new(), Vec::new())
         };
         let hashes = HashCache::new(kept);
         let addons = addonium_matching::prepare_check(
@@ -1776,12 +1926,33 @@ async fn check_addons(
             &addonium_matching::folder_hashes,
         );
         Ok((
-            addons, family, order, clients, imported, mappings, hashes, addons_dir, wanted, present,
+            addons,
+            family,
+            order,
+            clients,
+            imported,
+            import_failures,
+            mappings,
+            hashes,
+            addons_dir,
+            wanted,
+            present,
         ))
     })
     .await?;
-    let (addons, family, order, clients, imported, mappings, hashes, addons_dir, wanted, present) =
-        prepared;
+    let (
+        addons,
+        family,
+        order,
+        clients,
+        imported,
+        import_failures,
+        mappings,
+        hashes,
+        addons_dir,
+        wanted,
+        present,
+    ) = prepared;
 
     // Driven from a blocking thread: the pipeline's future isn't `Send` as far as rustc can
     // prove (closures over borrowed IDs in `buffer_unordered`, rust-lang/rust#102211), so it
@@ -1850,6 +2021,7 @@ async fn check_addons(
                     message: e.to_string(),
                 })
                 .collect(),
+            import_failures,
             checked_ms,
             regrouped: !run.groups.is_empty(),
         })
@@ -1874,12 +2046,20 @@ fn current_reviews_for(
     folder: &str,
 ) -> Result<Vec<AddonReview>, String> {
     let mappings = store.mappings(folder).map_err(|e| e.to_string())?;
+    // The source settings now: a source turned off since the check is no longer preselected
+    // (#219). Read from the settings only, never the Keychain.
+    let order = store.source_order().map_err(|e| e.to_string())?;
+    let usable = setup::usable_sources(store).map_err(|e| e.to_string())?;
     let checked = checked
         .lock()
         .map_err(|_| "the check results are unavailable".to_owned())?;
     Ok(addonium_matching::current_reviews(
         checked.get(folder).map(Vec::as_slice),
         &mappings,
+        addonium_matching::SourceChoice {
+            order: &order,
+            usable: &usable,
+        },
     ))
 }
 
@@ -1912,7 +2092,8 @@ async fn confirm_addon_source(
 }
 
 /// Confirms the preselected source of every addon matched at High or Certain and not yet
-/// confirmed. Medium matches are left for the user to look at one by one.
+/// confirmed. Medium matches and contested addons (#218) are left for the user to look at one by
+/// one; only usable sources are ever preselected (#219).
 #[tauri::command]
 async fn confirm_all_addon_sources(
     app: AppHandle,
@@ -2163,6 +2344,8 @@ pub fn run() {
             choose_backup_folder,
             backup_location,
             reveal_backup_folder,
+            wtf_backups,
+            restore_wtf_backup,
             remove_sync_file,
             sync_file_exists,
             open_help

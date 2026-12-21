@@ -6,6 +6,9 @@
 //! - Every top-level folder must be an addon (contain its own TOC). A single wrapper folder
 //!   around the addons is unwrapped; loose top-level files, `__MACOSX` and dot-folders are
 //!   ignored.
+//!
+//! [`extract_folder`] unpacks one folder of a `WTF` backup with the same checks, for restoring
+//! it (#195).
 
 use std::collections::{BTreeMap, HashSet};
 use std::io::{Read, Write};
@@ -60,29 +63,7 @@ pub(crate) fn extract(
         let entry = zip
             .by_index(index)
             .map_err(|_| bad("an entry can't be read"))?;
-        if entry.is_symlink() {
-            return Err(bad("it contains a symbolic link"));
-        }
-        let raw = entry
-            .name()
-            .map_err(|_| bad("a file name isn't valid text"))?
-            .replace('\\', "/");
-        let path = PathBuf::from(&raw);
-        let mut parts = Vec::new();
-        for component in path.components() {
-            match component {
-                Component::Normal(part) => parts.push(
-                    part.to_str()
-                        .ok_or_else(|| bad("a file name isn't valid text"))?
-                        .to_owned(),
-                ),
-                Component::CurDir => {}
-                _ => return Err(bad("a path points outside the archive")),
-            }
-        }
-        if entry.enclosed_name().is_none() {
-            return Err(bad("a path points outside the archive"));
-        }
+        let parts = checked_parts(&entry)?;
         if parts.is_empty() || entry.is_dir() {
             continue;
         }
@@ -137,8 +118,95 @@ pub(crate) fn extract(
             names.join(", ")
         )));
     }
+    refuse_case_twins(&files)?;
+    write_files(&mut zip, &files, dest, limits)?;
+    Ok(folders.into_values().collect())
+}
+
+/// Unpacks the `top` folder of a backup archive into `dest` (which must exist and be empty):
+/// `top/a/b` is written to `dest/a/b`. Entries outside `top` are ignored and never written.
+/// Refuses what [`extract`] refuses: absolute paths, `..`, symbolic links, too many entries or
+/// bytes, and names that differ only in case.
+pub(crate) fn extract_folder(
+    archive: &Path,
+    top: &str,
+    dest: &Path,
+    limits: Limits,
+) -> Result<(), InstallError> {
+    let file =
+        std::fs::File::open(archive).map_err(|e| InstallError::io("opening the backup", &e))?;
+    let mut zip = zip::ZipArchive::new(file).map_err(|_| bad("it isn't a zip archive"))?;
+    if zip.len() > limits.entries {
+        return Err(bad(format!("it has more than {} entries", limits.entries)));
+    }
+    let mut files: Vec<Planned> = Vec::new();
+    let mut dirs: Vec<Vec<String>> = Vec::new();
+    let mut found = false;
+    for index in 0..zip.len() {
+        let entry = zip
+            .by_index(index)
+            .map_err(|_| bad("an entry can't be read"))?;
+        let mut parts = checked_parts(&entry)?;
+        if parts.first().map(String::as_str) != Some(top) {
+            continue;
+        }
+        found = true;
+        parts.remove(0);
+        if parts.is_empty() {
+            continue;
+        }
+        if entry.is_dir() {
+            dirs.push(parts);
+        } else {
+            files.push(Planned { index, parts });
+        }
+    }
+    if !found {
+        return Err(bad(format!("it has no {top} folder")));
+    }
+    refuse_case_twins(&files)?;
+    for dir in &dirs {
+        std::fs::create_dir_all(under(dest, dir))
+            .map_err(|e| InstallError::io("extracting", &e))?;
+    }
+    write_files(&mut zip, &files, dest, limits)
+}
+
+/// An entry's path as plain parts (empty for the archive's root), refusing symbolic links,
+/// absolute paths and `..`.
+fn checked_parts<R: Read + ?Sized>(
+    entry: &zip::read::ZipFile<'_, R>,
+) -> Result<Vec<String>, InstallError> {
+    if entry.is_symlink() {
+        return Err(bad("it contains a symbolic link"));
+    }
+    let raw = entry
+        .name()
+        .map_err(|_| bad("a file name isn't valid text"))?
+        .replace('\\', "/");
+    let path = PathBuf::from(&raw);
+    let mut parts = Vec::new();
+    for component in path.components() {
+        match component {
+            Component::Normal(part) => parts.push(
+                part.to_str()
+                    .ok_or_else(|| bad("a file name isn't valid text"))?
+                    .to_owned(),
+            ),
+            Component::CurDir => {}
+            _ => return Err(bad("a path points outside the archive")),
+        }
+    }
+    if entry.enclosed_name().is_none() {
+        return Err(bad("a path points outside the archive"));
+    }
+    Ok(parts)
+}
+
+/// Refuses two files whose paths differ only in case: macOS volumes usually ignore case.
+fn refuse_case_twins(files: &[Planned]) -> Result<(), InstallError> {
     let mut seen_paths = HashSet::new();
-    for f in &files {
+    for f in files {
         if !seen_paths.insert(f.parts.join("/").to_lowercase()) {
             return Err(bad(format!(
                 "it lists {} twice (ignoring case)",
@@ -146,15 +214,26 @@ pub(crate) fn extract(
             )));
         }
     }
+    Ok(())
+}
 
-    // 4. Write, counting the bytes actually produced.
+fn under(dest: &Path, parts: &[String]) -> PathBuf {
+    parts
+        .iter()
+        .fold(dest.to_path_buf(), |p, part| p.join(part))
+}
+
+/// Writes `files` under `dest`, counting the bytes actually produced against the cap.
+fn write_files(
+    zip: &mut zip::ZipArchive<std::fs::File>,
+    files: &[Planned],
+    dest: &Path,
+    limits: Limits,
+) -> Result<(), InstallError> {
     let mut written: u64 = 0;
     let mut buf = vec![0_u8; 64 * 1024];
-    for f in &files {
-        let target = f
-            .parts
-            .iter()
-            .fold(dest.to_path_buf(), |p, part| p.join(part));
+    for f in files {
+        let target = under(dest, &f.parts);
         if let Some(parent) = target.parent() {
             std::fs::create_dir_all(parent).map_err(|e| InstallError::io("extracting", &e))?;
         }
@@ -184,7 +263,7 @@ pub(crate) fn extract(
                 .map_err(|e| InstallError::io("extracting", &e))?;
         }
     }
-    Ok(folders.into_values().collect())
+    Ok(())
 }
 
 /// Whether some folder at `depth` contains its own TOC (`<Folder>/<Folder>….toc`).

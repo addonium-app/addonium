@@ -17,12 +17,17 @@ pub use fingerprint::{
     folder_hashes, folder_signature, murmur2, wago_hash,
 };
 pub use groups::{ReleaseGroup, release_groups};
-pub use hashing::{CheckAddon, HashCache, Hasher, prepare_check, unchanged_since_install};
+pub use hashing::{
+    CheckAddon, HashCache, Hasher, changed_since_install, prepare_check, unchanged_since_install,
+};
 pub use pipeline::{
     AddonInput, AddonMatch, Candidate, Clients, Evidence, FolderInput, LocalState, MatchReport,
     decide, gather, match_addons, match_addons_progressively,
 };
-pub use review::{CheckRun, CheckScope, attach_updates, check, current_reviews, review, reviews};
+pub use review::{
+    CheckRun, CheckScope, SourceChoice, attach_updates, check, current_reviews, review, reviews,
+    usable_sources,
+};
 
 #[cfg(test)]
 mod live {

@@ -1,0 +1,129 @@
+/* Addonium's brand on the docs site, matching addonium.app (#231). Colours and type come from
+   assets/brand (README.md there); the website's own styles derive from the same source. */
+
+@font-face {
+  font-family: "Space Grotesk";
+  src: url("../assets/brand/fonts/SpaceGrotesk-Bold.ttf") format("truetype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --an-violet: #5a48e0;
+  --an-violet-light: #8f82f5;
+  --an-amber: #f5a524;
+  --an-ink: #17162b;
+  --an-paper: #f7f6fb;
+  --an-night: #100f20;
+  --an-night-fg: #eceaf7;
+  --an-display: "Space Grotesk", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --md-text-font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --md-code-font-family: ui-monospace, "SF Mono", Menlo, monospace;
+}
+
+/* Light: paper background, ink text, violet links. The header is the website's night glass in
+   both schemes. */
+[data-md-color-scheme="default"] {
+  --md-default-bg-color: var(--an-paper);
+  --md-default-fg-color: var(--an-ink);
+  --md-default-fg-color--light: #5d5b72;
+  --md-default-fg-color--lighter: #8d8aa6;
+  --md-default-fg-color--lightest: #e2e0ee;
+  --md-primary-fg-color: var(--an-night);
+  --md-primary-fg-color--light: #1e1d36;
+  --md-primary-fg-color--dark: var(--an-night);
+  --md-primary-bg-color: var(--an-night-fg);
+  --md-primary-bg-color--light: #a7a4c2;
+  --md-accent-fg-color: var(--an-violet);
+  --md-accent-fg-color--transparent: rgb(90 72 224 / 0.1);
+  --md-typeset-a-color: var(--an-violet);
+  --md-code-bg-color: #efedf8;
+  --md-footer-bg-color: var(--an-night);
+  --md-footer-bg-color--dark: #0c0b18;
+}
+
+/* Dark: the website's dark theme. */
+[data-md-color-scheme="slate"] {
+  --md-default-bg-color: #0c0b18;
+  --md-default-fg-color: #eceaf7;
+  --md-default-fg-color--light: #a7a4c2;
+  --md-default-fg-color--lighter: #7b7896;
+  --md-default-fg-color--lightest: #2a2845;
+  --md-primary-fg-color: var(--an-night);
+  --md-primary-fg-color--light: #1e1d36;
+  --md-primary-fg-color--dark: var(--an-night);
+  --md-primary-bg-color: var(--an-night-fg);
+  --md-primary-bg-color--light: #a7a4c2;
+  --md-accent-fg-color: var(--an-violet-light);
+  --md-accent-fg-color--transparent: rgb(143 130 245 / 0.12);
+  --md-typeset-a-color: var(--an-violet-light);
+  --md-code-bg-color: #17162b;
+  --md-footer-bg-color: #0c0b18;
+  --md-footer-bg-color--dark: #08070f;
+}
+
+.md-header,
+.md-tabs {
+  background-color: rgb(16 15 32 / 0.94);
+  -webkit-backdrop-filter: saturate(1.4) blur(14px);
+  backdrop-filter: saturate(1.4) blur(14px);
+}
+.md-tabs {
+  border-bottom: 1px solid rgb(255 255 255 / 0.08);
+}
+
+/* The lockup is wider than Material's square logo slot. */
+.md-header__button.md-logo img {
+  height: 1.5rem;
+  width: auto;
+}
+/* The lockup already says Addonium, so the site name shows as "Docs". The full name stays in
+   the page title and for screen readers. */
+.md-header__title .md-header__topic:first-child .md-ellipsis {
+  font-size: 0;
+}
+.md-header__title .md-header__topic:first-child .md-ellipsis::after {
+  content: "Docs";
+  font-family: var(--an-display);
+  font-size: 0.9rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  opacity: 0.85;
+}
+.md-header__topic + .md-header__topic .md-ellipsis {
+  font-family: var(--an-display);
+  font-weight: 700;
+}
+
+.md-typeset h1,
+.md-typeset h2,
+.md-typeset h3 {
+  font-family: var(--an-display);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  color: var(--md-default-fg-color);
+}
+.md-typeset h1 {
+  font-size: 2.1em;
+}
+.md-typeset a {
+  text-underline-offset: 0.2em;
+}
+
+:focus-visible {
+  outline: 3px solid var(--an-amber);
+  outline-offset: 3px;
+}
+
+/* Rounder, like the website's cards. */
+.md-typeset .admonition,
+.md-typeset details,
+.md-typeset pre > code,
+.md-typeset table:not([class]) {
+  border-radius: 12px;
+}
+.md-typeset table:not([class]) {
+  overflow: hidden;
+}

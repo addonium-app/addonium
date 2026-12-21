@@ -87,9 +87,16 @@ from**: what Addonium found on the left, and the controls on the right.
 
 
 - The menu lists every site the addon was found on. The suggested one is picked for you: the
-  first site in your order (Settings → Sources) that's **allowed to deliver it**. Some authors
-  don't let other apps download their addon from a site. Addonium respects that, picks the next
-  site in your order, and tells you why.
+  first site in your order (Settings → Sources) that **can deliver it**. Some authors don't let
+  other apps download their addon from a site. Addonium respects that, picks the next site in
+  your order, and tells you why.
+- A site that's turned off, or that still needs its key, is never suggested, even when your
+  other addon managers used it. It's still in the menu, marked *turned off* or *needs a key*.
+  Turn it on in Settings → Sources if you'd rather get the addon from there.
+- Sometimes your other addon managers name **different projects** for one addon on the same
+  site, for example an old GitHub repository and its fork. Addonium then lists them all, each
+  with its project ID (on GitHub, the repository), and suggests none of them. Pick the right one
+  yourself.
 - Next to the menu, Addonium says how sure it is. *Your files are exactly a release from this
   project* is the surest. *A likely match* means you should check it's the right addon.
 - Click **Confirm**. From then on, a check asks only that site about the addon, which is
@@ -100,7 +107,8 @@ from**: what Addonium found on the left, and the controls on the right.
 
 If many addons are sure matches, click **Confirm all** in the banner instead. It confirms only
 the sure ones; the banner counts the likely ones, which you check yourself, one by one. Their
-source label in the list is dashed.
+source label in the list is dashed. Addons with different projects to pick from are always left
+for you to look at.
 
 If none of your sources has an addon, the row says so. Searching for it by hand comes in a
 later update.

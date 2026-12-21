@@ -208,6 +208,7 @@ mod tests {
             }],
             local: LocalState::Unknown,
             source_code_hints: vec![],
+            contested: vec![],
         }
     }
 
