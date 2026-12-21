@@ -28,9 +28,11 @@
     rollBackAddon,
     rollbackTargets,
     updateAddons,
+    updateAllGameVersions,
     openSourceLink,
     type AddonCheck,
     type AddonStatus,
+    type AllVersionsProgress,
     type AddonReview,
     type AddonScan,
     type GameVersion,
@@ -188,12 +190,73 @@
     r.update.latest != null &&
     !r.update.latest.withheld
 
-  /** What "Update all" updates: everything updatable except locally modified addons. */
+  /**
+   * What "Update all" updates: everything updatable except locally modified addons (mirrors
+   * `AddonReview::updatable_in_bulk`, which "Update all game versions" uses).
+   */
   const updatable = $derived(
     (scan?.addons ?? []).filter(
       (a) => canUpdate(a, reviews[a.id]) && reviews[a.id]?.local.kind !== 'modifiedLocally',
     ),
   )
+
+  /** "Update all game versions": where it got to, while it runs. */
+  let allVersions = $state<AllVersionsProgress | { kind: 'starting' } | null>(null)
+
+  function allVersionsText(p: AllVersionsProgress | { kind: 'starting' }): string {
+    if (p.kind === 'starting') return 'Starting…'
+    const label = games?.find((g) => g.folder === p.folder)?.label ?? p.folder
+    return p.kind === 'checking'
+      ? `Checking ${label}…`
+      : `Updating ${plural(p.count, 'addon')} in ${label}…`
+  }
+
+  async function updateEverywhere() {
+    if (allVersions || checking || busyUpdating) return
+    allVersions = { kind: 'starting' }
+    try {
+      const results = await updateAllGameVersions((p) => (allVersions = p))
+      const updated = results.reduce((n, r) => n + r.updated.length, 0)
+      if (results.length === 0) {
+        toast('No game version has addons with a confirmed source yet.')
+      } else if (updated === 0) {
+        toast(`Checked ${plural(results.length, 'game version')}. Nothing to update.`)
+      } else {
+        const where = results.filter((r) => r.updated.length > 0).map((r) => r.label)
+        toast(`Updated ${plural(updated, 'addon')} in ${listed(where)}.`)
+      }
+      for (const r of results) {
+        if (r.error) toast(`${r.label}: ${r.error}`, 'error')
+        if (r.failed.length > 0) {
+          toast(
+            `${r.label}: couldn’t update ${listed(r.failed.map((f) => f.addon))}. Open ${r.label} to see why.`,
+            'error',
+          )
+        }
+        for (const s of r.unreachable) {
+          toast(`${r.label}: couldn’t reach ${sourceName[s]}, so its updates are missing.`, 'error')
+        }
+      }
+      const folder = selected
+      if (folder && results.some((r) => r.folder === folder)) {
+        const [fresh, list, at] = await Promise.all([
+          addonScan(folder),
+          addonReviews(folder),
+          addonsLastChecked(folder),
+        ])
+        if (selected !== folder) return
+        scan = fresh
+        setReviews(list)
+        lastChecked = at
+        checkedNow = true
+        await loadRollbacks(folder)
+      }
+    } catch (e) {
+      toast(typeof e === 'string' ? e : 'Couldn’t update the game versions. Try again.', 'error')
+    } finally {
+      allVersions = null
+    }
+  }
 
   /** Rows being updated, by main folder, with how far they got. */
   let updating = $state<Record<string, UpdateProgress | { kind: 'queued' }>>({})
@@ -231,7 +294,7 @@
     removeDropped: string[] = [],
   ) {
     const folder = selected
-    if (!folder || addons.length === 0 || busyUpdating || checking) return
+    if (!folder || addons.length === 0 || busyUpdating || checking || allVersions) return
     confirmingOverwrite = null
     confirmingDrop = Object.fromEntries(
       Object.entries(confirmingDrop).filter(([k]) => !addons.includes(k)),
@@ -426,7 +489,7 @@
   /** Matches this game version's addons to their sources; the user clicked the check button. */
   async function check() {
     const folder = selected
-    if (!folder || checking) return
+    if (!folder || checking || allVersions) return
     checking = true
     waiting = Object.fromEntries(
       (scan?.addons ?? []).filter((a) => !a.ignored).map((a) => [a.id, true] as const),
@@ -709,6 +772,22 @@
           </button>
         {/each}
       </div>
+      {#if games.length > 1}
+        <button
+          class="all-versions"
+          disabled={allVersions !== null || checking || busyUpdating}
+          onclick={updateEverywhere}
+          aria-live="polite"
+          title="Check every game version for updates, then update them"
+        >
+          {#if allVersions}
+            <span class="spin" aria-hidden="true"><LoaderCircle size={14} /></span>
+            {allVersionsText(allVersions)}
+          {:else}
+            Update all game versions
+          {/if}
+        </button>
+      {/if}
     {/if}
     <label class="search">
       <Search size={14} aria-hidden="true" />
@@ -740,7 +819,7 @@
       {#if updatable.length > 0 || busyUpdating}
         <button
           class="primary update-all"
-          disabled={busyUpdating || checking}
+          disabled={busyUpdating || checking || allVersions !== null}
           onclick={() => runUpdates(updatable.map((a) => a.id))}
         >
           {#if busyUpdating}
@@ -750,7 +829,12 @@
           {/if}
         </button>
       {/if}
-      <button class="check" disabled={checking || busyUpdating} onclick={check} aria-live="polite">
+      <button
+        class="check"
+        disabled={checking || busyUpdating || allVersions !== null}
+        onclick={check}
+        aria-live="polite"
+      >
         {#if checking}
           Checking for updates…
           <span class="spin" aria-hidden="true"><LoaderCircle size={14} /></span>
@@ -1311,6 +1395,12 @@
     align-items: center;
     gap: 12px;
     margin: 24px 0 12px;
+  }
+
+  .all-versions {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
   }
 
   .switcher {

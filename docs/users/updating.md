@@ -25,6 +25,22 @@ Addons whose files you changed yourself are left out of **Update all**. Update t
 
 <!-- screenshot: the line above the list with "Update all 3" -->
 
+## Update all game versions
+
+If you play more than one game version, such as Retail and Classic, click **Update all game
+versions** next to the game version buttons. Addonium then goes through each game version where
+you confirmed where addons come from:
+
+1. It checks for updates, as the check button does. The button says *Checking Classic…*.
+2. It updates what it found, as **Update all** does: *Updating 3 addons in Classic…*. Your addon
+   settings for that game version are backed up first.
+
+When it's done, a message says how many addons were updated and where. Addons it left out, such as
+pinned addons and addons whose files you changed, stay as they are. Anything that went wrong is
+listed per game version.
+
+<!-- screenshot: the "Update all game versions" button while it runs -->
+
 ## Beta and alpha releases
 
 Addons follow stable releases. Some authors also publish test versions on CurseForge, Wago Addons

@@ -228,6 +228,48 @@ impl AddonReview {
                 .preselected_proposal()
                 .is_some_and(|p| p.confidence >= Confidence::High)
     }
+
+    /// Whether "Update all" updates it: confirmed, with a newer release on its channel that its
+    /// source lets Addonium download, and files that weren't changed locally (those need the
+    /// user's go-ahead one by one). Ignored and pinned addons are left out by the caller, from
+    /// the scan.
+    #[must_use]
+    pub fn updatable_in_bulk(&self) -> bool {
+        self.confirmed.is_some()
+            && self.local != LocalStatus::ModifiedLocally
+            && self.update.as_ref().is_some_and(|u| {
+                u.status == UpdateStatus::UpdateAvailable
+                    && u.latest.as_ref().is_some_and(|l| !l.withheld)
+            })
+    }
+}
+
+/// How "Update all game versions" is going (#25).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase", tag = "kind")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub enum AllVersionsProgress {
+    /// Checking a game version's addons for updates.
+    Checking { folder: String },
+    /// Updating `count` of its addons.
+    Updating { folder: String, count: u32 },
+}
+
+/// What "Update all game versions" did in one game version.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct GameVersionUpdates {
+    pub folder: String,
+    /// The game version's name, for example "Classic Era".
+    pub label: String,
+    /// Addons updated, by their main folder before the update.
+    pub updated: Vec<String>,
+    pub failed: Vec<UpdateFailure>,
+    /// Sources that couldn't be reached during the check.
+    pub unreachable: Vec<Source>,
+    /// Why nothing was checked or updated here (for example the backup failed).
+    pub error: Option<String>,
 }
 
 /// A source that failed during a check; the others' results still count.
@@ -426,6 +468,38 @@ mod tests {
             statuses,
             vec![UpdateStatus::UpToDate, UpdateStatus::UpdateAvailable]
         );
+    }
+
+    #[test]
+    fn update_all_takes_confirmed_downloadable_unmodified_updates() {
+        let check = |status, withheld| UpdateCheck {
+            source: Source::Curseforge,
+            project_id: "1".to_owned(),
+            channel: Channel::Stable,
+            latest: Some(LatestRelease {
+                version: "2.0".to_owned(),
+                released_ms: None,
+                channel: Channel::Stable,
+                withheld,
+            }),
+            status,
+        };
+        let mut r = review(None, vec![]);
+        r.update = Some(check(UpdateStatus::UpdateAvailable, false));
+        assert!(!r.updatable_in_bulk(), "not confirmed");
+        r.confirmed = Some(ConfirmedSource {
+            source: Source::Curseforge,
+            project_id: "1".to_owned(),
+            channel: Channel::Stable,
+        });
+        assert!(r.updatable_in_bulk());
+        r.local = LocalStatus::ModifiedLocally;
+        assert!(!r.updatable_in_bulk(), "modified locally");
+        r.local = LocalStatus::Unknown;
+        r.update = Some(check(UpdateStatus::UpdateAvailable, true));
+        assert!(!r.updatable_in_bulk(), "withheld");
+        r.update = Some(check(UpdateStatus::UpToDate, false));
+        assert!(!r.updatable_in_bulk(), "up to date");
     }
 
     #[test]
