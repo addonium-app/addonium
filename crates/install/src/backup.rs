@@ -56,20 +56,64 @@ pub fn back_up_wtf(
     let _lock = WTF_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    back_up_locked(game_dir, dest, keep, now_secs, None)
+    back_up_locked(game_dir, dest, keep, now_secs)
 }
 
-/// [`back_up_wtf`] with [`WTF_LOCK`] already held. Rotation never removes `protect`.
-pub(crate) fn back_up_locked(
+/// Whether `path` is `folder` or inside it, once links are resolved. `path` needn't exist yet.
+/// Compared without regard to case, as macOS volumes usually are.
+pub(crate) fn is_inside(path: &Path, folder: &Path) -> bool {
+    fn resolved(path: &Path) -> Option<PathBuf> {
+        let mut probe = path.to_path_buf();
+        let mut rest = Vec::new();
+        loop {
+            if let Ok(found) = probe.canonicalize() {
+                return Some(rest.iter().rev().fold(found, |p: PathBuf, n| p.join(n)));
+            }
+            rest.push(probe.file_name()?.to_owned());
+            probe = probe.parent()?.to_path_buf();
+        }
+    }
+    let (Some(path), Some(folder)) = (resolved(path), resolved(folder)) else {
+        return false;
+    };
+    let mut inner = path.components();
+    folder.components().all(|f| {
+        inner.next().is_some_and(|p| {
+            p.as_os_str()
+                .to_string_lossy()
+                .eq_ignore_ascii_case(&f.as_os_str().to_string_lossy())
+        })
+    })
+}
+
+/// [`back_up_wtf`] with [`WTF_LOCK`] already held.
+fn back_up_locked(
     game_dir: &Path,
     dest: &Path,
     keep: u8,
     now_secs: u64,
-    protect: Option<&Path>,
+) -> Result<Option<Backup>, InstallError> {
+    let taken = take_locked(game_dir, dest, now_secs)?;
+    rotate(dest, keep, None);
+    Ok(taken)
+}
+
+/// Backs up `<game_dir>/WTF` into `dest` without removing older backups, with [`WTF_LOCK`]
+/// already held. A restore rotates only once it has succeeded, so failed attempts never cost
+/// older backups. Returns `None` when there's no `WTF`.
+pub(crate) fn take_locked(
+    game_dir: &Path,
+    dest: &Path,
+    now_secs: u64,
 ) -> Result<Option<Backup>, InstallError> {
     let wtf = game_dir.join("WTF");
     if !wtf.is_dir() {
         return Ok(None);
+    }
+    // A backup folder inside WTF would back itself up, and a restore would move it away with
+    // the WTF it replaces.
+    if is_inside(dest, &wtf) {
+        return Err(InstallError::BackupInsideWtf);
     }
     std::fs::create_dir_all(dest)
         .map_err(|e| InstallError::io("creating the backup folder", &e))?;
@@ -93,7 +137,8 @@ pub(crate) fn back_up_locked(
         let _ = std::fs::remove_file(&partial);
         return Err(e);
     }
-    rotate(dest, keep, protect);
+    // The rename must reach the disk before anything relies on the backup.
+    crate::sync_dir(dest).map_err(|e| InstallError::io("saving the backup", &e))?;
     let bytes = std::fs::metadata(&final_path).map_or(0, |m| m.len());
     Ok(Some(Backup {
         path: final_path,
@@ -125,7 +170,6 @@ pub fn list(dest: &Path) -> Vec<Backup> {
     out
 }
 
-/// Keeps the newest `keep` backups in `dest`, and `protect` (the one being restored) too.
 /// The backup in `dest` with this file name (for example `WTF-2026-12-20T15-58-44Z.zip`), if
 /// there is one. Only names this module writes are found, so the name can't point elsewhere.
 #[must_use]
@@ -135,7 +179,8 @@ pub fn find(dest: &Path, file_name: &str) -> Option<Backup> {
         .find(|b| b.path.file_name().is_some_and(|n| n == file_name))
 }
 
-fn rotate(dest: &Path, keep: u8, protect: Option<&Path>) {
+/// Keeps the newest `keep` backups in `dest`, and `protect` (the one being restored) too.
+pub(crate) fn rotate(dest: &Path, keep: u8, protect: Option<&Path>) {
     for old in list(dest).into_iter().skip(usize::from(keep.max(1))) {
         if protect.is_some_and(|p| p == old.path) {
             continue;

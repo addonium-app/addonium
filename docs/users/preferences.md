@@ -95,8 +95,11 @@ restore, your current settings stay exactly as they were.
 
 <!-- screenshot: Settings, Backups & sync, the Restore a backup list with the quit-the-game reminder -->
 
-If your `WTF` folder is a link to a folder elsewhere (some players sync it with Dropbox this
-way), Addonium won't restore over it. Use the steps below instead.
+If your `WTF` folder, or a folder inside it, is a link to a folder elsewhere (some players sync
+their settings with Dropbox this way), Addonium won't restore over it, because the link would be
+lost. Use the steps below instead.
+
+Backups can't be kept inside a `WTF` folder: choose a folder somewhere else.
 
 #### Restoring by hand
 

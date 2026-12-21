@@ -283,7 +283,20 @@ async fn choose_sync_folder(app: AppHandle) -> Result<Option<String>, String> {
 /// Lets the user pick where backups go, in the system's own folder dialog.
 #[tauri::command]
 async fn choose_backup_folder(app: AppHandle) -> Result<Option<String>, String> {
-    pick_folder(&app, "Choose where to keep backups").await
+    let picked = pick_folder(&app, "Choose where to keep backups").await?;
+    // A backup folder inside a WTF folder would back itself up, and restoring would move it
+    // away (the install crate refuses it too).
+    if picked.as_deref().is_some_and(|p| {
+        std::path::Path::new(p)
+            .components()
+            .any(|c| c.as_os_str().eq_ignore_ascii_case("WTF"))
+    }) {
+        return Err(
+            "Backups can't go inside a WTF folder, the folder they back up. Choose another folder."
+                .to_owned(),
+        );
+    }
+    Ok(picked)
 }
 
 /// Addonium's data folder: the state database and default backups. Debug builds use a `dev`

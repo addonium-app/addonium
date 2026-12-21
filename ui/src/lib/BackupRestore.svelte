@@ -36,9 +36,10 @@
     if (restoring) return
     restoring = key(g, b)
     try {
-      await restoreWtfBackup(g.gameFolder, b.file)
+      const taken = await restoreWtfBackup(g.gameFolder, b.file)
       toast(
-        `Restored ${g.label}’s addon settings from ${dateTime.format(b.takenMs)}. The settings you had are in a new backup.`,
+        `Restored ${g.label}’s addon settings from ${dateTime.format(b.takenMs)}.` +
+          (taken ? ' The settings you had are in a new backup.' : ''),
       )
     } catch (e) {
       toast(

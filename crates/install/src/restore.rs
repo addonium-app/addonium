@@ -5,10 +5,15 @@
 //!    `WTF` and so on the same volume. Entries are checked like addon archives (no absolute
 //!    paths, no `..`, no symbolic links, capped entries and bytes); nothing outside `WTF/` is
 //!    written.
-//! 3. The current `WTF` is backed up, like before addon changes. Rotation never removes the
-//!    backup being restored.
+//!    The extracted files are written to disk (synced) before anything else happens.
+//! 3. The current `WTF` is backed up, like before addon changes, but older backups are only
+//!    rotated out once the restore has succeeded, and never the backup being restored.
 //! 4. `WTF` is renamed to `.addonium-restore/old`, then `new` is renamed to `WTF`.
 //! 5. The staging folder, with the previous `WTF` in it, is deleted.
+//!
+//! Refused before anything changes: a `WTF` that is a link, or that contains links (backups skip
+//! links, so they would be lost), and a backup folder inside `WTF` (it would be moved away with
+//! the previous `WTF`).
 //!
 //! A failure at any step leaves the current `WTF` as it was: before step 4 nothing has touched
 //! it, and a failed step 4 renames it back. If the app stops between the two renames, or that
@@ -21,7 +26,7 @@
 use std::path::Path;
 
 use crate::InstallError;
-use crate::backup::{Backup, WTF_LOCK, back_up_locked};
+use crate::backup::{Backup, WTF_LOCK, is_inside, rotate, take_locked};
 use crate::extract::{Limits, extract_folder};
 use crate::swap::{Fault, SwapStop, hook_io};
 
@@ -98,8 +103,16 @@ pub(crate) fn restore_with(
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
         Err(e) => return Err(SwapStop::Failed(InstallError::io("reading WTF", &e))),
     };
-
     let staging = game_dir.join(STAGING);
+    if is_inside(backups, &wtf) || is_inside(backups, &staging) {
+        return Err(SwapStop::Failed(InstallError::BackupInsideWtf));
+    }
+    if had_wtf
+        && has_links(&wtf).map_err(|e| SwapStop::Failed(InstallError::io("reading WTF", &e)))?
+    {
+        return Err(SwapStop::Failed(InstallError::WtfHasLinks));
+    }
+
     let new = staging.join("new");
     let old = staging.join("old");
     std::fs::create_dir(&staging)
@@ -118,8 +131,10 @@ pub(crate) fn restore_with(
                 other => other,
             })
         })?;
+        sync_tree(&new)
+            .map_err(|e| SwapStop::Failed(InstallError::io("saving the restored settings", &e)))?;
         hook_io(hook(Step::BackUp), "backing up WTF")?;
-        back_up_locked(game_dir, backups, keep, now_secs, Some(backup)).map_err(SwapStop::Failed)
+        take_locked(game_dir, backups, now_secs).map_err(SwapStop::Failed)
     })();
     let taken = match prepared {
         Ok(taken) => taken,
@@ -164,11 +179,42 @@ pub(crate) fn restore_with(
         }
     }
 
+    // The swap must reach the disk before the previous WTF is deleted. A failure here doesn't
+    // undo the restore: the previous WTF is still in the staging folder until the next step.
+    let _ = crate::sync_dir(game_dir);
     if hook(Step::Finish) == Fault::Crash {
         return Err(SwapStop::Crashed);
     }
     discard(&staging);
+    // Only now that the restore succeeded may older backups make way for the one just taken.
+    rotate(backups, keep, Some(backup));
     Ok(taken)
+}
+
+/// Whether anything inside `dir` is a symbolic link. Links are never followed.
+fn has_links(dir: &Path) -> std::io::Result<bool> {
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        if kind.is_symlink() || (kind.is_dir() && has_links(&entry.path())?) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Writes every file and folder under `dir` to disk.
+fn sync_tree(dir: &Path) -> std::io::Result<()> {
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        if kind.is_dir() {
+            sync_tree(&entry.path())?;
+        } else if kind.is_file() {
+            std::fs::File::open(entry.path())?.sync_all()?;
+        }
+    }
+    crate::sync_dir(dir)
 }
 
 /// Finishes or undoes a restore that was interrupted in `game_dir`. Returns whether the previous
@@ -646,5 +692,94 @@ mod tests {
         assert_eq!(snapshot(&s.wtf()), before);
         assert!(!s.game.join(STAGING).exists());
         assert!(!recover(&s.game).expect("nothing left"));
+    }
+
+    /// A restore that fails keeps every older backup: they're only rotated once a restore
+    /// succeeds (review of #204).
+    #[test]
+    fn a_failed_restore_keeps_older_backups() {
+        let s = setup();
+        // Four more backups, to the limit of 5, each newer than the chosen one.
+        for i in 1..=4 {
+            back_up_wtf(&s.game, &s.backups, 5, NOW - 3600 + i * 60).expect("backup");
+        }
+        let before: Vec<_> = list(&s.backups).into_iter().map(|b| b.path).collect();
+        assert_eq!(before.len(), 5);
+        for _ in 0..3 {
+            let failed = restore(&s, &|step| {
+                if step == Step::MoveAside {
+                    Fault::Fail
+                } else {
+                    Fault::None
+                }
+            });
+            assert!(matches!(failed, Err(SwapStop::Failed(_))));
+        }
+        let after: Vec<_> = list(&s.backups).into_iter().map(|b| b.path).collect();
+        assert!(
+            before.iter().all(|b| after.contains(b)),
+            "older backups kept"
+        );
+        // A successful restore then rotates down to the newest 5, plus the chosen backup (the
+        // oldest) that was restored.
+        restore(&s, &|_| Fault::None).expect("restores");
+        let rotated: Vec<_> = list(&s.backups).into_iter().map(|b| b.path).collect();
+        assert_eq!(rotated.len(), 6);
+        assert!(rotated.contains(&s.chosen));
+    }
+
+    #[test]
+    fn a_backup_folder_inside_wtf_is_refused() {
+        let s = setup();
+        let inside = s.wtf().join("Backups/_retail_");
+        std::fs::create_dir_all(&inside).expect("mkdir");
+        let chosen = inside.join(s.chosen.file_name().expect("name"));
+        std::fs::copy(&s.chosen, &chosen).expect("copy");
+        let before = snapshot(&s.wtf());
+        let result = restore_with(
+            &s.game,
+            &chosen,
+            &inside,
+            5,
+            NOW,
+            Limits::default(),
+            &|_| Fault::None,
+        );
+        assert!(matches!(
+            result,
+            Err(SwapStop::Failed(InstallError::BackupInsideWtf))
+        ));
+        assert_eq!(snapshot(&s.wtf()), before);
+        // A plain backup refuses it too: it would back itself up.
+        assert!(matches!(
+            back_up_wtf(&s.game, &s.wtf().join("Other"), 5, NOW),
+            Err(InstallError::BackupInsideWtf)
+        ));
+        assert!(!s.wtf().join("Other").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_inside_wtf_is_refused() {
+        let s = setup();
+        let elsewhere = s.game.parent().expect("parent").join("synced");
+        std::fs::create_dir_all(&elsewhere).expect("mkdir");
+        std::fs::write(elsewhere.join("Synced.lua"), "S = {}").expect("write");
+        std::os::unix::fs::symlink(&elsewhere, s.wtf().join("Account/ME/Linked")).expect("link");
+        let backups_before = list(&s.backups).len();
+        let result = restore(&s, &|_| Fault::None);
+        assert!(matches!(
+            result,
+            Err(SwapStop::Failed(InstallError::WtfHasLinks))
+        ));
+        let link = s.wtf().join("Account/ME/Linked");
+        assert!(
+            std::fs::symlink_metadata(&link)
+                .expect("still there")
+                .file_type()
+                .is_symlink()
+        );
+        assert_eq!(list(&s.backups).len(), backups_before, "no backup taken");
+        assert!(!s.game.join(STAGING).exists());
     }
 }

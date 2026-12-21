@@ -83,8 +83,8 @@
         await save({ ...current, backupFolder: folder })
         await refreshBackupLocation()
       }
-    } catch {
-      error = 'Couldn’t open the folder picker.'
+    } catch (e) {
+      error = typeof e === 'string' ? e : 'Couldn’t open the folder picker.'
     }
   }
 

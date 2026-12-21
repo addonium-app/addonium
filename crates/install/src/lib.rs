@@ -64,6 +64,17 @@ pub enum InstallError {
         "the WTF folder is a link to another folder, so it can't be restored safely; nothing was changed"
     )]
     WtfIsLink,
+    /// Something inside `WTF` is a link (some players link a folder in it elsewhere). Backups
+    /// skip links, so a restore would lose it; it's refused instead.
+    #[error(
+        "something inside the WTF folder is a link to another folder, so it can't be restored safely; nothing was changed"
+    )]
+    WtfHasLinks,
+    /// The backup folder is inside the `WTF` folder it backs up.
+    #[error(
+        "the backup folder is inside the WTF folder it backs up; choose another backup folder in Settings"
+    )]
+    BackupInsideWtf,
     /// A restore failed after `WTF` was moved aside, and it couldn't be moved back. It's kept
     /// whole at `kept`; the next restore or start puts it back if nothing is in its place.
     #[error("{why}; your previous WTF folder is safe at {kept}")]
@@ -465,6 +476,11 @@ async fn download(
         .await?;
     file.sync_all()
         .map_err(|e| InstallError::io("saving the download", &e))
+}
+
+/// Writes a folder's entries (new names, renames) to disk.
+pub(crate) fn sync_dir(dir: &Path) -> std::io::Result<()> {
+    std::fs::File::open(dir)?.sync_all()
 }
 
 /// Whether `name` is a plain addon folder name: one path component that isn't hidden, so joining

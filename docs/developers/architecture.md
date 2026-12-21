@@ -546,18 +546,27 @@ yet, so the confirmation asks them to quit it first. The command `restore_wtf_ba
 folder and a backup file name (as `wtf_backups` lists them) and calls `restore::restore_wtf`,
 which holds `backup::WTF_LOCK` (also taken by every backup) throughout:
 1. `restore::recover` finishes or undoes an earlier interrupted restore.
-2. A `WTF` that is a symbolic link is refused (`WtfIsLink`): swapping it would replace the
-   player's link with a plain folder.
+2. Refused before anything changes:
+   - a `WTF` that is a symbolic link (`WtfIsLink`): swapping it would replace the player's link
+     with a plain folder;
+   - a `WTF` with a link anywhere inside it (`WtfHasLinks`): backups skip links, so the restore
+     would drop it;
+   - a backup folder inside `WTF` or the staging folder (`BackupInsideWtf`): it would be moved
+     away with the previous `WTF`. Plain backups refuse such a folder too, since the zip would
+     include itself, and Settings refuses to pick a folder inside any `WTF`.
 3. The backup's `WTF/` folder is extracted into `<game dir>/.addonium-restore/new/`, next to `WTF`
    and so on the same volume, by `extract::extract_folder`. It applies the addon archive checks
    (no absolute paths, `..` or symbolic links; capped entries and bytes; no names that differ only
-   in case) and writes nothing outside `WTF/`. A refusal is `BadBackup`.
-4. The current `WTF` is backed up, whether or not the `backups` preference is on. Rotation keeps
-   the backup being restored even if it is the oldest.
+   in case) and writes nothing outside `WTF/`. A refusal is `BadBackup`. The extracted files and
+   folders are synced to disk.
+4. The current `WTF` is backed up (`backup::take_locked`), whether or not the `backups`
+   preference is on. Older backups are rotated out only after the restore succeeds, keeping the
+   backup being restored even if it is the oldest, so failed attempts never cost backups.
+   Every backup's folder is synced after the rename that saves it.
 5. `WTF` is renamed to `.addonium-restore/old`, then `new` is renamed to `WTF`. If the second
    rename fails, `old` is renamed back. If that fails too, `old` stays in the staging, the error
    (`RestoreIncomplete`) says where, and recovery moves it back later.
-6. The staging folder, with the previous `WTF`, is deleted.
+6. The game folder is synced, then the staging folder, with the previous `WTF`, is deleted.
 
 Until step 5, nothing touches `WTF`; a failure only deletes the staging. `restore::recover` also
 runs at startup for every game version. With both `old/` and `new/` in the staging, the app
