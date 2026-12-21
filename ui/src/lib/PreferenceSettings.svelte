@@ -11,11 +11,13 @@
     backupLocation,
     chooseBackupFolder,
     chooseSyncFolder,
+    launcherGames,
     preferences,
     removeSyncFile,
     syncFileExists,
     revealBackupFolder,
     setPreferences,
+    type GameVersion,
     type Preferences,
   } from './api'
   import BackupRestore from './BackupRestore.svelte'
@@ -37,6 +39,25 @@
   let prefs = $state<Preferences | null>(null)
   let error = $state<string | null>(null)
   let busy = $state(false)
+  /** The game versions, in the order the Addons pane shows them (for the startup check). */
+  let games = $state<GameVersion[]>([])
+
+  /** The game versions the startup check covers: the chosen ones, or the one shown first. */
+  function startupFolders(p: Preferences): string[] {
+    const known = p.startupCheckGameVersions.filter((f) => games.some((g) => g.folder === f))
+    const first = games[0]?.folder
+    return known.length || !first ? known : [first]
+  }
+
+  /** Adds or removes a game version from the startup check; at least one stays. */
+  function toggleStartupFolder(p: Preferences, folder: string, on: boolean) {
+    const now = startupFolders(p)
+    const next = games.map((g) => g.folder).filter((f) => (f === folder ? on : now.includes(f)))
+    if (!next.length) return
+    // Only the first one: stored as the default, so it follows the order if that changes.
+    const stored = next.length === 1 && next[0] === games[0]?.folder ? [] : next
+    void save({ ...p, startupCheckGameVersions: stored })
+  }
 
   /** Where backups go right now (the chosen folder or the default). */
   let backupsAt = $state<string | null>(null)
@@ -67,6 +88,8 @@
   onMount(async () => {
     try {
       prefs = await preferences()
+      // Setup asks before games are known; then there's nothing to choose yet.
+      games = await launcherGames().catch(() => [])
       await refreshBackupLocation()
       await refreshSyncFile()
     } catch {
@@ -204,10 +227,31 @@
             Check for addon updates when Addonium starts
           </label>
           <p class="note">
-            Each time you open Addonium, asks your sources about the addons of the game version it
-            shows first. Otherwise, it only checks when you ask. Updates are installed only when you
-            say so.
+            Each time you open Addonium, asks your sources about the addons of the game versions
+            below: the one it shows first, unless you tick more. Otherwise, it only checks when you
+            ask. Updates are installed only when you say so.
           </p>
+          {#if p.checkAddonsOnStart && games.length > 1}
+            {@const chosen = startupFolders(p)}
+            <fieldset class="versions">
+              <legend class="note">Game versions to check</legend>
+              {#each games as g, i (g.folder)}
+                {@const on = chosen.includes(g.folder)}
+                <label class="toggle sub">
+                  <input
+                    type="checkbox"
+                    checked={on}
+                    disabled={busy || (on && chosen.length === 1)}
+                    onchange={(e) => {
+                      toggleStartupFolder(p, g.folder, e.currentTarget.checked)
+                    }}
+                  />
+                  {g.label}
+                  {#if i === 0}<span class="note inline">(shown first)</span>{/if}
+                </label>
+              {/each}
+            </fieldset>
+          {/if}
         </div>
       </section>
     {/if}
@@ -427,6 +471,23 @@
     border: 1px solid var(--border);
     background: var(--bg);
     color: var(--fg);
+  }
+
+  .versions {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 8px 0 0;
+    padding: 0 0 0 26px;
+    border: 0;
+  }
+
+  .toggle.sub {
+    font-weight: 400;
+  }
+
+  .note.inline {
+    margin: 0;
   }
 
   .note {

@@ -50,8 +50,11 @@ for example after you went back to an older copy. Download the latest version fr
 
 **Check for addon updates when Addonium starts** (off until you turn it on). Each time you open
 Addonium, it checks the game version it shows first, as the check button in the **Addons** pane
-does. It only does this once you've confirmed where at least one addon comes from, so a fresh
-setup sends nothing by itself. If a source can't be reached, there's no error message: the
+does. If you have more than one game version, tick the others you want checked too, under
+**Game versions to check**. Updates found in a game version you're not looking at show as a
+number on its button at the top of the **Addons** pane. Addonium only checks a game version once
+you've confirmed where at least one of its addons comes from, so a fresh setup sends nothing by
+itself. If a source can't be reached, there's no error message: the
 addons show what's known, and you can check again by hand. Turned off, it only checks when you
 ask. Either way, updates are installed only when you say so.
 
