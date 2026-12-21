@@ -23,7 +23,7 @@ use addonium_toc::ClientFamily;
 use reqwest::header::AUTHORIZATION;
 use serde::Deserialize;
 
-use crate::model::{Distribution, Module, Project, Release};
+use crate::model::{Distribution, Listing, Module, Project, Release, count, https_url};
 use crate::time::rfc3339_ms;
 use crate::{Channel, Http, Policy, Secret, Source, SourceClient, SourceError};
 
@@ -341,6 +341,13 @@ struct WireAddon {
     /// Details: newest release per channel for the requested game type.
     #[serde(default)]
     recent_release: BTreeMap<String, Option<WireRelease>>,
+    /// Search results: the same, under another name.
+    #[serde(default)]
+    releases: BTreeMap<String, Option<WireRelease>>,
+    #[serde(default)]
+    download_count: Option<f64>,
+    #[serde(default)]
+    thumbnail_image: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -432,6 +439,18 @@ impl WireAddon {
             source_code_url: https(self.website.as_ref()).filter(|u| u.contains("github.com")),
             // Wago has no per-project restriction for clients.
             distribution: Distribution::Allowed,
+            listing: Listing {
+                downloads: count(self.download_count),
+                // The newest release on any channel.
+                updated_ms: self
+                    .recent_release
+                    .values()
+                    .chain(self.releases.values())
+                    .flatten()
+                    .filter_map(|r| r.created_at.as_deref().and_then(rfc3339_ms))
+                    .reduce(f64::max),
+                logo_url: https_url(self.thumbnail_image.as_deref()),
+            },
         }
     }
 }
@@ -447,6 +466,7 @@ impl WireMatch {
             url: https(self.website_url.as_ref()).or_else(|| Some(project_url(&self.id))),
             source_code_url: None,
             distribution: Distribution::Allowed,
+            listing: Listing::default(),
         }
     }
 }
@@ -724,6 +744,14 @@ mod tests {
                 ("exAmPl3a", "Example Cooldowns"),
                 ("exAmPl3c", "Example Bars")
             ]
+        );
+        assert_eq!(
+            found[0].listing,
+            Listing {
+                downloads: Some(10),
+                updated_ms: Some(1_793_491_200_000.0),
+                logo_url: Some("https://example.invalid/wago-thumb.png".to_owned()),
+            }
         );
     }
 

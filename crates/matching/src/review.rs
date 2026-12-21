@@ -799,6 +799,7 @@ mod tests {
                 } else {
                     Distribution::Allowed
                 },
+                listing: Default::default(),
             },
             matched_by: MatchedBy::Fingerprint,
             confidence,

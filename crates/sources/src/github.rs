@@ -12,7 +12,7 @@ use reqwest::header::HeaderName;
 use serde::Deserialize;
 
 use crate::forge::{self, Asset, ForgeRelease, Manifest};
-use crate::model::{Distribution, FileHash, HashAlgorithm, Project, Release};
+use crate::model::{Distribution, FileHash, HashAlgorithm, Listing, Project, Release};
 use crate::time::rfc3339_ms;
 use crate::{Http, Policy, Secret, Source, SourceClient, SourceError};
 
@@ -185,6 +185,8 @@ impl WireRepo {
             source_code_url: Some(self.html_url),
             // Public releases have no distribution restriction.
             distribution: Distribution::Allowed,
+            // GitHub has no search here (ADR-0012), so nothing to list.
+            listing: Listing::default(),
         }
     }
 }

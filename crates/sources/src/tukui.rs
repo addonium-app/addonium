@@ -18,7 +18,7 @@ use addonium_toc::ClientFamily;
 use serde::Deserialize;
 use tokio::sync::OnceCell;
 
-use crate::model::{Distribution, Module, Project, Release};
+use crate::model::{Distribution, Listing, Module, Project, Release, https_url};
 use crate::wowinterface::ProjectFolders;
 use crate::{Channel, Http, Policy, Source, SourceClient, SourceError};
 
@@ -253,6 +253,10 @@ struct WireAddon {
     small_desc: Option<String>,
     #[serde(default)]
     directories: Vec<String>,
+    #[serde(default)]
+    logo_square_url: Option<String>,
+    #[serde(default)]
+    logo_url: Option<String>,
 }
 
 impl std::fmt::Debug for WireAddon {
@@ -283,6 +287,13 @@ impl WireAddon {
             url: self.web_url.clone().filter(|u| u.starts_with("https://")),
             source_code_url: self.git_url.clone().filter(|u| u.starts_with("https://")),
             distribution: Distribution::Allowed,
+            // Tukui publishes no download counts.
+            listing: Listing {
+                downloads: None,
+                updated_ms: self.last_update.as_deref().and_then(date_ms),
+                logo_url: https_url(self.logo_square_url.as_deref())
+                    .or_else(|| https_url(self.logo_url.as_deref())),
+            },
         }
     }
 }
@@ -326,6 +337,14 @@ mod tests {
         let (server, tukui) = mock().await;
         let by_id = tukui.project("-2").await.expect("by id");
         assert_eq!(by_id.name, "ExampleUI");
+        assert_eq!(
+            by_id.listing,
+            Listing {
+                downloads: None,
+                updated_ms: Some(1_796_169_600_000.0),
+                logo_url: Some("https://example.invalid/logo-square.png".to_owned()),
+            }
+        );
         assert_eq!(by_id.source, Source::Tukui);
         assert_eq!(
             by_id.url.as_deref(),

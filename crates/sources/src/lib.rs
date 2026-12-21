@@ -16,6 +16,7 @@ mod forge;
 pub mod github;
 mod http;
 mod keychain;
+pub mod logo;
 mod model;
 mod secret;
 pub mod setup;
@@ -33,7 +34,7 @@ pub use keychain::{
     BUNDLE_ACCOUNT, BundledStore, KEYCHAIN_SERVICE, MemoryStore, SecretStore, SecretStoreError,
     Vault, account, validate_key,
 };
-pub use model::{Distribution, FileHash, HashAlgorithm, Module, Project, Release};
+pub use model::{Distribution, FileHash, HashAlgorithm, Listing, Module, Project, Release};
 pub use secret::{Secret, redact};
 pub use time::rfc3339_ms;
 

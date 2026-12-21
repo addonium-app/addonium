@@ -146,6 +146,19 @@ seeded from the release's on first run; see [Local development setup](setup.md#w
 with rolling-window rate limits, retries and redaction (ADR-0010). What they return (`Project`, `Release`, `Module`)
 lives in memory only; it's never stored.
 
+A `Project` carries a `Listing` for search results (#253): downloads as that source counts them
+(not comparable between sources), when it last changed, and an https logo URL. CurseForge gives
+all three (`downloadCount`, `dateModified`, `logo.thumbnailUrl`). Wago gives downloads and
+`thumbnail_image`, and its newest release's date. WoWInterface gives downloads and `lastUpdate`
+but no logo (its images are screenshots). Tukui gives `last_update` and a logo, but no download
+counts. GitHub has no search (ADR-0012), so it lists nothing.
+
+`logo::fetch` downloads a logo for the UI, whose Content Security Policy loads no remote images.
+It goes through the keyless `Downloader`: HTTPS only, at most 256 KiB, and only PNG, JPEG or WebP,
+told by the first bytes rather than the server's content type, so an SVG (which can carry
+scripts) or a mislabelled page is refused. It returns a `data:` URL, which the caller keeps in
+memory for the session.
+
 **CurseForge** (`curseforge::Curseforge`, key sent as `x-api-key`):
 
 - **Client families → version types.** Each family maps to CurseForge's game version types. Wrath
