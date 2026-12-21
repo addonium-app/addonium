@@ -370,6 +370,8 @@ fn start(app: &tauri::App) -> Result<(), String> {
     app.manage(Arc::new(Mutex::new(store)));
     app.manage(Arc::new(Mutex::new(ScanCache::default())));
     app.manage(CheckedReviews::default());
+    app.manage(FoundProjects::default());
+    app.manage(Logos::default());
     app.manage(open_secrets()?);
     // Undo any install a crash or power loss interrupted, before anything reads the addon
     // folders (ADR-0013). Off the main thread; failures leave the staging for the next start.
@@ -907,6 +909,32 @@ async fn set_addon_channel(
 /// This session's last check per game version folder. Held in memory only: source API data is
 /// never persisted (ADR-0010).
 type CheckedReviews = Arc<Mutex<std::collections::HashMap<String, Vec<AddonReview>>>>;
+
+/// A project a search found this session (#253), which only Install and its logo use.
+#[derive(Debug, Clone)]
+struct FoundProject {
+    name: String,
+    logo_url: Option<String>,
+    withheld: bool,
+}
+
+/// Projects this session's searches found, per game version folder, by source and project ID.
+/// Install accepts only these, and logos are fetched only from their URLs.
+type FoundProjects = Arc<
+    Mutex<
+        std::collections::HashMap<
+            String,
+            std::collections::HashMap<(Source, String), FoundProject>,
+        >,
+    >,
+>;
+
+/// Logos fetched this session, by URL, as `data:` URLs (`None`: couldn't be shown). Memory
+/// only (ADR-0010).
+type Logos = Arc<Mutex<std::collections::HashMap<String, Option<String>>>>;
+
+/// The longest search text accepted.
+const MAX_SEARCH_CHARS: usize = 100;
 
 fn checked_reviews(app: &AppHandle) -> CheckedReviews {
     app.state::<CheckedReviews>().inner().clone()
@@ -1893,6 +1921,18 @@ fn record_update(
 ) -> Result<(), String> {
     let main = &done.main;
     let renamed = *main != done.addon;
+    // A new addon from a search (#253): the user chose its source by installing it.
+    if done.new {
+        store
+            .confirm_mapping(
+                folder,
+                main,
+                done.source,
+                &done.project_id,
+                addonium_core::MatchedBy::User,
+            )
+            .map_err(|e| e.to_string())?;
+    }
     // The replaced files were exactly a release of this project, as this session's check proved:
     // the first update can be rolled back to it (#248). Ignored when Addonium has its own record.
     let previous = checked
@@ -2242,6 +2282,229 @@ async fn confirm_addon_source(
     .await
 }
 
+/// Searches the enabled sources that can search for addons to install in a game version (#253),
+/// merging results that name the same addon. Results Addonium knows are installed say which
+/// addon they are. Only the user's enabled sources are asked, with their own keys (hard rules 4
+/// and 8); what they return is kept for this session only (ADR-0010).
+#[tauri::command]
+async fn search_addons(
+    app: AppHandle,
+    folder: String,
+    text: String,
+) -> Result<addonium_core::SearchResults, String> {
+    use addonium_core::{SearchFailure, SearchResults};
+
+    let text = text.trim().to_owned();
+    if text.is_empty() {
+        return Err("type the name of an addon to search for".to_owned());
+    }
+    if text.chars().count() > MAX_SEARCH_CHARS {
+        return Err(format!("search for at most {MAX_SEARCH_CHARS} characters"));
+    }
+    let store = store(&app);
+    let secrets = secrets(&app);
+    let checked = checked_reviews(&app);
+    let found_projects = app.state::<FoundProjects>().inner().clone();
+    blocking(move || {
+        let (_, _, _, family) = game_context(&folder)?;
+        let (clients, order, mappings) = {
+            let store = store
+                .lock()
+                .map_err(|_| "the state database is unavailable".to_owned())?;
+            (
+                clients_for(&store, secrets.as_ref())?,
+                store.source_order().map_err(|e| e.to_string())?,
+                store.mappings(&folder).map_err(|e| e.to_string())?,
+            )
+        };
+        let (lists, failures) = tauri::async_runtime::block_on(addonium_matching::find::search(
+            &clients, &text, family,
+        ));
+        {
+            let mut found = found_projects
+                .lock()
+                .map_err(|_| "the search results are unavailable".to_owned())?;
+            let known = found.entry(folder.clone()).or_default();
+            for project in lists.iter().flat_map(|(_, l)| l) {
+                known.insert(
+                    (project.source, project.id.clone()),
+                    FoundProject {
+                        name: project.name.clone(),
+                        logo_url: project.listing.logo_url.clone(),
+                        withheld: project.distribution == addonium_sources::Distribution::Withheld,
+                    },
+                );
+            }
+        }
+        let mut found = addonium_matching::find::merge(lists, &order);
+        let reviews = checked
+            .lock()
+            .map_err(|_| "the check results are unavailable".to_owned())?
+            .get(&folder)
+            .cloned()
+            .unwrap_or_default();
+        for addon in &mut found {
+            addon.installed = addon.offers.iter().find_map(|o| {
+                mappings
+                    .iter()
+                    .find(|m| m.source == o.source && m.project_id == o.project_id)
+                    .map(|m| m.addon.clone())
+                    .or_else(|| {
+                        reviews
+                            .iter()
+                            .find(|r| r.proposal(o.source, &o.project_id).is_some())
+                            .map(|r| r.addon.clone())
+                    })
+            });
+        }
+        Ok(SearchResults {
+            found,
+            failures: failures
+                .into_iter()
+                .map(|(source, e)| SearchFailure {
+                    source,
+                    message: e.to_string(),
+                })
+                .collect(),
+        })
+    })
+    .await
+}
+
+/// A found project's logo as a `data:` URL, if its source has one that can be shown: only for
+/// projects this session's searches found, fetched once per session (#253).
+#[tauri::command]
+async fn addon_logo(
+    app: AppHandle,
+    folder: String,
+    source: Source,
+    project_id: String,
+) -> Result<Option<String>, String> {
+    let found_projects = app.state::<FoundProjects>().inner().clone();
+    let logos = app.state::<Logos>().inner().clone();
+    blocking(move || {
+        let url = found_projects
+            .lock()
+            .map_err(|_| "the search results are unavailable".to_owned())?
+            .get(&folder)
+            .and_then(|known| known.get(&(source, project_id)))
+            .and_then(|p| p.logo_url.clone());
+        let Some(url) = url else {
+            return Ok(None);
+        };
+        if let Some(cached) = logos
+            .lock()
+            .map_err(|_| "the logos are unavailable".to_owned())?
+            .get(&url)
+        {
+            return Ok(cached.clone());
+        }
+        let downloader =
+            addonium_sources::download::Downloader::new().map_err(|e| e.to_string())?;
+        // A logo that can't be shown is no error: the result shows without it.
+        let logo =
+            tauri::async_runtime::block_on(addonium_sources::logo::fetch(&downloader, &url)).ok();
+        logos
+            .lock()
+            .map_err(|_| "the logos are unavailable".to_owned())?
+            .insert(url, logo.clone());
+        Ok(logo)
+    })
+    .await
+}
+
+/// Installs an addon a search found (#253): the project's newest stable release, downloaded,
+/// verified and installed into empty folders like an update (ADR-0013). It's recorded with its
+/// source confirmed. Only projects this session's searches found are accepted. A withheld
+/// release is never worked around (hard rule 6), and folders already in `AddOns` stop it.
+#[tauri::command]
+async fn install_addon(
+    app: AppHandle,
+    folder: String,
+    source: Source,
+    project_id: String,
+    on_progress: Channel<addonium_core::UpdateProgress>,
+) -> Result<addonium_core::InstalledNew, String> {
+    let found_projects = app.state::<FoundProjects>().inner().clone();
+    let cache = app.state::<Arc<Mutex<ScanCache>>>().inner().clone();
+    let store = store(&app);
+    let secrets = secrets(&app);
+    let checked = checked_reviews(&app);
+    blocking(move || {
+        let project = found_projects
+            .lock()
+            .map_err(|_| "the search results are unavailable".to_owned())?
+            .get(&folder)
+            .and_then(|known| known.get(&(source, project_id.clone())))
+            .cloned()
+            .ok_or_else(|| "search for it again first".to_owned())?;
+        if project.withheld {
+            return Err(format!(
+                "its author doesn't allow other apps to download it from {}",
+                addonium_sources::setup::display_name(source)
+            ));
+        }
+        let (game, _, addons_dir, family) = game_context(&folder)?;
+        let clients = {
+            let store = store
+                .lock()
+                .map_err(|_| "the state database is unavailable".to_owned())?;
+            clients_for(&store, secrets.as_ref())?
+        };
+        let mapping = addonium_core::Mapping {
+            game_folder: folder.clone(),
+            addon: project.name.clone(),
+            source,
+            project_id,
+            channel: addonium_core::Channel::Stable,
+            matched_by: addonium_core::MatchedBy::User,
+            confirmed: true,
+        };
+        let downloader =
+            addonium_sources::download::Downloader::new().map_err(|e| e.to_string())?;
+        let done = tauri::async_runtime::block_on(addonium_matching::update::install_new(
+            &clients,
+            &downloader,
+            &addons_dir,
+            family,
+            &mapping,
+            // The UI may have moved on; a lost progress message only delays the result's state.
+            &|progress| {
+                let _ = on_progress.send(progress);
+            },
+        ))
+        .map_err(|failed| failed.message)?;
+        let store = store
+            .lock()
+            .map_err(|_| "the state database is unavailable".to_owned())?;
+        {
+            let mut checked = checked
+                .lock()
+                .map_err(|_| "the check results are unavailable".to_owned())?;
+            record_and_settle(&store, &mut checked, (&folder, &addons_dir), &done, false)?;
+        }
+        let scan = grouped_scan(
+            &cache,
+            &store,
+            &folder,
+            &addons_dir,
+            game.version.as_deref(),
+        )?;
+        let missing_dependencies = scan
+            .addons
+            .iter()
+            .find(|a| a.id == done.installed.main)
+            .map(|a| a.missing_dependencies.clone())
+            .unwrap_or_default();
+        Ok(addonium_core::InstalledNew {
+            addon: done.installed.main.clone(),
+            version: done.version,
+            missing_dependencies,
+        })
+    })
+    .await
+}
+
 /// Confirms the preselected source of every addon matched at High or Certain and not yet
 /// confirmed. Medium matches and contested addons (#218) are left for the user to look at one by
 /// one; only usable sources are ever preselected (#219).
@@ -2466,6 +2729,9 @@ pub fn run() {
             remove_addon,
             addon_reviews,
             confirm_addon_source,
+            search_addons,
+            addon_logo,
+            install_addon,
             confirm_all_addon_sources,
             forget_addon_source,
             install_update,

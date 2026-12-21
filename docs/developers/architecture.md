@@ -764,6 +764,30 @@ folders it left alone (#216):
 Tests inject a failure or a simulated crash at every step and check that the old folders are
 byte-identical afterwards (after `recover`, for crashes).
 
+### Installing a new addon
+
+Finding and installing addons that aren't installed yet (#253):
+
+- **Searching.** `search_addons` asks every enabled source that can search, at once
+  (`addonium_matching::find::search`; GitHub can't, ADR-0012), for the game version's client
+  family, with the user's keys. `find::merge` makes addons of the results. Projects with the
+  same name (letters and digits, case ignored) and an author in common, or no author named, are
+  one addon with an offer per source. Results take turns by rank, sources in the user's order,
+  so each source's best results come first. Each addon's offers follow the user's order. Its
+  preselected source is the first that can deliver it, so a withheld CurseForge project offers
+  the same addon from another source (hard rule 6). A result is marked installed when a mapping
+  or this session's check names one of its projects.
+- **Session record.** The app keeps the projects a search returned, per game version, in
+  memory (`FoundProjects`, ADR-0010). `install_addon` accepts only those, and `addon_logo`
+  fetches only their logo URLs (`logo::fetch`), once per session.
+- **Installing.** `update::install_new` installs the project's newest stable release into empty
+  folders, through the same path as an update (download, verify, extract, atomic swap,
+  ADR-0013). Release folders already in `AddOns` stop it (`InstallError::Conflict`), and nothing
+  changes. `WTF` isn't backed up, since a new addon changes no saved settings. Its receipt says
+  `new` and names the new main folder, so recording it, now or after an interruption, also
+  confirms its source with `matched_by = user`. The result lists the required folders that
+  aren't installed.
+
 ## Source keys
 
 API keys for sources (CurseForge, Wago, GitHub) live **only in the operating system's credential

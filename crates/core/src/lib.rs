@@ -13,6 +13,7 @@ use serde::Serialize;
 
 mod addon;
 mod backups;
+mod find;
 mod game;
 mod hash_cache;
 mod installed;
@@ -27,6 +28,7 @@ pub use addon::{
     SourceIdList, SourceLink,
 };
 pub use backups::{GameBackups, WtfBackup};
+pub use find::{FoundAddon, FoundOffer, InstalledNew, SearchFailure, SearchResults};
 pub use game::{
     DuplicateGameVersions, GameVersion, IgnoredGameVersion, InstallState, WowInstall,
     check_new_install, launcher_games, set_aside_duplicates,

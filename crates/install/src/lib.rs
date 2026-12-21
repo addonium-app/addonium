@@ -769,6 +769,7 @@ mod tests {
             source: addonium_core::Source::Wowinterface,
             project_id: "7".to_owned(),
             rolled_back: false,
+            new: false,
         };
         let downloader = Downloader::for_local_tests().expect("downloader");
         let attempt = |w: &World, hook: &'static (dyn Fn(swap::Step) -> swap::Fault + Sync)| {
@@ -1185,6 +1186,7 @@ mod tests {
             source: v1.source,
             project_id: v1.project_id.clone(),
             rolled_back: true,
+            new: false,
         };
         let (restored, back) = restore_kept(
             &w.addons,

@@ -3,6 +3,7 @@
 //! Part of [Addonium](https://github.com/addonium-app/addonium).
 
 mod confirmed;
+pub mod find;
 mod fingerprint;
 mod groups;
 mod hashing;
