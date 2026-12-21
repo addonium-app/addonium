@@ -353,6 +353,11 @@
             'error',
           )
         } else {
+          // Found changed since Addonium installed it, just now (#215): ask, as for any
+          // locally modified addon.
+          if (addons.length === 1 && reviews[f.addon]?.local.kind === 'modifiedLocally') {
+            confirmingOverwrite = f.addon
+          }
           const unchanged = /nothing was changed/i.test(f.message) ? '' : ' Nothing was changed.'
           toast(`Couldn’t update ${name}: ${f.message}.${unchanged}`, 'error')
         }

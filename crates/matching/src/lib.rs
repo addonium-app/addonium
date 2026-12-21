@@ -17,7 +17,9 @@ pub use fingerprint::{
     folder_hashes, folder_signature, murmur2, wago_hash,
 };
 pub use groups::{ReleaseGroup, release_groups};
-pub use hashing::{CheckAddon, HashCache, Hasher, prepare_check, unchanged_since_install};
+pub use hashing::{
+    CheckAddon, HashCache, Hasher, changed_since_install, prepare_check, unchanged_since_install,
+};
 pub use pipeline::{
     AddonInput, AddonMatch, Candidate, Clients, Evidence, FolderInput, LocalState, MatchReport,
     decide, gather, match_addons, match_addons_progressively,

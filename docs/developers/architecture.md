@@ -475,12 +475,21 @@ entry points are `install(downloader, plan, progress)` and `recover(addons_dir)`
   releases, picks the newest on its channel and runs `install`, three at a time.
 - The Tauri command `update_addons` wraps it:
   1. Refuses unconfirmed addons, and locally modified ones the user didn't agree to overwrite.
+     It also looks again at each addon Addonium installed, since the files may have changed
+     after the check (`changed_since_install`, #215): if the TOC still shows the recorded
+     version but the folders don't pass `unchanged_since_install`, the addon is refused the
+     same way and this session's review becomes *modified locally*, so the UI asks first.
   2. Backs up `WTF` once, if backups are on. A failed backup stops the batch.
   3. Records each success with `Store::record_install`. A renamed main folder takes its mapping
      along.
   4. Marks this session's review as up to date.
 - Checks then treat a recorded install as the files' release while the TOC version matches
-  (`CheckScope::installed`).
+  and the folders are unchanged since the install (`CheckScope::installed`,
+  `CheckAddon::matches_installed_record`, the same test as `unchanged_since_install`, confirmed
+  or not). This is the only exact release evidence WoWInterface, GitHub and Tukui have. When
+  the TOC version matches but the folders changed, and no fingerprint names a release, the
+  addon is *modified locally* instead (#215): the version alone would hide an edit. A
+  different TOC version leaves the local state unknown, compared by version number.
 - `recover` runs over every game version on a background thread at startup.
 
 **Rolling back** (#23, spec §6.2) puts back the release Addonium installed before the current

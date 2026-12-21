@@ -958,7 +958,10 @@ fn now_ms() -> f64 {
 ///
 /// - `addons` are main folders. Each needs a confirmed source.
 /// - An addon this session's check found modified locally is updated only if it's also in
-///   `overwrite_modified`, which the user confirmed (spec §6.2).
+///   `overwrite_modified`, which the user confirmed (spec §6.2). So is one Addonium installed
+///   whose files changed since, though its TOC still shows the recorded version: checked again
+///   here, as the files may have changed after the check (#215). The session's review then says
+///   modified locally, so the UI asks.
 /// - Folders a new release no longer has go to the Trash. If Addonium didn't install them from
 ///   this source itself (the addon is only matched), the update is refused
 ///   (`UpdateFailure::would_remove`) unless the addon is in `remove_dropped` (#171).
@@ -1013,6 +1016,7 @@ async fn update_addons(
             .unwrap_or_default();
         let mut items = Vec::new();
         let mut failed = Vec::new();
+        let mut now_modified = Vec::new();
         for addon in &addons {
             let refuse = |message: &str| UpdateFailure {
                 addon: addon.clone(),
@@ -1034,10 +1038,19 @@ async fn update_addons(
             let modified = reviews
                 .iter()
                 .any(|r| &r.addon == addon && r.local == LocalStatus::ModifiedLocally);
-            if modified && !overwrite_modified.contains(addon) {
+            // Changed since Addonium installed it, perhaps after the check (#215).
+            let changed = !modified
+                && records.iter().any(|r| {
+                    &r.addon == addon
+                        && addonium_matching::changed_since_install(&addons_dir, installed, r)
+                });
+            if (modified || changed) && !overwrite_modified.contains(addon) {
                 failed.push(refuse(
                     "its files were changed locally; confirm that the update may replace them",
                 ));
+                if changed {
+                    now_modified.push(addon.clone());
+                }
                 continue;
             }
             let folders: Vec<String> = installed.folders.iter().map(|f| f.name.clone()).collect();
@@ -1064,6 +1077,20 @@ async fn update_addons(
                 remove_dropped: ours.is_some() || remove_dropped.contains(addon),
                 keep,
             });
+        }
+        // Shown as modified locally from now on, and left out of "Update all".
+        if !now_modified.is_empty() {
+            let mut checked = prep_checked
+                .lock()
+                .map_err(|_| "the check results are unavailable".to_owned())?;
+            for review in checked
+                .get_mut(&prep_folder)
+                .into_iter()
+                .flatten()
+                .filter(|r| now_modified.contains(&r.addon))
+            {
+                review.local = LocalStatus::ModifiedLocally;
+            }
         }
         let clients = clients_for(&store, secrets.as_ref())?;
         let prefs = store.preferences().map_err(|e| e.to_string())?;
