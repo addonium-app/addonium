@@ -8,9 +8,11 @@
 #
 # build:    builds for Apple Silicon, signs with the Developer ID Application certificate,
 #           notarizes and staples the app and the .dmg, signs the updater bundle, verifies
-#           everything, and creates a DRAFT GitHub Release with the artifacts.
+#           everything, builds the docs site from the same checkout, and creates a DRAFT GitHub
+#           Release with the artifacts (the docs as addonium-docs-X.Y.Z.tar.gz, #222).
 # rehearse: everything build does except the tag checks and the release, to test the setup.
-# publish:  publishes that draft and starts the website's deploy workflow, so
+# publish:  publishes that draft, starts the docs deploy (which publishes that release's docs
+#           file) and the website's deploy workflow, so
 #           addonium.app/updates/latest.json picks it up (ADR-0008). The release workflow runs
 #           it right after build; locally, run it once you've checked the draft.
 #
@@ -57,13 +59,15 @@ cd "$(git rev-parse --show-toplevel)"
 require_tools() {
   local missing=()
   local tools=(git gh jq npm cargo rustc rustup codesign security spctl xcrun minisign shasum)
+  [[ -n "${DOCS_TARBALL:-}" ]] || tools+=(mkdocs)
   [[ "$IN_CI" == true ]] || tools+=(op)
   for tool in "${tools[@]}"; do
     command -v "$tool" >/dev/null || missing+=("$tool")
   done
   xcrun --find notarytool >/dev/null 2>&1 || missing+=("notarytool (Xcode)")
   xcrun --find stapler >/dev/null 2>&1 || missing+=("stapler (Xcode)")
-  ((${#missing[@]} == 0)) || die "missing tools: ${missing[*]} (minisign: brew install minisign)"
+  ((${#missing[@]} == 0)) ||
+    die "missing tools: ${missing[*]} (minisign: brew install minisign; mkdocs: pip install -r docs/requirements.txt)"
   grep -qx "$TARGET" <<<"$(rustup target list --installed)" ||
     die "Rust target $TARGET isn't installed (rustup target add $TARGET)"
 }
@@ -253,6 +257,22 @@ $(cd "$WORK/assets" && shasum -a 256 -- *)
 EOF
 }
 
+# The docs site attached to the release: docs.addonium.app publishes it once the release is out,
+# so the user guide matches the app people download and the deploy never runs code from the tag
+# (#222). On GitHub Actions a job without secrets builds it (DOCS_TARBALL); locally it's built
+# here, before any secret is loaded.
+docs_site() {
+  if [[ -n "${DOCS_TARBALL:-}" ]]; then
+    step "Checking the docs site"
+    tar -tzf "$DOCS_TARBALL" | grep -qx './index.html' || die "$DOCS_TARBALL has no index.html"
+    cp "$DOCS_TARBALL" "$WORK/docs.tar.gz"
+  else
+    step "Building the docs"
+    mkdocs build --strict --quiet --site-dir "$WORK/site"
+    tar -czf "$WORK/docs.tar.gz" -C "$WORK/site" .
+  fi
+}
+
 build() {
   require_tools
   check_checkout
@@ -260,6 +280,7 @@ build() {
   chmod 700 "$WORK"
   trap cleanup EXIT
   mkdir "$WORK/assets"
+  docs_site
   [[ "$IN_CI" == false ]] || ci_keychain
   signing_identity
 
@@ -305,6 +326,7 @@ build() {
   cp "$dmg" "$WORK/assets/"
   cp "$bundle" "$WORK/assets/Addonium_${VERSION}_aarch64.app.tar.gz"
   cp "$bundle.sig" "$WORK/assets/Addonium_${VERSION}_aarch64.app.tar.gz.sig"
+  cp "$WORK/docs.tar.gz" "$WORK/assets/addonium-docs-${VERSION}.tar.gz"
   release_notes >"$WORK/notes.md"
   # Created empty, then uploaded to, so both steps can be retried: a draft left by a failed
   # attempt is reused, and uploads replace what's there.
@@ -335,6 +357,14 @@ publish() {
     die "$tag isn't a draft release"
   step "Publishing $tag"
   retry gh release edit "$tag" --draft=false --latest
+  step "Publishing the docs of $tag"
+  # The user guide follows releases, not main (#222): the deploy publishes the docs file built
+  # with this release. The job's own token may start workflows in this repository by dispatch.
+  if retry gh workflow run docs.yml -f tag="$tag"; then
+    echo "docs.addonium.app is redeploying from $tag."
+  else
+    echo "Couldn't start the docs deploy. Run: gh workflow run docs.yml -f tag=$tag" >&2
+  fi
   step "Redeploying addonium.app"
   # On GitHub Actions a token that may only run the website's workflows; locally, gh's sign-in.
   if (if [[ -n "${WEBSITE_DISPATCH_TOKEN:-}" ]]; then export GH_TOKEN="$WEBSITE_DISPATCH_TOKEN"; fi
