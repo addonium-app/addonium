@@ -125,6 +125,21 @@ pub struct AddonReview {
     /// Source repositories listed by projects that withhold the addon: where the same addon may
     /// be available elsewhere (GitHub, #92).
     pub source_code_hints: Vec<String>,
+    /// The release the installed files are exactly, when this session's check proved it (a
+    /// fingerprint or hash match). An addon's first update records it as the previous release,
+    /// so it can be rolled back (#248). Kept in the backend only.
+    #[serde(skip)]
+    #[cfg_attr(test, ts(skip))]
+    pub exact_release: Option<ExactRelease>,
+}
+
+/// A release that matching proved the installed files are, file for file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExactRelease {
+    pub source: Source,
+    pub project_id: String,
+    pub release_id: String,
+    pub version: String,
 }
 
 impl AddonReview {
@@ -145,6 +160,8 @@ impl AddonReview {
             source,
             version: version.to_owned(),
         };
+        // The files are now the installed record's release.
+        self.exact_release = None;
         let same = |c: &UpdateCheck| c.source == source && c.project_id == project_id;
         // When the installed release is known, from the followed channel's check.
         let installed_ms = self
@@ -199,6 +216,7 @@ impl AddonReview {
             source,
             version: version.to_owned(),
         };
+        self.exact_release = None;
         for check in self
             .prepared_updates
             .iter_mut()
@@ -401,6 +419,7 @@ mod tests {
             update: None,
             prepared_updates: vec![],
             source_code_hints: vec![],
+            exact_release: None,
         }
     }
 
