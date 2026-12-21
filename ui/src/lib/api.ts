@@ -23,6 +23,8 @@ import type { LocalStatus } from './bindings/LocalStatus'
 import type { KeyRequirement } from './bindings/KeyRequirement'
 import type { KeyImport } from './bindings/KeyImport'
 import type { KeyImportReport } from './bindings/KeyImportReport'
+import type { ImportFailure } from './bindings/ImportFailure'
+import type { ImportSummary } from './bindings/ImportSummary'
 import type { KnownManager } from './bindings/KnownManager'
 import type { ManagerSummary } from './bindings/ManagerSummary'
 import type { OnboardingState } from './bindings/OnboardingState'
@@ -48,6 +50,8 @@ export type {
   GameVersion,
   GameVersionUpdates,
   GroupReason,
+  ImportFailure,
+  ImportSummary,
   InstalledAddon,
   InstalledRelease,
   InstallState,
@@ -420,11 +424,11 @@ export function knownManagers(): Promise<KnownManager[]> {
 }
 
 /**
- * What other addon managers on this Mac know (empty if none is found). Looks in their data
- * folders: only call it after the user allowed it.
+ * What other addon managers on this Mac know (empty if none is found), and the ones found whose
+ * data couldn't be read. Looks in their data folders: only call it after the user allowed it.
  */
-export function importSummary(): Promise<ManagerSummary[]> {
-  return invoke<ManagerSummary[]>('import_summary')
+export function importSummary(): Promise<ImportSummary> {
+  return invoke<ImportSummary>('import_summary')
 }
 
 /** Whether matching may use other managers' records (null until chosen). */

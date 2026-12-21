@@ -616,13 +616,18 @@ fn known_managers() -> Vec<addonium_core::KnownManager> {
 /// locations are read, never their other settings). Looks only because the user allowed it in
 /// setup (#129).
 #[tauri::command]
-async fn import_summary(app: AppHandle) -> Result<Vec<addonium_core::ManagerSummary>, String> {
+async fn import_summary(app: AppHandle) -> Result<addonium_core::ImportSummary, String> {
     let home = app.path().home_dir().map_err(|e| e.to_string())?;
     blocking(move || {
         let mut out = Vec::new();
+        let mut failures = Vec::new();
         for found in addonium_matching::import::detect(&home) {
-            let Ok(records) = addonium_matching::import::read(&found) else {
-                continue;
+            let records = match addonium_matching::import::read(&found) {
+                Ok(records) => records,
+                Err(e) => {
+                    failures.push(addonium_matching::import::explain(found.manager, &e));
+                    continue;
+                }
             };
             let count = |s: Source| {
                 u32::try_from(
@@ -649,7 +654,10 @@ async fn import_summary(app: AppHandle) -> Result<Vec<addonium_core::ManagerSumm
                 wowinterface: count(Source::Wowinterface),
             });
         }
-        Ok(out)
+        Ok(addonium_core::ImportSummary {
+            managers: out,
+            failures,
+        })
     })
     .await
 }
@@ -1756,10 +1764,15 @@ async fn check_addons(
             .flat_map(|a| a.folders.iter().map(|f| f.name.clone()))
             .collect();
         let wanted: Vec<_> = scan.addons.into_iter().filter(|a| !a.ignored).collect();
-        let imported = if use_imports {
-            addonium_matching::import::records_for(&home, &game_dir).0
+        let (imported, import_failures) = if use_imports {
+            let (records, failures) = addonium_matching::import::records_for(&home, &game_dir);
+            let failures: Vec<_> = failures
+                .iter()
+                .map(|(manager, e)| addonium_matching::import::explain(*manager, e))
+                .collect();
+            (records, failures)
         } else {
-            Vec::new()
+            (Vec::new(), Vec::new())
         };
         let hashes = HashCache::new(kept);
         let addons = addonium_matching::prepare_check(
@@ -1771,12 +1784,33 @@ async fn check_addons(
             &addonium_matching::folder_hashes,
         );
         Ok((
-            addons, family, order, clients, imported, mappings, hashes, addons_dir, wanted, present,
+            addons,
+            family,
+            order,
+            clients,
+            imported,
+            import_failures,
+            mappings,
+            hashes,
+            addons_dir,
+            wanted,
+            present,
         ))
     })
     .await?;
-    let (addons, family, order, clients, imported, mappings, hashes, addons_dir, wanted, present) =
-        prepared;
+    let (
+        addons,
+        family,
+        order,
+        clients,
+        imported,
+        import_failures,
+        mappings,
+        hashes,
+        addons_dir,
+        wanted,
+        present,
+    ) = prepared;
 
     // Driven from a blocking thread: the pipeline's future isn't `Send` as far as rustc can
     // prove (closures over borrowed IDs in `buffer_unordered`, rust-lang/rust#102211), so it
@@ -1845,6 +1879,7 @@ async fn check_addons(
                     message: e.to_string(),
                 })
                 .collect(),
+            import_failures,
             checked_ms,
             regrouped: !run.groups.is_empty(),
         })
