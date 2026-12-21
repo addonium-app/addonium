@@ -142,6 +142,49 @@ pub struct InstalledAddon {
     pub ignored: bool,
     /// The user pinned it at its installed version: Addonium offers no updates for it (#25).
     pub pinned: bool,
+    /// Required dependencies (`## Dependencies`, `## RequiredDeps`) of any of its folders, minus
+    /// its own folders: each once (case-insensitive), spelled as the first TOC wrote it.
+    pub required_dependencies: Vec<String>,
+    /// The required dependencies with no folder of that name in this game version's AddOns
+    /// (see [`AddonScan::refresh_missing_dependencies`]). The game usually won't load the addon.
+    pub missing_dependencies: Vec<String>,
+}
+
+impl InstalledAddon {
+    /// Adds required dependencies, skipping the addon's own folders and ones already listed
+    /// (both case-insensitive).
+    pub fn add_required_dependencies<'a>(&mut self, deps: impl IntoIterator<Item = &'a str>) {
+        for dep in deps {
+            let own = self
+                .folders
+                .iter()
+                .any(|f| f.name.eq_ignore_ascii_case(dep));
+            let listed = self
+                .required_dependencies
+                .iter()
+                .any(|d| d.eq_ignore_ascii_case(dep));
+            if !own && !listed {
+                self.required_dependencies.push(dep.to_owned());
+            }
+        }
+    }
+}
+
+/// The dependencies in `required` that aren't installed: no folder in `present` (lower-cased
+/// folder names) has that name. Blizzard's own `Blizzard_*` addons ship inside the game, not in
+/// AddOns, so they never count as missing.
+fn missing_dependencies(
+    required: &[String],
+    present: &std::collections::HashSet<String>,
+) -> Vec<String> {
+    required
+        .iter()
+        .filter(|d| {
+            let lower = d.to_ascii_lowercase();
+            !lower.starts_with("blizzard_") && !present.contains(&lower)
+        })
+        .cloned()
+        .collect()
 }
 
 /// Result of reading one game version's `Interface/AddOns`.
@@ -190,10 +233,31 @@ impl AddonScan {
             (a, b) => a.or(b),
         };
         target.ambiguous_with.retain(|a| *a != member.id);
+        // The member's folders are the target's own now, so drop them from its dependencies.
+        let mut deps = std::mem::take(&mut target.required_dependencies);
+        deps.extend(member.required_dependencies);
+        target.add_required_dependencies(deps.iter().map(String::as_str));
         for other in &mut self.addons {
             other.ambiguous_with.retain(|a| *a != member.id);
         }
+        self.refresh_missing_dependencies();
         true
+    }
+
+    /// Recomputes each addon's `missing_dependencies` from its `required_dependencies`: a
+    /// dependency is present if any folder in AddOns has its name (case-insensitive), whether it
+    /// belongs to another addon, an ignored one, or is a folder the game wouldn't load.
+    pub fn refresh_missing_dependencies(&mut self) {
+        let present: std::collections::HashSet<String> = self
+            .addons
+            .iter()
+            .flat_map(|a| a.folders.iter().map(|f| f.name.to_ascii_lowercase()))
+            .chain(self.unloadable.iter().map(|n| n.to_ascii_lowercase()))
+            .collect();
+        for addon in &mut self.addons {
+            addon.missing_dependencies =
+                missing_dependencies(&addon.required_dependencies, &present);
+        }
     }
 
     /// Sets each addon's `pinned` flag from the pinned main folders.
@@ -238,6 +302,8 @@ mod tests {
             ambiguous_with: vec![],
             ignored: false,
             pinned: false,
+            required_dependencies: vec![],
+            missing_dependencies: vec![],
         }
     }
 
@@ -287,6 +353,40 @@ mod tests {
         assert_eq!(q.updated_locally_ms, Some(5.0));
         assert!(scan.addons[1].ambiguous_with.is_empty());
         assert!(!scan.merge_into("QuestieDB", "Questie"), "already merged");
+    }
+
+    #[test]
+    fn missing_dependencies_are_recomputed_when_addons_merge() {
+        let mut main = addon("Main", AddonStatus::NotManaged);
+        main.folders = vec![folder("Main")];
+        main.add_required_dependencies(["Main_Data", "LibGone", "blizzard_Collections", "main"]);
+        assert_eq!(
+            main.required_dependencies,
+            vec!["Main_Data", "LibGone", "blizzard_Collections"],
+            "its own folder is left out"
+        );
+        let mut data = addon("Main_Data", AddonStatus::NotManaged);
+        data.folders = vec![folder("Main_Data")];
+        data.add_required_dependencies(["Main", "LIBGONE", "LibHere", "LibOdd"]);
+        let mut here = addon("LibHere", AddonStatus::NotManaged);
+        here.folders = vec![folder("libhere")];
+        here.ignored = true;
+        let mut scan = AddonScan {
+            addons: vec![main, data, here],
+            unloadable: vec!["LIBODD".to_owned()],
+        };
+        scan.refresh_missing_dependencies();
+        assert_eq!(scan.addons[0].missing_dependencies, vec!["LibGone"]);
+        assert_eq!(scan.addons[1].missing_dependencies, vec!["LIBGONE"]);
+
+        assert!(scan.merge_into("Main_Data", "Main"));
+        let merged = &scan.addons[0];
+        assert_eq!(
+            merged.required_dependencies,
+            vec!["LibGone", "blizzard_Collections", "LibHere", "LibOdd"],
+            "the merged folders aren't dependencies any more"
+        );
+        assert_eq!(merged.missing_dependencies, vec!["LibGone"]);
     }
 
     #[test]

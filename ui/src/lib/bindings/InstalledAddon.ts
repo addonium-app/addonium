@@ -63,4 +63,14 @@ ignored: boolean,
 /**
  * The user pinned it at its installed version: Addonium offers no updates for it (#25).
  */
-pinned: boolean, };
+pinned: boolean, 
+/**
+ * Required dependencies (`## Dependencies`, `## RequiredDeps`) of any of its folders, minus
+ * its own folders: each once (case-insensitive), spelled as the first TOC wrote it.
+ */
+requiredDependencies: Array<string>, 
+/**
+ * The required dependencies with no folder of that name in this game version's AddOns
+ * (see [`AddonScan::refresh_missing_dependencies`]). The game usually won't load the addon.
+ */
+missingDependencies: Array<string>, };

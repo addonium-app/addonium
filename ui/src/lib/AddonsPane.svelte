@@ -1034,6 +1034,9 @@
                   {#if !a.ignored && r?.local.kind === 'modifiedLocally'}
                     <span class="tag warn">Modified locally</span>
                   {/if}
+                  {#if !a.ignored && a.missingDependencies.length}
+                    <span class="tag warn">Missing dependency</span>
+                  {/if}
                   {#if updating[a.id]}
                     <span class="tag" aria-live="polite">{progressText(updating[a.id])}</span>
                   {/if}
@@ -1072,6 +1075,12 @@
                       </span>
                     {/if}
                   </div>
+                {/if}
+                {#if a.missingDependencies.length}
+                  {@const missing = a.missingDependencies}
+                  <p class="hint warn">
+                    Requires {listed(missing)}, which {missing.length === 1 ? 'isn’t' : 'aren’t'} installed.
+                  </p>
                 {/if}
                 {#if matchedProject(r) && matchedProject(r)?.name !== a.title}
                   <p><span class="muted">In the game:</span> {a.title}</p>

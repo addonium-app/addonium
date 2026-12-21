@@ -120,6 +120,18 @@ If an addon's files don't match any release on your sources, its row shows **Mod
 Either the files were edited, or they come from somewhere else. Addonium will never replace them
 without asking you first.
 
+### Missing dependency
+
+Some addons need another addon, often a library, to work. If one of those isn't installed for
+this game version, the row shows **Missing dependency**. Open the row to see which one, for
+example *Requires LibDataBroker, which isn't installed.* The game usually won't load the addon
+until it's there.
+
+For now, install the missing addon yourself (from its site, or through Addonium once it's in
+your list). Installing missing libraries for you comes in a later update. Ignored addons show the
+warning in their details too, but not in the row. Addonium only reads this from the addon's own
+files; it doesn't ask anyone.
+
 ## Ignoring an addon
 
 If another program looks after an addon, or you simply want Addonium to leave it alone, open its
