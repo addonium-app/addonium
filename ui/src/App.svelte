@@ -181,7 +181,7 @@
       {#if current.id === 'launcher'}
         <LauncherPane onShowAddons={showAddons} />
       {:else if current.id === 'addons'}
-        <AddonsPane bind:selected={addonsGame} />
+        <AddonsPane bind:selected={addonsGame} onOpenSources={openSourcesSettings} />
       {:else if current.id === 'settings'}
         <SettingsPane {info} onRunSetup={runSetupAgain} />
       {:else}

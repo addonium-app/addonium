@@ -94,6 +94,11 @@ from**: what Addonium found on the left, and the controls on the right.
 - A site that's turned off, or that still needs its key, is never suggested, even when your
   other addon managers used it. It's still in the menu, marked *turned off* or *needs a key*.
   Turn it on in Settings → Sources if you'd rather get the addon from there.
+- If an addon's own files say which site it comes from, and that site is turned off or still
+  needs its key, the addon's details say so, for example *Its files say it comes from Tukui,
+  which is turned off*. Turn the site on (or add its key) in Settings → Sources and check
+  again. Addonium learns this from the addon's files alone: it asks nothing of a site you
+  turned off.
 - Sometimes your other addon managers name **different projects** for one addon on the same
   site, for example an old GitHub repository and its fork. Addonium then lists them all, each
   with its project ID (on GitHub, the repository), and suggests none of them. Pick the right one

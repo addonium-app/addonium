@@ -61,9 +61,11 @@
   interface Props {
     /** Selected game version folder; the Launcher sets it when linking here. */
     selected: string | null
+    /** Opens Settings on the Sources tab. */
+    onOpenSources?: () => void
   }
 
-  let { selected = $bindable() }: Props = $props()
+  let { selected = $bindable(), onOpenSources }: Props = $props()
 
   let games = $state<GameVersion[] | null>(null)
   let scan = $state<AddonScan | null>(null)
@@ -682,6 +684,28 @@
   /** Why a proposal's source can't be used now, after its name. */
   const offReason = (source: Source) => (needsKey(source) ? 'needs a key' : 'is turned off')
 
+  /** Whether a source is turned on and has the key it needs, as far as the UI knows. */
+  function usable(source: Source): boolean {
+    const state = sourceStates.find((s) => s.source === source)
+    return !!state && state.enabled && state.available && (state.key !== 'required' || state.hasKey)
+  }
+
+  /**
+   * Sources whose project ID the addon's TOC declares but that can't be used now (#246): the
+   * addon comes from there, so say so instead of "none of your sources has it". From the TOC
+   * alone; nothing is sent to these sources.
+   */
+  function namedButOff(a: InstalledAddon): Source[] {
+    if (!sourcesRead || !sourceStates.length) return []
+    const ids = a.sourceIds
+    const named: Source[] = []
+    if (ids.tukui) named.push('tukui')
+    if (ids.curseforge) named.push('curseforge')
+    if (ids.wago) named.push('wago')
+    if (ids.wowinterface) named.push('wowinterface')
+    return named.filter((s) => !usable(s))
+  }
+
   /** Sources ordered above the preselected one that can't be used now. */
   function offAbove(r: AddonReview): Source[] {
     const at = r.proposals.findIndex((p) => p.source === r.preselected)
@@ -1179,6 +1203,27 @@
                           {sourceName[r.confirmed.source]}
                           <span class="muted">(project {r.confirmed.projectId})</span>.
                           <span class="muted">Check for updates to see its latest release.</span>
+                        </p>
+                      {:else if namedButOff(a).length}
+                        {@const off = namedButOff(a)}
+                        {@const keyed = off.filter((s) => needsKey(s)).length}
+                        {@const fix =
+                          keyed === 0
+                            ? 'Turn it on'
+                            : keyed === off.length
+                              ? 'Add the key'
+                              : 'Turn them on and add the key'}
+                        <p class="hint">
+                          Its files say it comes from {listed(
+                            off.map((s) => `${sourceName[s]}, which ${offReason(s)}`),
+                          )}.
+                          {#if onOpenSources}
+                            <button type="button" class="link" onclick={onOpenSources}>
+                              {fix} in Settings → Sources
+                            </button>, then check for updates.
+                          {:else}
+                            {fix} in Settings → Sources, then check for updates.
+                          {/if}
                         </p>
                       {:else if checkedNow}
                         <p class="muted hint">
@@ -1800,7 +1845,8 @@
     color: var(--muted);
   }
 
-  .banner-text button.link {
+  .banner-text button.link,
+  .origin-text button.link {
     padding: 0;
     border: 0;
     background: none;
