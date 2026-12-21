@@ -1161,6 +1161,16 @@
                             {off.length === 1 ? 'it isn’t' : 'they aren’t'} suggested first.
                           </p>
                         {/if}
+                        {#if r.noRelease.length && !r.confirmed}
+                          {@const none = r.noRelease.map((s) => sourceName[s])}
+                          <p class="muted hint">
+                            {listed(none)}
+                            {none.length === 1 ? 'has' : 'have'} no stable release of it for this game
+                            version{r.preselected
+                              ? `, so ${sourceName[r.preselected]} is suggested instead`
+                              : ', so no source is suggested. You can still pick one, and follow its beta releases if it has them'}.
+                          </p>
+                        {/if}
                         {#if r.withheldAbove.length && r.preselected}
                           <p class="muted hint">
                             {r.withheldAbove.map((s) => sourceName[s]).join(' and ')}

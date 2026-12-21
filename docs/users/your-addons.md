@@ -94,6 +94,10 @@ from**: what Addonium found on the left, and the controls on the right.
 - A site that's turned off, or that still needs its key, is never suggested, even when your
   other addon managers used it. It's still in the menu, marked *turned off* or *needs a key*.
   Turn it on in Settings → Sources if you'd rather get the addon from there.
+- A site whose project has **no stable release for this game version** isn't suggested either,
+  because it couldn't update the addon. Addonium suggests the next site that has one and says
+  why, or, if none does, suggests nothing and leaves the addon out of **Confirm all**. You can
+  still pick a site yourself and follow its beta releases.
 - Sometimes your other addon managers name **different projects** for one addon on the same
   site, for example an old GitHub repository and its fork. Addonium then lists them all, each
   with its project ID (on GitHub, the repository), and suggests none of them. Pick the right one
