@@ -41,7 +41,7 @@ and, for the Wago App, the small `.wago` files it leaves in your addon folders.
 - It **changes nothing** in the other manager, and leaves your addon files and game settings as
   they are. You can keep using the other manager, or remove it, as you like.
 - Records whose folders are no longer installed aren't used.
-- Addons from Tukui (ElvUI, Tukui) are skipped for now: Addonium can't use Tukui yet.
+- Addons from Tukui (ElvUI, Tukui) are recognised too, from WowUp and instawow records.
 
 ## When a check can't read another manager
 
