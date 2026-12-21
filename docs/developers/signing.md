@@ -184,7 +184,10 @@ instead doesn't redeploy the site until its daily build; run
    identity must be valid (`security find-identity -v`) before anything is built.
 4. Builds for Apple Silicon (`tauri build --target aarch64-apple-darwin`) with updater artifacts.
    Tauri signs with the hardened runtime, and notarizes and staples the app.
-5. Signs, notarizes and staples the `.dmg`.
+5. Signs, notarizes and staples the `.dmg`. Its window shows a background with an arrow from the
+   app to Applications (`src-tauri/dmg/background.tiff`, made by `npm run brand` from
+   `scripts/brand/build.mjs`; the window size and icon positions are `bundle.macOS.dmg` in
+   `tauri.conf.json`, #165).
 6. Verifies the result:
     - `codesign --verify --deep --strict`, the Team ID and the hardened runtime;
     - `spctl` on the app and the `.dmg`;
