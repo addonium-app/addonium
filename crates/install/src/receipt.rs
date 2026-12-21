@@ -32,6 +32,9 @@ pub struct Origin {
     pub project_id: String,
     /// Whether this puts back an earlier release (a rollback) rather than updating.
     pub rolled_back: bool,
+    /// Whether the addon wasn't installed before (#253): the app confirms its source when it
+    /// records the install. Its `addon` is then ignored; the receipt names the new main folder.
+    pub new: bool,
 }
 
 /// A finished swap, as the app records it.
@@ -54,6 +57,9 @@ pub struct Receipt {
     /// When the swap finished, in milliseconds since 1970.
     pub installed_ms: f64,
     pub rolled_back: bool,
+    /// A new addon, not an update (#253); older receipts have no such field.
+    #[serde(default)]
+    pub new: bool,
 }
 
 impl Receipt {
@@ -70,7 +76,11 @@ impl Receipt {
         let mut folders = folders.to_vec();
         folders.sort();
         Self {
-            addon: origin.addon.clone(),
+            addon: if origin.new {
+                main.to_owned()
+            } else {
+                origin.addon.clone()
+            },
             source: origin.source,
             project_id: origin.project_id.clone(),
             release_id: release_id.to_owned(),
@@ -80,6 +90,7 @@ impl Receipt {
             toc_version,
             installed_ms: now_ms(),
             rolled_back: origin.rolled_back,
+            new: origin.new,
         }
     }
 
@@ -228,6 +239,7 @@ mod tests {
                 source: Source::Wowinterface,
                 project_id: "90001".to_owned(),
                 rolled_back: false,
+                new: false,
             },
             ("r2", "2.0"),
             addon,

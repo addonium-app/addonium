@@ -52,6 +52,8 @@ pub struct Updated {
     pub release_id: String,
     pub version: String,
     pub installed: Installed,
+    /// A new addon ([`install_new`]), not an update.
+    pub new: bool,
 }
 
 impl Updated {
@@ -64,6 +66,7 @@ impl Updated {
                 source: self.source,
                 project_id: self.project_id.clone(),
                 rolled_back,
+                new: self.new,
             },
             (&self.release_id, &self.version),
             &self.installed.main,
@@ -169,6 +172,7 @@ pub async fn roll_back(
             release_id: release.release_id,
             version: release.version,
             installed,
+            new: false,
         })
         .map_err(|e| NotUpdated {
             addon: item.addon.clone(),
@@ -205,6 +209,34 @@ pub async fn roll_back(
     result
 }
 
+/// Installs an addon that isn't installed yet (#253): `mapping`'s project, its newest release
+/// on `mapping.channel`, into empty folders. `mapping.addon` only names it in progress messages
+/// and failures; the install decides its main folder. Folders of the release already in
+/// `AddOns` stop it (`InstallError::Conflict`), as does a withheld release (hard rule 6).
+///
+/// # Errors
+///
+/// [`NotUpdated`] when it didn't happen; nothing in `AddOns` changed.
+pub async fn install_new(
+    clients: &Clients,
+    downloader: &Downloader,
+    addons_dir: &Path,
+    family: ClientFamily,
+    mapping: &Mapping,
+    on_progress: &(dyn Fn(UpdateProgress) + Sync),
+) -> Result<Updated, NotUpdated> {
+    let item = UpdateItem {
+        addon: mapping.addon.clone(),
+        folders: Vec::new(),
+        mapping: mapping.clone(),
+        remove_dropped: false,
+        keep: None,
+    };
+    let result = update_one(clients, downloader, addons_dir, family, &item, on_progress).await;
+    report(&result, on_progress);
+    result
+}
+
 /// Who an item's install is for, for its receipt.
 fn origin(item: &UpdateItem, rolled_back: bool) -> Origin {
     Origin {
@@ -212,6 +244,7 @@ fn origin(item: &UpdateItem, rolled_back: bool) -> Origin {
         source: item.mapping.source,
         project_id: item.mapping.project_id.clone(),
         rolled_back,
+        new: item.folders.is_empty(),
     }
 }
 
@@ -337,7 +370,8 @@ async fn install_one(
             addons_dir,
             release,
             current: &item.folders,
-            current_main: Some(&item.addon),
+            // A new addon has no folders yet, so no main folder either.
+            current_main: (!item.folders.is_empty()).then_some(item.addon.as_str()),
             family: Some(family),
             auth: auth.as_ref(),
             remove_dropped: item.remove_dropped,
@@ -361,6 +395,7 @@ async fn install_one(
         release_id: release.id.clone(),
         version: release.version.clone(),
         installed,
+        new: item.folders.is_empty(),
     })
 }
 
@@ -554,6 +589,66 @@ mod tests {
 
     /// A kept copy of the previous release (#177) is put back without asking any source: every
     /// client here is off. The version rolled back from is kept in turn.
+    #[tokio::test]
+    async fn installs_a_new_addon_into_empty_folders() {
+        let server = wowi_server().await;
+        let clients = Clients {
+            curseforge: None,
+            wago: None,
+            wowinterface: Some(Wowinterface::with_base_url(&server.uri()).expect("wowi")),
+            github: None,
+            tukui: None,
+        };
+        let dir = tempfile::tempdir().expect("tempdir");
+        let downloader = Downloader::for_local_tests().expect("downloader");
+        let mut mapping = item().mapping;
+        mapping.addon = "Example Map Pins".into();
+        let done = install_new(
+            &clients,
+            &downloader,
+            dir.path(),
+            ClientFamily::Retail,
+            &mapping,
+            &|_| {},
+        )
+        .await
+        .expect("installed");
+        assert!(done.new);
+        assert_eq!(done.installed.main, "ExampleMapPins");
+        assert_eq!(
+            done.installed.folders,
+            vec![
+                "ExampleMapPins".to_owned(),
+                "ExampleMapPins_Data".to_owned()
+            ]
+        );
+        // Its receipt names the new main folder and says it's new, so a restart that records
+        // it also confirms its source.
+        let receipt = done.record(false);
+        assert!(receipt.new);
+        assert_eq!(receipt.addon, "ExampleMapPins");
+        assert!(dir.path().join("ExampleMapPins/core.lua").exists());
+
+        // Installing it again finds its folders there: nothing changes.
+        let again = install_new(
+            &clients,
+            &downloader,
+            dir.path(),
+            ClientFamily::Retail,
+            &mapping,
+            &|_| {},
+        )
+        .await
+        .expect_err("conflict");
+        assert_eq!(again.addon, "Example Map Pins");
+        assert!(
+            again.message.contains("ExampleMapPins"),
+            "{}",
+            again.message
+        );
+        assert!(dir.path().join("ExampleMapPins/core.lua").exists());
+    }
+
     #[tokio::test]
     async fn rolling_back_to_a_kept_copy_needs_no_source() {
         use addonium_install::keep::{KEPT, Kept};

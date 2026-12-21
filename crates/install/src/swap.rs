@@ -644,6 +644,7 @@ mod tests {
                 source: addonium_core::Source::Wowinterface,
                 project_id: "7".to_owned(),
                 rolled_back: false,
+                new: false,
             },
             ("r2", "2.0"),
             "Meters",

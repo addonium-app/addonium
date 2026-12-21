@@ -37,10 +37,20 @@ import type { SourceState } from './bindings/SourceState'
 import type { UpdateBatch } from './bindings/UpdateBatch'
 import type { UpdateInfo } from './bindings/UpdateInfo'
 import type { UpdateProgress } from './bindings/UpdateProgress'
+import type { FoundAddon } from './bindings/FoundAddon'
+import type { FoundOffer } from './bindings/FoundOffer'
+import type { InstalledNew } from './bindings/InstalledNew'
+import type { SearchFailure } from './bindings/SearchFailure'
+import type { SearchResults } from './bindings/SearchResults'
 import type { WowInstall } from './bindings/WowInstall'
 import type { WtfBackup } from './bindings/WtfBackup'
 
 export type {
+  FoundAddon,
+  FoundOffer,
+  InstalledNew,
+  SearchFailure,
+  SearchResults,
   AddonCheck,
   AddonFolder,
   AddonReview,
@@ -170,6 +180,35 @@ export function updateAddons(
     removeDropped,
     onProgress: channel,
   })
+}
+
+/**
+ * Searches the enabled sources for addons to install in a game version (#253). Results naming
+ * the same addon are merged; ones already installed say which addon they are.
+ */
+export function searchAddons(folder: string, text: string): Promise<SearchResults> {
+  return invoke<SearchResults>('search_addons', { folder, text })
+}
+
+/** A found project's logo as a `data:` URL, or null when its source has none to show. */
+export function addonLogo(
+  folder: string,
+  source: Source,
+  projectId: string,
+): Promise<string | null> {
+  return invoke<string | null>('addon_logo', { folder, source, projectId })
+}
+
+/** Installs a project a search found: its newest stable release, with its source confirmed. */
+export function installAddon(
+  folder: string,
+  source: Source,
+  projectId: string,
+  onProgress: (progress: UpdateProgress) => void = () => {},
+): Promise<InstalledNew> {
+  const channel = new Channel<UpdateProgress>()
+  channel.onmessage = onProgress
+  return invoke<InstalledNew>('install_addon', { folder, source, projectId, onProgress: channel })
 }
 
 /**
