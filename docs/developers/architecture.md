@@ -678,6 +678,13 @@ First-run setup (spec §5) is `ui/src/lib/Onboarding.svelte`. `App.svelte` shows
 - **Added installs:** install roots outside the default location are stored in `installs.extra`.
   `add_install` accepts the root, a game-version folder or an app inside it
   (`addonium_launcher::install_root_for`), and discovery includes them from then on.
+- **Duplicate game versions (#220):** commands, the database, caches and backups identify a game
+  version by its folder alone, so only one `_retail_` can be managed until #224 adds an install id.
+  `discover_all` runs `addonium_core::set_aside_duplicates`: the first copy of each folder that
+  isn't a leftover (default locations first, then added installs in order) stays in
+  `game_versions`, and the others move to the install's `ignored_versions`, which `GamesStep`
+  lists as ignored. `add_install` refuses a new root with `addonium_core::check_new_install` when
+  one of its non-leftover versions is already managed elsewhere; leftovers never conflict.
 - **Import:** nothing is read from other managers' folders until the user allows it (#129).
     - The step first shows `known_managers`: names and locations from
       `import::Manager::location`, computed without touching the disk.

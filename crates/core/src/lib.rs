@@ -27,7 +27,10 @@ pub use addon::{
     SourceIdList, SourceLink,
 };
 pub use backups::{GameBackups, WtfBackup};
-pub use game::{GameVersion, InstallState, WowInstall, launcher_games};
+pub use game::{
+    DuplicateGameVersions, GameVersion, IgnoredGameVersion, InstallState, WowInstall,
+    check_new_install, launcher_games, set_aside_duplicates,
+};
 pub use hash_cache::{CachedHashes, FolderSignature};
 pub use installed::InstalledRelease;
 pub use mapping::{Channel, Confidence, DEFAULT_SOURCE_ORDER, Mapping, MatchedBy};
