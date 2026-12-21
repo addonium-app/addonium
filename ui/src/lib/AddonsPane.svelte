@@ -23,6 +23,7 @@
     setAddonIgnored,
     setAddonPinned,
     setAddonChannel,
+    sourceSetup,
     launcherGames,
     removeAddon,
     rollBackAddon,
@@ -43,6 +44,7 @@
     type ReleaseChannel,
     type Source,
     type SourceLink,
+    type SourceState,
     type UpdateProgress,
   } from './api'
   import { toast } from './toast.svelte'
@@ -85,13 +87,16 @@
     reviews = Object.fromEntries(list.map((r) => [r.addon, r]))
   }
 
-  /** The proposal the source menu shows: the user's pick, else the confirmed one, else the preselected one. */
+  /**
+   * The proposal the source menu shows: the user's pick, else the confirmed one, else the
+   * preselected one. When projects are contested and nothing is preselected, none: the user picks.
+   */
   function shownProposal(r: AddonReview): Proposal | undefined {
     const key = picked[r.addon] ?? (r.confirmed ? proposalKey(r.confirmed) : null)
     return (
       r.proposals.find((p) => proposalKey(p) === key) ??
       r.proposals.find((p) => p.source === r.preselected) ??
-      r.proposals[0]
+      (r.contested.length ? undefined : r.proposals[0])
     )
   }
 
@@ -108,7 +113,13 @@
 
   /** Not confirmed yet, and sure enough for "Confirm all" (mirrors `AddonReview::confirmable_in_bulk`). */
   const bulkReady = (r: AddonReview) =>
-    r.confirmed === null && sure(r.proposals.find((p) => p.source === r.preselected))
+    r.confirmed === null &&
+    r.contested.length === 0 &&
+    sure(r.proposals.find((p) => p.source === r.preselected))
+
+  /** Not confirmed, not sure enough for "Confirm all", but found where the user could get it. */
+  const toLookAt = (r: AddonReview) =>
+    r.confirmed === null && !bulkReady(r) && r.proposals.some((p) => !p.withheld)
 
   const toConfirm = $derived(
     (scan?.addons ?? []).filter((a) => {
@@ -121,7 +132,7 @@
   const waitingForYou = $derived(
     (scan?.addons ?? []).filter((a) => {
       const r = reviews[a.id]
-      return !a.ignored && r !== undefined && r.confirmed === null && r.preselected !== null
+      return !a.ignored && r !== undefined && (bulkReady(r) || toLookAt(r))
     }),
   )
 
@@ -137,13 +148,7 @@
   const toReview = $derived(
     (scan?.addons ?? []).filter((a) => {
       const r = reviews[a.id]
-      return (
-        !a.ignored &&
-        r !== undefined &&
-        r.confirmed === null &&
-        r.preselected !== null &&
-        !bulkReady(r)
-      )
+      return !a.ignored && r !== undefined && toLookAt(r)
     }).length,
   )
 
@@ -155,8 +160,8 @@
     const updates = result.reviews.filter((r) => r.update?.status === 'updateAvailable').length
     const unconfirmed = result.reviews.filter((r) => r.confirmed === null)
     const ready = unconfirmed.filter(bulkReady).length
-    const unsure = unconfirmed.filter((r) => r.preselected !== null && !bulkReady(r)).length
-    const missing = unconfirmed.filter((r) => r.preselected === null).length
+    const unsure = unconfirmed.filter(toLookAt).length
+    const missing = unconfirmed.length - ready - unsure
     const parts = [
       updates ? `${plural(updates, 'update')} available` : '',
       ready ? `${String(ready)} ready to confirm` : '',
@@ -590,7 +595,39 @@
     low: 'A guess from its name.',
   }
 
+  /** The sources' settings, to say why a proposal's source can't be used. */
+  let sourceStates = $state<SourceState[]>([])
+
+  /** Whether a source that can't be used now is missing its key (else it's turned off). */
+  function needsKey(source: Source): boolean {
+    const state = sourceStates.find((s) => s.source === source)
+    return state?.key === 'required' && !state.hasKey
+  }
+
+  /** Why a proposal's source can't be used now, after its name. */
+  const offReason = (source: Source) => (needsKey(source) ? 'needs a key' : 'is turned off')
+
+  /** Sources ordered above the preselected one that can't be used now. */
+  function offAbove(r: AddonReview): Source[] {
+    const at = r.proposals.findIndex((p) => p.source === r.preselected)
+    const above = at < 0 ? [] : r.proposals.slice(0, at)
+    return [...new Set(above.filter((p) => !p.sourceUsable).map((p) => p.source))]
+  }
+
+  /** Whether other managers' records are what disagree about the contested projects. */
+  const fromManagers = (r: AddonReview) =>
+    r.proposals
+      .filter((p) => r.contested.includes(p.source))
+      .every((p) => p.matchedBy === 'imported')
+
   onMount(() => {
+    sourceSetup()
+      .then((states) => {
+        sourceStates = states
+      })
+      .catch(() => {
+        // The reasons fall back to "turned off".
+      })
     preferences()
       .then((p) => {
         showAdvanced = p.showAdvancedAddonInfo
@@ -993,7 +1030,31 @@
                               Its author doesn’t let other apps download it from {sourceName[
                                 shown.source
                               ]}, so Addonium can’t update it from there.
+                            {:else if !shown.sourceUsable}
+                              {sourceName[shown.source]}
+                              {offReason(shown.source)}, so Addonium can’t check or download its
+                              updates from there. {needsKey(shown.source)
+                                ? 'Add its key in Settings'
+                                : 'Turn it on in Settings'}, or pick another source.
                             {/if}
+                          </p>
+                        {/if}
+                        {#if r.contested.length && !r.confirmed}
+                          {@const where = r.contested.map((s) => sourceName[s]).join(' and ')}
+                          <p class="hint">
+                            {#if fromManagers(r)}
+                              Your other addon managers name different projects for this addon on
+                              {where}. Pick the right one.
+                            {:else}
+                              More than one project on {where} could be this addon. Pick the right one.
+                            {/if}
+                          </p>
+                        {/if}
+                        {#if offAbove(r).length && !r.confirmed}
+                          {@const off = offAbove(r)}
+                          <p class="muted hint">
+                            {off.map((s) => `${sourceName[s]} ${offReason(s)}`).join(' and ')}, so
+                            {off.length === 1 ? 'it isn’t' : 'they aren’t'} suggested first.
                           </p>
                         {/if}
                         {#if r.withheldAbove.length && r.preselected}
@@ -1002,7 +1063,7 @@
                             {r.withheldAbove.length === 1 ? 'isn’t' : 'aren’t'} suggested first: the author
                             doesn’t let other apps download it there.
                           </p>
-                        {:else if !r.preselected}
+                        {:else if !r.preselected && r.proposals.every((p) => p.withheld)}
                           <p class="muted hint">
                             None of your sources can deliver it: its author only allows downloads on
                             the site itself.
@@ -1146,11 +1207,20 @@
                             disabled={saving !== null}
                             onchange={(e) => (picked[a.id] = e.currentTarget.value)}
                           >
+                            {#if !shown}
+                              <option value="" disabled>Pick a project</option>
+                            {/if}
                             {#each r.proposals as p (proposalKey(p))}
                               <option value={proposalKey(p)}>
-                                {sourceName[p.source]}: {p.name}{p.withheld
+                                {sourceName[p.source]}: {p.name}{r.contested.includes(p.source)
+                                  ? ` (${p.projectId})`
+                                  : ''}{p.withheld
                                   ? ' (downloads withheld)'
-                                  : ''}
+                                  : p.sourceUsable
+                                    ? ''
+                                    : needsKey(p.source)
+                                      ? ' (needs a key)'
+                                      : ' (turned off)'}
                               </option>
                             {/each}
                           </select>

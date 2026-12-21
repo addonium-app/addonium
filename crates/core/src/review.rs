@@ -6,7 +6,8 @@ use serde::Serialize;
 
 use crate::{Channel, Confidence, MatchedBy, Source};
 
-/// A source project matching proposes for an addon: the best candidate on one source.
+/// A source project matching proposes for an addon: the best candidate on one source, or one of
+/// several equally strong ones (see [`AddonReview::contested`]).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
@@ -21,6 +22,9 @@ pub struct Proposal {
     pub matched_by: MatchedBy,
     /// The author withholds downloads from third-party clients on this source (hard rule 6).
     pub withheld: bool,
+    /// Its source is turned on and ready to use (it has a key where it needs one). Proposals
+    /// from other sources are listed but never preselected (#219).
+    pub source_usable: bool,
 }
 
 /// What the installed files are, as far as fingerprints and hashes tell.
@@ -95,14 +99,19 @@ pub struct UpdateCheck {
 pub struct AddonReview {
     /// The addon's main folder: its ID within the game version.
     pub addon: String,
-    /// At most one per source, in the user's source order. Empty when nothing matched, or when
-    /// the addon wasn't checked this session (then only `confirmed` is known).
+    /// One per source, in the user's source order, except on a contested source. Empty when
+    /// nothing matched, or when the addon wasn't checked this session (then only `confirmed` is
+    /// known).
     pub proposals: Vec<Proposal>,
-    /// The source to preselect: availability first, then the user's order (spec §4).
+    /// The source to preselect: availability first, then the user's order (spec §4). Never a
+    /// contested source, or one that isn't usable.
     pub preselected: Option<Source>,
     /// Sources ordered above the preselected one that withhold the addon, so the UI can say why
     /// they weren't chosen.
     pub withheld_above: Vec<Source>,
+    /// Sources on which equally strong evidence names different projects, such as two other
+    /// addon managers' records (#218). All of them are proposed, and the user picks one.
+    pub contested: Vec<Source>,
     pub local: LocalStatus,
     pub confirmed: Option<ConfirmedSource>,
     /// The update check for the confirmed source, from this session's last check.
@@ -219,11 +228,13 @@ impl AddonReview {
         self.proposals.iter().find(|p| p.source == source)
     }
 
-    /// Whether "Confirm all" may confirm it: not confirmed yet, and its preselected match is at
-    /// least [`Confidence::High`]. Medium matches need the user to look at them one by one.
+    /// Whether "Confirm all" may confirm it: not confirmed yet, nothing contested, and its
+    /// preselected match is at least [`Confidence::High`]. Medium matches and contested addons
+    /// need the user to look at them one by one.
     #[must_use]
     pub fn confirmable_in_bulk(&self) -> bool {
         self.confirmed.is_none()
+            && self.contested.is_empty()
             && self
                 .preselected_proposal()
                 .is_some_and(|p| p.confidence >= Confidence::High)
@@ -372,6 +383,7 @@ mod tests {
             confidence,
             matched_by: MatchedBy::Fingerprint,
             withheld: false,
+            source_usable: true,
         }
     }
 
@@ -381,6 +393,7 @@ mod tests {
             proposals,
             preselected,
             withheld_above: vec![],
+            contested: vec![],
             local: LocalStatus::Unknown,
             confirmed: None,
             update: None,
@@ -517,6 +530,13 @@ mod tests {
         assert!(!medium.confirmable_in_bulk());
 
         assert!(!review(None, vec![]).confirmable_in_bulk());
+
+        let mut contested = high.clone();
+        contested.contested = vec![Source::Github];
+        assert!(
+            !contested.confirmable_in_bulk(),
+            "managers disagree about the project on GitHub"
+        );
 
         let mut done = high.clone();
         done.confirmed = Some(ConfirmedSource {
