@@ -1,0 +1,133 @@
+{
+    "Addons": [
+        {
+            "Checksums": {
+                "ExampleRaidFrames": "0000000000000000000000000000000000000000000000000000000000000001",
+                "ExampleRaidFrames_Options": "0000000000000000000000000000000000000000000000000000000000000002"
+            },
+            "Development": 1,
+            "Directories": [
+                "ExampleRaidFrames",
+                "ExampleRaidFrames_Options"
+            ],
+            "Name": "Example Raid Frames",
+            "Signatures": {
+                "ExampleRaidFrames": "00000000000000000000000000000001",
+                "ExampleRaidFrames_Options": "00000000000000000000000000000002"
+            },
+            "URL": "https://addons.wago.io/addons/example-raid-frames",
+            "Version": "3.2.1"
+        },
+        {
+            "Checksums": {},
+            "Directories": [
+                "ExamplePins"
+            ],
+            "Name": "Example Pins",
+            "URL": "https://www.wowinterface.com/downloads/info90002-ExamplePins.html",
+            "Version": "1.4"
+        },
+        {
+            "Checksums": {},
+            "Directories": [
+                "ExampleBars"
+            ],
+            "Name": "Example-Bars",
+            "URL": "https://github.com/Example/Example-Bars",
+            "Version": "v2.0.0"
+        },
+        {
+            "Checksums": {},
+            "Development": 2,
+            "Directories": [
+                "ElvUI",
+                "ElvUI_Options",
+                "ElvUI_Libraries"
+            ],
+            "Name": "ElvUI",
+            "URL": "ElvUI",
+            "Version": "13.80"
+        },
+        {
+            "Checksums": {},
+            "Directories": [
+                "ExampleDevUI"
+            ],
+            "Name": "Example Dev UI",
+            "URL": "exampledevui:dev",
+            "Version": "abc1234"
+        },
+        {
+            "Checksums": {},
+            "Directories": [
+                "ExampleOldCurse"
+            ],
+            "Name": "Example Old Curse",
+            "URL": "https://www.curseforge.com/wow/addons/example-old-curse",
+            "Version": "1.0"
+        },
+        {
+            "Checksums": {},
+            "Directories": [],
+            "Name": "Example No Folders",
+            "URL": "https://addons.wago.io/addons/example-no-folders",
+            "Version": "1.0"
+        },
+        {
+            "Directories": [
+                "ExampleBroken"
+            ],
+            "Name": "Example Broken",
+            "URL": 42
+        },
+        {
+            "Checksums": {},
+            "Directories": [
+                "ExampleHostile"
+            ],
+            "Name": "Example Hostile",
+            "URL": "https://addons.wago.io/addons/../../escape",
+            "Version": "1.0"
+        },
+        {
+            "Checksums": {},
+            "Directories": [
+                "../ExampleEscape"
+            ],
+            "Name": "Example Escape",
+            "URL": "https://github.com/example/escape",
+            "Version": "1.0"
+        },
+        {
+            "Checksums": {},
+            "Directories": [
+                ".",
+                "..",
+                "ExampleBell\u0007",
+                "Example\nNewline",
+                ".ExampleHidden"
+            ],
+            "Name": "Example Dots",
+            "URL": "https://github.com/example/dots",
+            "Version": "1.0"
+        }
+    ],
+    "AutoUpdate": true,
+    "AutoUpdateDelay": true,
+    "Backup": {
+        "Enabled": true,
+        "Number": 7
+    },
+    "CBCompanionVersion": 0,
+    "CompactMode": false,
+    "GHAPIKey": "DECOY-github-token",
+    "IgnoreClientVersion": {},
+    "ShowAuthors": true,
+    "ShowSources": false,
+    "Version": "4.7.2",
+    "WAAAPIKey": "DECOY-wago-addons-key",
+    "WAAPIKey": "DECOY-weakauras-key",
+    "WAAccountName": "DECOY-account",
+    "WAStash": [],
+    "WAUsername": "DECOY-user"
+}

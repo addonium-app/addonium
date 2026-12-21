@@ -105,7 +105,9 @@ seeded from the release's on first run; see [Local development setup](setup.md#w
   what Addonium last installed. That's the source, project, release ID, version, folders, the
   main TOC's version just after the install, when, and the release before it, which rollback
   re-downloads. `Store::record_install` fills in the previous release: a new release moves the
-  old one there, while a reinstall or a change of project doesn't.
+  old one there, while a reinstall or a change of project doesn't. Without a record, it keeps the
+  previous release the caller gives: for an addon's first update, the release matching proved
+  the files were (#248).
 - **Addon groups** (migration 8, table `addon_group`, #159): per game version, which addon
   (`member`, a main folder the scan finds on its own) ships in one download with another
   (`root`). Learned from exact release matches; folder names only.
@@ -356,6 +358,12 @@ The app's commands:
   for the game version it opens on (#235): only after that version's scan and reviews are read,
   only if an addon is confirmed and a source is usable, and without error toasts. The decision
   lives in a module-level flag of `AddonsPane.svelte`, so reopening the pane doesn't repeat it.
+  `startup_check_game_versions` (#254) lists the game versions to check instead, by folder; empty
+  means the one the pane opens on. `Preferences::validate` accepts at most 32 distinct names
+  shaped like game version folders. Folders that no longer exist are skipped. The others are
+  checked one after another after the shown one, each only if `addon_reviews` shows a confirmed
+  addon. Their results stay in the backend's per-folder cache, and the pane shows each one's
+  update count on its game-version button until it's opened.
 - `confirm_addon_source` accepts only a project that session's check proposed for that addon.
   `Store::confirm_mapping` makes it the addon's **only** mapping, so the user's pick wins over
   the source order, and keeps the addon's channel.
@@ -406,8 +414,8 @@ The match runs on a blocking thread with `block_on`. rustc can't prove the pipel
 (rust-lang/rust#102211).
 
 **Importing from other managers** (`addonium_matching::import`, #105, #145): users switching from
-WowUp, WowUp-CF, instawow, the Wago App or the CurseForge app already have an exact record of where each addon came from. `detect`
-finds their data folders under the home folder and `read` dispatches per manager:
+WowUp, WowUp-CF, instawow, the Wago App, the CurseForge app or CurseBreaker already have an exact record of where each addon came from. `detect(home, game_dirs)`
+finds their data folders under the home folder, and CurseBreaker's file in the game version folders it's given (the setup summary passes every discovered game version; a check passes its own). `read` dispatches per manager:
 
 - **WowUp / WowUp-CF** (`read_wowup`): `addons.json` plus **only** the `wow_installations`
   setting of `preferences.json`. No other setting is read, since some may hold keys. Each
@@ -444,6 +452,22 @@ finds their data folders under the home folder and `read` dispatches per manager
   URL, so it's large (about 4.6 MB for 24 addons; capped at 512 MiB). Those fields are skipped
   while parsing and never kept (hard rule 6, and CurseForge's terms on caching API data). The app
   registers only the game versions it detects itself; others simply have no records.
+- **CurseBreaker** (`read_cursebreaker`, #201): a terminal app run from the WoW folder. Its
+  records are in each game version folder, in `WTF/CurseBreaker.json` (builds before it moved
+  the file wrote `<game version folder>/CurseBreaker.json`, read when the first is missing). Only
+  the `Addons` list is deserialised: `Name`, `URL`, `Version`, `Directories` and `Development`
+  (1 beta, 2 alpha; `true` in old files). The same file holds the user's Wago Addons
+  (`WAAAPIKey`), WeakAuras (`WAAPIKey`) and GitHub (`GHAPIKey`) keys and account names. Those
+  fields are skipped while parsing (serde's `IgnoredAny`), never kept, and can't reach an error:
+  a format error gives only the line and column. Each entry is converted on its own, and one that
+  doesn't parse is skipped. `URL` names the project: `https://addons.wago.io/addons/<slug>`
+  (Wago, by slug), `…wowinterface.com/downloads/info<id>…` (the first digits after
+  `/downloads/`), `https://github.com/<owner>/<repo>`, or the bare names `ElvUI` / `Tukui`
+  (Tukui slugs). Entries CurseBreaker resolves through its own online configuration
+  (`<name>:dev`) and sources it no longer supports (CurseForge, the old tukui.org pages,
+  Townlong Yak) are skipped. Recorded folders must be plain addon folder names, as the install
+  crate's `is_folder_name` checks (not `.`, `..` or hidden, no separators), with no control
+  characters; others are dropped. Nothing in `WTF` is ever written.
 
 Records become `MatchedBy::Imported` evidence:
 
@@ -452,7 +476,16 @@ Records become `MatchedBy::Imported` evidence:
 - **Low** when it merely lists the folder inside another addon's package.
 
 CurseForge IDs are looked up like any other. Wago and other IDs keep the recorded name and a
-source link, so enabling the source later needs no re-matching. Records WowUp couldn't attribute
+source link, so enabling the source later needs no re-matching.
+
+**Slugs:** some managers record a project by slug, not ID (CurseBreaker's Wago URLs, `ElvUI`).
+Those go in `ImportedRecord::slugs`. During a check, and only for records covering an installed
+addon's main folder, the source resolves them to its project: Wago by `GET
+/api/external/addons/{slug}` (the endpoint the managers use themselves; a slug a found project's
+page already names costs no request), and Tukui from its cached list. Only sources that are on
+are asked, each with the user's own key. A slug that doesn't resolve is dropped, like an unknown
+CurseForge ID, so a slug never becomes a stored project ID. Wago's ID check allows `-` and `_`
+for this, and still refuses anything else (`/`, `.`, `%`, whitespace, non-ASCII). Records WowUp couldn't attribute
 (`Unknown`) and unsupported providers (WowUp Hub) are skipped; TukUI records map to Tukui. A manager whose files can't
 be read is reported, and the others still count. Other managers follow (#145).
 
@@ -550,7 +583,13 @@ between a swap and its record, or the record fails:
   release for the same release, and finds the record under its new name after a rename.
 
 **Rolling back** (#23, spec §6.2) puts back the release Addonium installed before the current
-one: from a kept copy if there is one (#177, ADR-0014), otherwise downloaded again (ADR-0013):
+one: from a kept copy if there is one (#177, ADR-0014), otherwise downloaded again (ADR-0013).
+For an addon's first update, the replaced release is the one matching proved the files were
+exactly (`LocalState::Release`, a CurseForge fingerprint or a Wago hash). The review keeps it in
+the backend-only `AddonReview::exact_release`. `update_addons` keeps a copy of it when the source
+is set to keep previous versions, and `record_update` passes it to `Store::record_install` when
+its source and project are the confirmed ones. Likely and modified-locally matches have none, so
+they offer no rollback (#248).
 - `addonium_matching::update::roll_back` shares `update_addons`' install path. It fetches the
   confirmed source's releases fresh and picks the one whose ID is the record's
   `previous_release_id`, on any channel. If the source no longer lists it, the result is

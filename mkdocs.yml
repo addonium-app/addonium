@@ -98,4 +98,5 @@ nav:
           - "0013 Atomic addon installs": developers/adr/0013-atomic-addon-installs.md
           - "0014 Keep the previous version for rollback": developers/adr/0014-keep-previous-version-for-rollback.md
           - "0015 Write to WTF only on an explicit user action": developers/adr/0015-write-wtf-on-explicit-user-action.md
+          - "0016 Syncing the setup between computers": developers/adr/0016-sync-between-computers.md
           - Template: developers/adr/template.md

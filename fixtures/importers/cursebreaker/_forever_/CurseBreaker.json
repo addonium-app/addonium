@@ -1,0 +1,24 @@
+{
+    "Addons": [
+        {
+            "Checksums": {},
+            "Development": true,
+            "Directories": [
+                "ExampleRaidFrames",
+                "ExampleRaidFrames"
+            ],
+            "Name": "Example Raid Frames",
+            "URL": "https://addons.wago.io/addons/example-raid-frames/",
+            "Version": 3
+        }
+    ],
+    "Backup": {
+        "Enabled": true,
+        "Number": 7
+    },
+    "GHAPIKey": "DECOY-github-token",
+    "IgnoreClientVersion": {},
+    "Version": "3.20.0",
+    "WAAPIKey": "DECOY-weakauras-key",
+    "WAUsername": "DECOY-user"
+}

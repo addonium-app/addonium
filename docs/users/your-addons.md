@@ -98,6 +98,11 @@ from**: what Addonium found on the left, and the controls on the right.
   because it couldn't update the addon. Addonium suggests the next site that has one and says
   why, or, if none does, suggests nothing and leaves the addon out of **Confirm all**. You can
   still pick a site yourself and follow its beta releases.
+- If an addon's own files say which site it comes from, and that site is turned off or still
+  needs its key, the addon's details say so, for example *Its files say it comes from Tukui,
+  which is turned off*. Turn the site on (or add its key) in Settings → Sources and check
+  again. Addonium learns this from the addon's files alone: it asks nothing of a site you
+  turned off.
 - Sometimes your other addon managers name **different projects** for one addon on the same
   site, for example an old GitHub repository and its fork. Addonium then lists them all, each
   with its project ID (on GitHub, the repository), and suggests none of them. Pick the right one

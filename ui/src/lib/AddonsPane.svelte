@@ -61,9 +61,11 @@
   interface Props {
     /** Selected game version folder; the Launcher sets it when linking here. */
     selected: string | null
+    /** Opens Settings on the Sources tab. */
+    onOpenSources?: () => void
   }
 
-  let { selected = $bindable() }: Props = $props()
+  let { selected = $bindable(), onOpenSources }: Props = $props()
 
   let games = $state<GameVersion[] | null>(null)
   let scan = $state<AddonScan | null>(null)
@@ -580,25 +582,51 @@
 
   /** The "check when Addonium starts" setting, once read (#235); null until then. */
   let checkOnStart = $state<boolean | null>(null)
+  /** The game versions the startup check covers (#254); empty: the one shown first. */
+  let startupFolders: string[] = []
+  /** Updates the startup check found in game versions other than the one shown, by folder. */
+  let elsewhere = $state<Record<string, number>>({})
   /** Whether the sources' settings were read (or couldn't be). */
   let sourcesRead = $state(false)
   /** The game version whose reviews were read (or couldn't be). */
   let reviewsReadFor = $state<string | null>(null)
 
-  // Once per app session, when the setting is on: check the game version shown at startup, as
-  // the check button does. Only once its addons and reviews are read, and only if some addon is
-  // confirmed and a source can be used, so a fresh setup sends nothing by itself (hard rule 8).
+  // Once per app session, when the setting is on: check the game versions the user chose (the
+  // one shown at startup unless they chose others, #254), as the check button does. Only once
+  // the shown one's addons and reviews are read, only game versions with a confirmed addon, and
+  // only if a source can be used, so a fresh setup sends nothing by itself (hard rule 8).
   $effect(() => {
     if (startupCheckDecided || checkOnStart === null || !sourcesRead) return
     const folder = selected
-    if (!folder || !scan || reviewsReadFor !== folder || checking || allVersions) return
+    if (!folder || !scan || !games || reviewsReadFor !== folder || checking || allVersions) return
     startupCheckDecided = true
-    const confirmed = Object.values(reviews).some((r) => r.confirmed != null)
     const usable = sourceStates.some(
       (s) => s.enabled && s.available && (s.key !== 'required' || s.hasKey),
     )
-    if (checkOnStart && confirmed && usable) void check(true)
+    if (!checkOnStart || !usable) return
+    const known = new Set(games.map((g) => g.folder))
+    const chosen = startupFolders.filter((f) => known.has(f))
+    void startupCheck(folder, chosen.length ? chosen : [folder])
   })
+
+  /** The startup check: the shown game version as the check button does, then the others. */
+  async function startupCheck(shown: string, folders: string[]) {
+    if (folders.includes(shown) && Object.values(reviews).some((r) => r.confirmed != null)) {
+      await check(true)
+    }
+    for (const folder of folders.filter((f) => f !== shown)) {
+      try {
+        const list = await addonReviews(folder)
+        if (!list.some((r) => r.confirmed != null)) continue
+        const result = await checkAddons(folder)
+        const updates = result.reviews.filter((r) => r.update?.status === 'updateAvailable').length
+        // Opened meanwhile: its own list shows the results.
+        if (updates > 0 && selected !== folder) elsewhere = { ...elsewhere, [folder]: updates }
+      } catch {
+        // Quiet, like the shown game version's startup check.
+      }
+    }
+  }
 
   /** Saves a confirmation change; returns the updated reviews, or null if it failed. */
   async function changeSource(
@@ -682,6 +710,28 @@
   /** Why a proposal's source can't be used now, after its name. */
   const offReason = (source: Source) => (needsKey(source) ? 'needs a key' : 'is turned off')
 
+  /** Whether a source is turned on and has the key it needs, as far as the UI knows. */
+  function usable(source: Source): boolean {
+    const state = sourceStates.find((s) => s.source === source)
+    return !!state && state.enabled && state.available && (state.key !== 'required' || state.hasKey)
+  }
+
+  /**
+   * Sources whose project ID the addon's TOC declares but that can't be used now (#246): the
+   * addon comes from there, so say so instead of "none of your sources has it". From the TOC
+   * alone; nothing is sent to these sources.
+   */
+  function namedButOff(a: InstalledAddon): Source[] {
+    if (!sourcesRead || !sourceStates.length) return []
+    const ids = a.sourceIds
+    const named: Source[] = []
+    if (ids.tukui) named.push('tukui')
+    if (ids.curseforge) named.push('curseforge')
+    if (ids.wago) named.push('wago')
+    if (ids.wowinterface) named.push('wowinterface')
+    return named.filter((s) => !usable(s))
+  }
+
   /** Sources ordered above the preselected one that can't be used now. */
   function offAbove(r: AddonReview): Source[] {
     const at = r.proposals.findIndex((p) => p.source === r.preselected)
@@ -709,6 +759,7 @@
     preferences()
       .then((p) => {
         showAdvanced = p.showAdvancedAddonInfo
+        startupFolders = p.startupCheckGameVersions
         checkOnStart = p.checkAddonsOnStart
       })
       .catch(() => {
@@ -885,10 +936,23 @@
           <button
             class:selected={g.folder === selected}
             aria-pressed={g.folder === selected}
-            onclick={() => (selected = g.folder)}
+            onclick={() => {
+              selected = g.folder
+              elsewhere = Object.fromEntries(
+                Object.entries(elsewhere).filter(([f]) => f !== g.folder),
+              )
+            }}
           >
             <GameIcon folder={g.folder} size={20} />
             {g.label}
+            {#if elsewhere[g.folder]}
+              <span class="count" title="Updates found when Addonium started">
+                {elsewhere[g.folder]}
+                <span class="visually-hidden">
+                  {elsewhere[g.folder] === 1 ? 'update' : 'updates'}
+                </span>
+              </span>
+            {/if}
           </button>
         {/each}
       </div>
@@ -1189,6 +1253,27 @@
                           {sourceName[r.confirmed.source]}
                           <span class="muted">(project {r.confirmed.projectId})</span>.
                           <span class="muted">Check for updates to see its latest release.</span>
+                        </p>
+                      {:else if namedButOff(a).length}
+                        {@const off = namedButOff(a)}
+                        {@const keyed = off.filter((s) => needsKey(s)).length}
+                        {@const fix =
+                          keyed === 0
+                            ? 'Turn it on'
+                            : keyed === off.length
+                              ? 'Add the key'
+                              : 'Turn them on and add the key'}
+                        <p class="hint">
+                          Its files say it comes from {listed(
+                            off.map((s) => `${sourceName[s]}, which ${offReason(s)}`),
+                          )}.
+                          {#if onOpenSources}
+                            <button type="button" class="link" onclick={onOpenSources}>
+                              {fix} in Settings → Sources
+                            </button>, then check for updates.
+                          {:else}
+                            {fix} in Settings → Sources, then check for updates.
+                          {/if}
                         </p>
                       {:else if checkedNow}
                         <p class="muted hint">
@@ -1590,6 +1675,18 @@
     gap: 6px;
   }
 
+  .switcher .count {
+    min-width: 18px;
+    padding: 0 5px;
+    border-radius: 9px;
+    background: var(--accent);
+    color: white;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 18px;
+    text-align: center;
+  }
+
   .switcher {
     display: flex;
     flex-wrap: wrap;
@@ -1810,7 +1907,8 @@
     color: var(--muted);
   }
 
-  .banner-text button.link {
+  .banner-text button.link,
+  .origin-text button.link {
     padding: 0;
     border: 0;
     background: none;

@@ -113,14 +113,17 @@ GitHub and GitLab install only files uploaded to a release, never the generated 
 
 ## 10. Sync folder: per-machine snapshots
 
+Details, limits and the file format are in [ADR-0016](adr/0016-sync-between-computers.md) (Proposed), which extends ADR-0003.
+
 - The user picks a local folder (Dropbox, OneDrive, iCloud, Syncthing, …). **The live DB never goes there** (ADR-0003).
-- Each machine writes `state-<machine-uuid>.json` atomically, debounced after changes and on clean exit.
-- Snapshot contents: mappings, channels, pins, ignored/local flags, trust records, source order, UI settings, machine label, OS, hostname, `schema_version`, `updated_at`.
-- Snapshot excludes: install paths, caches, API keys and all secrets.
-- **Machine identity:** a random UUID generated at first run, plus a user-editable label (default: hostname). If the hostname or OS doesn't match the recorded identity at startup (clone or restore), ask "Is this a new machine?" and regenerate the UUID.
-- **Import:** point at the folder, choose a machine from a dropdown (label, OS, last updated). Preview, then apply. Mapping is by game version; game versions missing locally are reported, not failed.
-- **Follow + resync:** after import, remember the source machine (stored locally, never exported). The UI shows "Following: Mac (synced 2 days ago)" and a **Resync** button, with a badge when the source file is newer than the last import. Resync shows a diff, warns about local changes since the last import, and offers **Mirror** (default; exact copy) or **Merge** (keep local-only addons). Exact versions are not synced; mappings, channels and pins are, then a normal update runs.
+- Each machine writes only its own `state-<machine-uuid>.json`, atomically, debounced after changes and on clean exit, and only when its contents change. The file carries a `schemaVersion`; readers ignore unknown fields and refuse a newer major version with a clear message. A file that doesn't parse whole (still syncing, or damaged) is never half-read.
+- Snapshot contents: per game version (matched across machines by folder name, such as `_retail_`), each addon with a confirmed mapping: source, project ID, channel, pin, ignore choice and installed release. Also source order, enabled sources, keep-previous sources, machine label, OS, `schemaVersion`, `updatedAt`.
+- Snapshot excludes: install paths and anything else local to the machine, caches and source API data (ADR-0010), `WTF`, the hostname, preferences that turn on automatic network calls (hard rule 8), API keys and all secrets.
+- **Machine identity:** a random UUID generated at first run, plus a user-editable label (default: the computer's name). If the database was copied to other hardware (clone or restore, detected through a locally stored hash of the platform's machine identifier), ask "Is this a new machine?" and regenerate the UUID. If this machine's own file holds bytes it didn't write, stop writing and ask.
+- **Import:** point at the folder, choose a machine from a dropdown (label, OS, last updated). Preview (computed without network calls), then apply. Mapping is by game version; game versions missing locally are reported, not failed. Installs, updates and removals run through the normal pipeline after one confirmation; nothing is installed automatically.
+- **Follow + resync:** after import, remember the source machine (stored locally, never exported). The UI shows "Following: Mac (synced 2 days ago)" and a **Resync** button, with a badge when the source file has changed since the last import. Resync shows a diff, warns about local changes since the last import, and offers **Mirror** (default; exact copy of managed addons, never removing unmanaged or locally modified ones) or **Merge** (keep local-only addons). Exact versions are not synced, except a pinned addon's release; mappings, channels and pins are, then a normal update runs.
 - "Forget this machine" removes stale files. If a followed file disappears, say so clearly.
+- Sync controls stay hidden in release builds until the feature is complete (ADR-0016).
 
 ## 11. Post-v1 wishlist
 

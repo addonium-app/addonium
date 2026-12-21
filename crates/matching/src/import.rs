@@ -5,15 +5,17 @@
 //! from CurseForge's build of the same version). Records become matching **evidence**
 //! ([`MatchedBy::Imported`](addonium_core::MatchedBy::Imported)); the user still confirms.
 //!
-//! Supported: **WowUp**, **WowUp-CF** and **instawow** (macOS data folders). Others follow
+//! Supported: **WowUp**, **WowUp-CF**, **instawow**, the **Wago App** and the **CurseForge app**
+//! (macOS data folders), and **CurseBreaker** (a file in each game version folder). Others follow
 //! (#145).
 //!
 //! Rules: everything is read-only, and only the fields needed are read. From WowUp's
 //! `preferences.json` that's the `wow_installations` setting alone. From instawow, each profile's
 //! `config.json` and package database; its top-level `config.json`, which holds access tokens,
-//! is opened only by [`instawow_keys`], when the user asks to import those keys (#152). Other
-//! settings (which may hold the user's keys) are never used, and nothing read here is logged or
-//! stored.
+//! is opened only by [`instawow_keys`], when the user asks to import those keys (#152). From
+//! CurseBreaker's file, only its `Addons` list: the keys beside it are skipped while parsing.
+//! Other settings (which may hold the user's keys) are never used, and nothing read here is
+//! logged or stored.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -22,6 +24,9 @@ use std::path::{Path, PathBuf};
 use addonium_core::{Channel, ImportFailure, Source};
 use serde::Deserialize;
 use thiserror::Error;
+
+/// instawow's data folder, relative to the home folder.
+const INSTAWOW_DATA_DIR: &str = "Library/Application Support/instawow";
 
 /// Files larger than this aren't read (real ones are well under 1 MiB).
 const MAX_FILE_BYTES: u64 = 32 * 1024 * 1024;
@@ -39,16 +44,19 @@ pub enum Manager {
     WagoApp,
     /// The CurseForge app (Overwolf's standalone build): `AddonGameInstance.json` (#146).
     CurseforgeApp,
+    /// CurseBreaker: `WTF/CurseBreaker.json` in each game version folder (#201).
+    Cursebreaker,
 }
 
 impl Manager {
     /// Every manager Addonium can import from.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Wowup,
         Self::WowupCf,
         Self::Instawow,
         Self::WagoApp,
         Self::CurseforgeApp,
+        Self::Cursebreaker,
     ];
 
     /// Its name as users know it.
@@ -60,18 +68,21 @@ impl Manager {
             Self::Instawow => "instawow",
             Self::WagoApp => "Wago App",
             Self::CurseforgeApp => "CurseForge app",
+            Self::Cursebreaker => "CurseBreaker",
         }
     }
 
     /// Its data folder, relative to the home folder. macOS; Windows (`%APPDATA%`) and Linux
-    /// (`~/.config`) come with those platforms (#106).
-    fn relative_data_dir(self) -> &'static str {
+    /// (`~/.config`) come with those platforms (#106). `None` for CurseBreaker, whose records are
+    /// in the game version folders.
+    fn relative_data_dir(self) -> Option<&'static str> {
         match self {
-            Self::Wowup => "Library/Application Support/WowUp",
-            Self::WowupCf => "Library/Application Support/WowUpCf",
-            Self::Instawow => "Library/Application Support/instawow",
-            Self::WagoApp => "Library/Application Support/wago-app",
-            Self::CurseforgeApp => "Library/Application Support/CurseForge",
+            Self::Wowup => Some("Library/Application Support/WowUp"),
+            Self::WowupCf => Some("Library/Application Support/WowUpCf"),
+            Self::Instawow => Some(INSTAWOW_DATA_DIR),
+            Self::WagoApp => Some("Library/Application Support/wago-app"),
+            Self::CurseforgeApp => Some("Library/Application Support/CurseForge"),
+            Self::Cursebreaker => None,
         }
     }
 
@@ -82,26 +93,32 @@ impl Manager {
             Self::Instawow => !instawow_profiles(data_dir).is_empty(),
             Self::WagoApp => data_dir.join("config.json").is_file(),
             Self::CurseforgeApp => data_dir.join(CURSEFORGE_INSTANCES).is_file(),
+            Self::Cursebreaker => cursebreaker_file(data_dir).is_some(),
         }
     }
 
-    /// Where it keeps its data.
-    fn data_dir(self, home: &Path) -> PathBuf {
-        home.join(self.relative_data_dir())
+    /// Where it keeps its data, for managers with a data folder.
+    fn data_dir(self, home: &Path) -> Option<PathBuf> {
+        self.relative_data_dir().map(|d| home.join(d))
     }
 
     /// Where [`detect`] looks for it, for people to read (`~/…`). Reads nothing from disk, so it
     /// can be shown before the user allows looking (#129).
     #[must_use]
     pub fn location(self) -> String {
+        let dir = self.relative_data_dir().unwrap_or_default();
         match self {
             // Its records are in the game folder; its settings only say where that is.
             Self::WagoApp => format!(
-                "~/{}/config.json (the game folder) and the .wago files in your AddOns folders",
-                self.relative_data_dir()
+                "~/{dir}/config.json (the game folder) and the .wago files in your AddOns folders"
             ),
-            Self::CurseforgeApp => format!("~/{}/{CURSEFORGE_INSTANCES}", self.relative_data_dir()),
-            _ => format!("~/{}", self.relative_data_dir()),
+            Self::CurseforgeApp => format!("~/{dir}/{CURSEFORGE_INSTANCES}"),
+            Self::Cursebreaker => {
+                "WTF/CurseBreaker.json in each game version folder (such as _retail_) of your \
+                 WoW installs"
+                    .to_owned()
+            }
+            _ => format!("~/{dir}"),
         }
     }
 }
@@ -110,19 +127,39 @@ impl Manager {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FoundManager {
     pub manager: Manager,
+    /// Its data folder. For CurseBreaker, the first of [`Self::game_dirs`].
     pub data_dir: PathBuf,
+    /// The game version folders holding its records, for a manager that keeps them there
+    /// (CurseBreaker). Empty for the others.
+    pub game_dirs: Vec<PathBuf>,
 }
 
-/// Managers whose records exist under `home`.
+/// Managers whose records exist under `home` or, for managers that keep them in the game, in one
+/// of `game_dirs` (game version folders, such as `…/World of Warcraft/_retail_`).
 #[must_use]
-pub fn detect(home: &Path) -> Vec<FoundManager> {
+pub fn detect(home: &Path, game_dirs: &[PathBuf]) -> Vec<FoundManager> {
     Manager::ALL
         .into_iter()
-        .map(|manager| FoundManager {
-            manager,
-            data_dir: manager.data_dir(home),
+        .filter_map(|manager| match manager.data_dir(home) {
+            Some(data_dir) => manager.has_records(&data_dir).then_some(FoundManager {
+                manager,
+                data_dir,
+                game_dirs: Vec::new(),
+            }),
+            None => {
+                let mut found: Vec<PathBuf> = Vec::new();
+                for dir in game_dirs {
+                    if manager.has_records(dir) && !found.iter().any(|f| same_dir(f, dir)) {
+                        found.push(dir.clone());
+                    }
+                }
+                Some(FoundManager {
+                    manager,
+                    data_dir: found.first()?.clone(),
+                    game_dirs: found,
+                })
+            }
         })
-        .filter(|f| f.manager.has_records(&f.data_dir))
         .collect()
 }
 
@@ -137,6 +174,7 @@ pub fn read(found: &FoundManager) -> Result<Vec<ImportedRecord>, ImportError> {
         Manager::Instawow => read_instawow(found),
         Manager::WagoApp => read_wago_app(found),
         Manager::CurseforgeApp => read_curseforge_app(found),
+        Manager::Cursebreaker => read_cursebreaker(found),
     }
 }
 
@@ -226,6 +264,9 @@ pub struct ImportedRecord {
     pub installed_version: Option<String>,
     /// Source project IDs it recorded, for the sources Addonium supports.
     pub ids: Vec<(Source, String)>,
+    /// Projects it recorded by slug rather than ID (Wago, Tukui): matching resolves them through
+    /// the source, and drops any it can't (#201).
+    pub slugs: Vec<(Source, String)>,
     /// The project's page on its source, as recorded.
     pub url: Option<String>,
     pub channel: Channel,
@@ -422,6 +463,7 @@ pub fn read_wowup(found: &FoundManager) -> Result<Vec<ImportedRecord>, ImportErr
             folders,
             installed_version: addon.installed_version.filter(|v| !v.trim().is_empty()),
             ids,
+            slugs: Vec::new(),
             url: addon.external_url.filter(|u| u.starts_with("https://")),
             channel: wowup_channel(addon.external_channel.as_deref()),
         });
@@ -602,6 +644,7 @@ fn read_instawow_db(
             folders: names,
             installed_version: instawow_version(&source, &version),
             ids: vec![ids],
+            slugs: Vec::new(),
             url: Some(url).filter(|u| u.starts_with("https://")),
             // "Any release type" lets instawow install prereleases.
             channel: if any_release_type {
@@ -640,7 +683,7 @@ struct InstawowTokens {
 /// When the file can't be read or isn't JSON of the expected shape. The error never quotes the
 /// file: serde's messages can contain values, and here the values are keys.
 pub fn instawow_keys(home: &Path) -> Result<Vec<(Source, addonium_sources::Secret)>, ImportError> {
-    let path = Manager::Instawow.data_dir(home).join("config.json");
+    let path = home.join(INSTAWOW_DATA_DIR).join("config.json");
     let file = path.display().to_string();
     let settings: InstawowSettings =
         serde_json::from_slice(&read_capped(&path)?).map_err(|_| ImportError::Format {
@@ -808,6 +851,7 @@ pub fn read_wago_app(found: &FoundManager) -> Result<Vec<ImportedRecord>, Import
                 folders,
                 installed_version,
                 ids: vec![(Source::Wago, id)],
+                slugs: Vec::new(),
                 url: None,
                 channel: Channel::Stable,
             });
@@ -932,6 +976,7 @@ pub fn read_curseforge_app(found: &FoundManager) -> Result<Vec<ImportedRecord>, 
                     .filter(|v| !v.is_empty()),
                 folders,
                 ids: vec![(Source::Curseforge, id.to_string())],
+                slugs: Vec::new(),
                 url: addon.web_site_url,
                 channel: curseforge_channel(
                     addon
@@ -944,8 +989,203 @@ pub fn read_curseforge_app(found: &FoundManager) -> Result<Vec<ImportedRecord>, 
     Ok(records)
 }
 
-/// The records for one game version folder, from every manager found under `home`, and the
-/// managers that couldn't be read (their records are left out).
+// ---- CurseBreaker (only the fields used) ----
+
+/// Where CurseBreaker keeps its records in a game version folder: `WTF/CurseBreaker.json`, or,
+/// from builds before it moved the file, the game version folder itself.
+fn cursebreaker_file(game_dir: &Path) -> Option<PathBuf> {
+    ["WTF/CurseBreaker.json", "CurseBreaker.json"]
+        .into_iter()
+        .map(|f| game_dir.join(f))
+        .find(|p| p.is_file())
+}
+
+/// CurseBreaker's file: only `Addons` is deserialised. The file also holds the user's Wago,
+/// WeakAuras and GitHub keys and account names; serde skips them while parsing (as
+/// `IgnoredAny`), so they're never kept, and can't appear in an error.
+#[derive(Deserialize)]
+struct CursebreakerFile {
+    #[serde(rename = "Addons")]
+    addons: Vec<serde_json::Value>,
+}
+
+/// One entry of `Addons` (its checksums aren't used).
+#[derive(Deserialize)]
+struct CursebreakerAddon {
+    #[serde(rename = "Name", default)]
+    name: Option<String>,
+    #[serde(rename = "URL")]
+    url: String,
+    /// A string; very old files may hold a number or null.
+    #[serde(rename = "Version", default)]
+    version: Option<serde_json::Value>,
+    #[serde(rename = "Directories", default)]
+    directories: Vec<String>,
+    /// Wago's release channel: 1 beta, 2 alpha; `true` in old files.
+    #[serde(rename = "Development", default)]
+    development: Option<serde_json::Value>,
+}
+
+/// A project as CurseBreaker records it.
+#[derive(Debug, PartialEq, Eq)]
+enum RecordedProject {
+    Id(Source, String),
+    Slug(Source, String),
+}
+
+/// A slug as Wago and Tukui spell them: letters, digits, `-` and `_`.
+fn slug(text: &str) -> Option<String> {
+    let text = text.trim();
+    (!text.is_empty()
+        && text.len() <= 64
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        && text.bytes().any(|b| b.is_ascii_alphanumeric()))
+    .then(|| text.to_owned())
+}
+
+/// A WoWInterface project ID from a project page's URL (`…/downloads/info12345-Name.html`,
+/// `…/downloads/fileinfo.php?id=12345`): the first run of digits after `/downloads/`.
+pub(crate) fn wowinterface_id(url: &str) -> Option<String> {
+    let url = url.trim();
+    let rest = [
+        "https://www.wowinterface.com/downloads/",
+        "https://wowinterface.com/downloads/",
+    ]
+    .into_iter()
+    .find_map(|prefix| {
+        url.get(..prefix.len())
+            .filter(|p| p.eq_ignore_ascii_case(prefix))
+            .map(|_| &url[prefix.len()..])
+    })?;
+    let start = rest.find(|c: char| c.is_ascii_digit())?;
+    let digits: String = rest[start..]
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect();
+    digits
+        .parse::<u64>()
+        .ok()
+        .filter(|id| *id > 0)
+        .map(|id| id.to_string())
+}
+
+/// The project a CurseBreaker `URL` names. Projects it resolves through its own online
+/// configuration (`<name>:dev`) and sources it no longer supports (CurseForge, the old
+/// tukui.org pages, Townlong Yak) give `None`.
+fn cursebreaker_project(url: &str) -> Option<RecordedProject> {
+    let url = url.trim().trim_end_matches('/');
+    if let Some(rest) = url.strip_prefix("https://addons.wago.io/addons/") {
+        let first = rest.split(['/', '?', '#']).next()?;
+        return slug(first).map(|s| RecordedProject::Slug(Source::Wago, s));
+    }
+    if url.starts_with("https://github.com/") {
+        return addonium_sources::github::repo_path(url)
+            .map(|r| RecordedProject::Id(Source::Github, r));
+    }
+    if let Some(id) = wowinterface_id(url) {
+        return Some(RecordedProject::Id(Source::Wowinterface, id));
+    }
+    match url.to_ascii_lowercase().as_str() {
+        name @ ("elvui" | "tukui") => Some(RecordedProject::Slug(Source::Tukui, name.to_owned())),
+        _ => None,
+    }
+}
+
+/// Whether a folder name another manager recorded is a plain addon folder name: what the install
+/// crate accepts (one path component, not hidden, so not `.` or `..`) and no control characters.
+fn recorded_folder_name(name: &str) -> bool {
+    addonium_install::is_folder_name(name) && !name.chars().any(char::is_control)
+}
+
+fn cursebreaker_channel(development: Option<&serde_json::Value>) -> Channel {
+    match development {
+        Some(serde_json::Value::Bool(true)) => Channel::Beta,
+        Some(v) => match v.as_u64() {
+            Some(1) => Channel::Beta,
+            Some(2) => Channel::Alpha,
+            _ => Channel::Stable,
+        },
+        None => Channel::Stable,
+    }
+}
+
+/// Reads CurseBreaker's file in each game version folder it was found in. An entry that isn't
+/// in the expected shape, names a project Addonium can't use, or lists no folders is skipped.
+///
+/// # Errors
+///
+/// When a file can't be read or isn't CurseBreaker's format. The error gives the line and
+/// column only, never a value: the file holds keys.
+pub fn read_cursebreaker(found: &FoundManager) -> Result<Vec<ImportedRecord>, ImportError> {
+    let mut records = Vec::new();
+    for game_dir in &found.game_dirs {
+        let Some(path) = cursebreaker_file(game_dir) else {
+            continue;
+        };
+        let parsed: CursebreakerFile = {
+            let bytes = read_capped(&path)?;
+            serde_json::from_slice(&bytes).map_err(|e| ImportError::Format {
+                file: path.display().to_string(),
+                detail: format!(
+                    "not CurseBreaker's addon list (line {}, column {})",
+                    e.line(),
+                    e.column()
+                ),
+            })?
+        };
+        for entry in parsed.addons {
+            let Ok(addon) = serde_json::from_value::<CursebreakerAddon>(entry) else {
+                continue;
+            };
+            let Some(project) = cursebreaker_project(&addon.url) else {
+                continue;
+            };
+            let mut folders: Vec<String> = Vec::new();
+            for folder in addon.directories {
+                let folder = folder.trim();
+                if recorded_folder_name(folder)
+                    && !folders.iter().any(|f| f.eq_ignore_ascii_case(folder))
+                {
+                    folders.push(folder.to_owned());
+                }
+            }
+            if folders.is_empty() {
+                continue;
+            }
+            let (ids, slugs) = match project {
+                RecordedProject::Id(source, id) => (vec![(source, id)], Vec::new()),
+                RecordedProject::Slug(source, slug) => (Vec::new(), vec![(source, slug)]),
+            };
+            let installed_version = match addon.version {
+                Some(serde_json::Value::String(v)) => Some(v.trim().to_owned()),
+                Some(serde_json::Value::Number(n)) => Some(n.to_string()),
+                _ => None,
+            }
+            .filter(|v| !v.is_empty());
+            records.push(ImportedRecord {
+                manager: Manager::Cursebreaker,
+                game_dir: Some(game_dir.clone()),
+                name: addon
+                    .name
+                    .map(|n| n.trim().to_owned())
+                    .filter(|n| !n.is_empty())
+                    .unwrap_or_else(|| folders[0].clone()),
+                folders,
+                installed_version,
+                ids,
+                slugs,
+                url: Some(addon.url.trim().to_owned()).filter(|u| u.starts_with("https://")),
+                channel: cursebreaker_channel(addon.development.as_ref()),
+            });
+        }
+    }
+    Ok(records)
+}
+
+/// The records for one game version folder, from every manager found under `home` or in that
+/// folder, and the managers that couldn't be read (their records are left out).
 #[must_use]
 pub fn records_for(
     home: &Path,
@@ -953,7 +1193,7 @@ pub fn records_for(
 ) -> (Vec<ImportedRecord>, Vec<(Manager, ImportError)>) {
     let mut records = Vec::new();
     let mut failures = Vec::new();
-    for found in detect(home) {
+    for found in detect(home, &[game_dir.to_path_buf()]) {
         match read(&found) {
             Ok(all) => records.extend(
                 all.into_iter()
@@ -992,7 +1232,7 @@ mod tests {
     #[test]
     fn reads_the_wago_apps_wago_files() {
         let (dir, wow) = home();
-        let found = detect(dir.path());
+        let found = detect(dir.path(), &game_dirs(&wow));
         let wago = found
             .iter()
             .find(|f| f.manager == Manager::WagoApp)
@@ -1060,7 +1300,7 @@ mod tests {
     #[test]
     fn reads_the_curseforge_apps_installs() {
         let (dir, wow) = home();
-        let found = detect(dir.path());
+        let found = detect(dir.path(), &game_dirs(&wow));
         let cf = found
             .iter()
             .find(|f| f.manager == Manager::CurseforgeApp)
@@ -1117,6 +1357,11 @@ mod tests {
         assert!(Manager::WagoApp.location().contains(".wago files"));
     }
 
+    /// The fake WoW install's game version folders.
+    fn game_dirs(wow: &Path) -> Vec<PathBuf> {
+        vec![wow.join("_retail_"), wow.join("_forever_")]
+    }
+
     /// A fake home with the synthetic WowUp fixtures in place, and a fake WoW install whose
     /// paths the fixtures' `{WOW}` placeholder points to.
     fn home() -> (tempfile::TempDir, PathBuf) {
@@ -1152,6 +1397,8 @@ mod tests {
             .expect("instances")
             .replace("{WOW}", &wow.display().to_string().replace('\\', "/"));
         fs::write(cf.join("AddonGameInstance.json"), instances).expect("write");
+        // CurseBreaker: its file in each game version folder (`_forever_` in the old place).
+        copy_tree(&fixtures.join("cursebreaker"), &wow);
         // instawow: profile configs, and each profile's database built from SQL.
         let insta = dir.path().join("Library/Application Support/instawow");
         let from = fixtures.join("instawow");
@@ -1180,12 +1427,16 @@ mod tests {
         let home = Path::new("/Users/someone");
         for manager in Manager::ALL {
             let shown = manager.location();
+            let Some(dir) = manager.relative_data_dir() else {
+                // Its records are in the game version folders.
+                assert_eq!(manager, Manager::Cursebreaker);
+                assert!(shown.starts_with("WTF/CurseBreaker.json in each game version folder"));
+                assert_eq!(manager.data_dir(home), None);
+                continue;
+            };
             let rest = shown.strip_prefix("~/").expect("relative to home");
-            assert!(rest.starts_with(manager.relative_data_dir()), "{shown}");
-            assert_eq!(
-                home.join(manager.relative_data_dir()),
-                manager.data_dir(home)
-            );
+            assert!(rest.starts_with(dir), "{shown}");
+            assert_eq!(Some(home.join(dir)), manager.data_dir(home));
         }
         assert_eq!(
             Manager::Wowup.location(),
@@ -1195,8 +1446,8 @@ mod tests {
 
     #[test]
     fn detects_only_managers_with_records() {
-        let (dir, _) = home();
-        let found = detect(dir.path());
+        let (dir, wow) = home();
+        let found = detect(dir.path(), &game_dirs(&wow));
         assert_eq!(
             found.iter().map(|f| f.manager).collect::<Vec<_>>(),
             vec![
@@ -1204,17 +1455,32 @@ mod tests {
                 Manager::WowupCf,
                 Manager::Instawow,
                 Manager::WagoApp,
-                Manager::CurseforgeApp
+                Manager::CurseforgeApp,
+                Manager::Cursebreaker
             ]
         );
+        let cb = found.last().expect("CurseBreaker");
+        assert_eq!(cb.game_dirs, game_dirs(&wow), "both file locations");
+        assert_eq!(cb.data_dir, wow.join("_retail_"));
+        // Without game version folders, there's nowhere to find CurseBreaker.
+        assert!(
+            !detect(dir.path(), &[])
+                .iter()
+                .any(|f| f.manager == Manager::Cursebreaker)
+        );
+        // The same folder twice is one.
+        let twice = [wow.join("_retail_"), wow.join("_retail_/../_retail_")];
+        let found = detect(dir.path(), &twice);
+        assert_eq!(found.last().expect("found").game_dirs.len(), 1);
         let empty = tempfile::tempdir().expect("tempdir");
-        assert!(detect(empty.path()).is_empty());
+        assert!(detect(empty.path(), &[]).is_empty());
+        assert!(detect(empty.path(), &[empty.path().to_path_buf()]).is_empty());
     }
 
     #[test]
     fn reads_instawow_profiles() {
         let (dir, wow) = home();
-        let found = detect(dir.path());
+        let found = detect(dir.path(), &game_dirs(&wow));
         let insta = found
             .iter()
             .find(|f| f.manager == Manager::Instawow)
@@ -1360,6 +1626,7 @@ mod tests {
         let found = FoundManager {
             manager: Manager::Instawow,
             data_dir: dir.path().join("Library/Application Support/instawow"),
+            game_dirs: Vec::new(),
         };
         let err = read(&found).expect_err("refused");
         assert!(err.to_string().contains("database version 2"), "{err}");
@@ -1458,7 +1725,7 @@ mod tests {
     #[test]
     fn reads_wowup_records() {
         let (dir, wow) = home();
-        let found = detect(dir.path());
+        let found = detect(dir.path(), &game_dirs(&wow));
         let records = read_wowup(&found[0]).expect("records");
         let names: Vec<&str> = records.iter().map(|r| r.name.as_str()).collect();
         assert_eq!(
@@ -1508,7 +1775,7 @@ mod tests {
     #[test]
     fn reads_wowup_cf_records_with_installations_stored_as_text() {
         let (dir, wow) = home();
-        let found = detect(dir.path());
+        let found = detect(dir.path(), &game_dirs(&wow));
         let records = read_wowup(&found[1]).expect("records");
         assert_eq!(records.len(), 1);
         assert_eq!(
@@ -1538,7 +1805,8 @@ mod tests {
                 (Manager::Instawow, "Example Map Pins"),
                 (Manager::WagoApp, "ExampleBags"),
                 (Manager::CurseforgeApp, "Example Raid Timers"),
-                (Manager::CurseforgeApp, "Example Map Notes")
+                (Manager::CurseforgeApp, "Example Map Notes"),
+                (Manager::Cursebreaker, "Example Raid Frames")
             ]
         );
     }
@@ -1553,8 +1821,261 @@ mod tests {
         )
         .expect("break");
         let (records, failures) = records_for(dir.path(), &wow.join("_forever_"));
-        assert_eq!(records.len(), 5, "the other managers' records still count");
+        assert_eq!(records.len(), 6, "the other managers' records still count");
         assert_eq!(failures.len(), 1);
         assert_eq!(failures[0].0, Manager::WowupCf);
+    }
+
+    #[test]
+    fn reads_cursebreaker_files() {
+        let (dir, wow) = home();
+        let found = detect(dir.path(), &game_dirs(&wow));
+        let cb = found
+            .iter()
+            .find(|f| f.manager == Manager::Cursebreaker)
+            .expect("found");
+        let records = read(cb).expect("read");
+        type Summary<'a> = (
+            &'a str,
+            Vec<String>,
+            Option<&'a str>,
+            Vec<(Source, String)>,
+            Vec<(Source, String)>,
+            Channel,
+            Option<&'a str>,
+        );
+        let folder = |r: &ImportedRecord| {
+            r.game_dir
+                .as_deref()
+                .and_then(Path::file_name)
+                .and_then(|n| n.to_str())
+                .map(str::to_owned)
+        };
+        let folders: Vec<Option<String>> = records.iter().map(folder).collect();
+        let summary: Vec<Summary> = records
+            .iter()
+            .map(|r| {
+                (
+                    r.name.as_str(),
+                    r.folders.clone(),
+                    r.installed_version.as_deref(),
+                    r.ids.clone(),
+                    r.slugs.clone(),
+                    r.channel,
+                    r.url.as_deref(),
+                )
+            })
+            .collect();
+        let s = |v: &str| v.to_owned();
+        assert_eq!(
+            summary,
+            vec![
+                (
+                    "Example Raid Frames",
+                    vec![s("ExampleRaidFrames"), s("ExampleRaidFrames_Options")],
+                    Some("3.2.1"),
+                    vec![],
+                    vec![(Source::Wago, s("example-raid-frames"))],
+                    Channel::Beta,
+                    Some("https://addons.wago.io/addons/example-raid-frames"),
+                ),
+                (
+                    "Example Pins",
+                    vec![s("ExamplePins")],
+                    Some("1.4"),
+                    vec![(Source::Wowinterface, s("90002"))],
+                    vec![],
+                    Channel::Stable,
+                    Some("https://www.wowinterface.com/downloads/info90002-ExamplePins.html"),
+                ),
+                (
+                    "Example-Bars",
+                    vec![s("ExampleBars")],
+                    Some("v2.0.0"),
+                    vec![(Source::Github, s("example/example-bars"))],
+                    vec![],
+                    Channel::Stable,
+                    Some("https://github.com/Example/Example-Bars"),
+                ),
+                (
+                    "ElvUI",
+                    vec![s("ElvUI"), s("ElvUI_Options"), s("ElvUI_Libraries")],
+                    Some("13.80"),
+                    vec![],
+                    vec![(Source::Tukui, s("elvui"))],
+                    Channel::Alpha,
+                    None,
+                ),
+                (
+                    "Example Raid Frames",
+                    vec![s("ExampleRaidFrames")],
+                    Some("3"),
+                    vec![],
+                    vec![(Source::Wago, s("example-raid-frames"))],
+                    Channel::Beta,
+                    Some("https://addons.wago.io/addons/example-raid-frames/"),
+                ),
+            ],
+            ":dev, CurseForge, folderless, malformed, hostile, escaping and dot-folder records are \
+             skipped"
+        );
+        assert_eq!(
+            folders,
+            vec![
+                Some(s("_retail_")),
+                Some(s("_retail_")),
+                Some(s("_retail_")),
+                Some(s("_retail_")),
+                Some(s("_forever_"))
+            ],
+            "WTF/CurseBreaker.json, then the old location"
+        );
+        assert!(
+            !format!("{records:?}").contains("DECOY"),
+            "CurseBreaker's keys and account names are never read into records"
+        );
+        // Records for one game version only; nothing is written next to CurseBreaker's file.
+        let (retail, failures) = records_for(dir.path(), &wow.join("_retail_"));
+        assert!(failures.is_empty(), "{failures:?}");
+        assert_eq!(
+            retail
+                .iter()
+                .filter(|r| r.manager == Manager::Cursebreaker)
+                .count(),
+            4
+        );
+        let mut left: Vec<String> = fs::read_dir(wow.join("_retail_/WTF"))
+            .expect("WTF")
+            .map(|e| e.expect("entry").file_name().to_string_lossy().into_owned())
+            .collect();
+        left.sort();
+        assert_eq!(left, vec!["CurseBreaker.json"]);
+    }
+
+    #[test]
+    fn a_broken_cursebreaker_file_never_quotes_its_keys() {
+        let (dir, wow) = home();
+        let file = wow.join("_retail_/WTF/CurseBreaker.json");
+        let found = FoundManager {
+            manager: Manager::Cursebreaker,
+            data_dir: wow.join("_retail_"),
+            game_dirs: vec![wow.join("_retail_")],
+        };
+        for broken in [
+            // Not a list: serde would quote the value.
+            r#"{"GHAPIKey": "DECOY-1", "Addons": "DECOY-not-a-list"}"#,
+            // Cut off inside a key.
+            r#"{"Addons": [], "WAAAPIKey": "DECOY-cut"#,
+            r#"["DECOY-not-an-object"]"#,
+            "",
+            "\u{0}\u{ff}",
+        ] {
+            fs::write(&file, broken).expect("write");
+            let err = read(&found).expect_err("refused");
+            assert!(matches!(err, ImportError::Format { .. }), "{err:?}");
+            assert!(!format!("{err} {err:?}").contains("DECOY"), "{err:?}");
+            let failure = explain(Manager::Cursebreaker, &err);
+            assert_eq!(failure.manager, "CurseBreaker");
+        }
+        // Keys of any type are skipped without a second look.
+        fs::write(
+            &file,
+            r#"{"GHAPIKey": ["DECOY-in-a-list"], "WAAPIKey": {"x": 1}, "Addons": []}"#,
+        )
+        .expect("write");
+        assert!(read(&found).expect("read").is_empty());
+        // A broken file is reported, and the other managers still count.
+        fs::write(&file, "{ not json").expect("write");
+        let (records, failures) = records_for(dir.path(), &wow.join("_retail_"));
+        assert_eq!(failures.len(), 1);
+        assert_eq!(failures[0].0, Manager::Cursebreaker);
+        assert!(!records.is_empty());
+    }
+
+    #[test]
+    fn cursebreaker_urls() {
+        let id = |s: Source, v: &str| Some(RecordedProject::Id(s, v.to_owned()));
+        let slug = |s: Source, v: &str| Some(RecordedProject::Slug(s, v.to_owned()));
+        for (url, expected) in [
+            (
+                "https://addons.wago.io/addons/deadly-boss_mods",
+                slug(Source::Wago, "deadly-boss_mods"),
+            ),
+            (
+                " https://addons.wago.io/addons/xZKxjQNk/ ",
+                slug(Source::Wago, "xZKxjQNk"),
+            ),
+            (
+                "https://addons.wago.io/addons/example?tab=versions",
+                slug(Source::Wago, "example"),
+            ),
+            (
+                "https://www.wowinterface.com/downloads/info4802-Pawn.html",
+                id(Source::Wowinterface, "4802"),
+            ),
+            (
+                "https://www.wowinterface.com/downloads/fileinfo.php?id=12345",
+                id(Source::Wowinterface, "12345"),
+            ),
+            (
+                "https://github.com/Owner/Repo",
+                id(Source::Github, "owner/repo"),
+            ),
+            ("tukui", slug(Source::Tukui, "tukui")),
+            ("ElvUI", slug(Source::Tukui, "elvui")),
+            ("elvui:dev", None),
+            ("https://www.curseforge.com/wow/addons/details", None),
+            ("https://www.tukui.org/classic-wotlk-addons.php?id=1", None),
+            ("https://www.townlong-yak.com/addons/example", None),
+            ("https://addons.wago.io/addons/", None),
+            ("https://addons.wago.io/addons/..", None),
+            ("https://addons.wago.io/addons/a%2Fb", None),
+            ("https://addons.wago.io/addons/caf\u{e9}", None),
+            (
+                "https://www.wowinterface.com/downloads/info0-Zero.html",
+                None,
+            ),
+            ("https://www.wowinterface.com/downloads/", None),
+            (
+                "https://wowinterface.com.example/downloads/info1.html",
+                None,
+            ),
+            ("https://github.com/only-owner", None),
+            ("", None),
+        ] {
+            assert_eq!(cursebreaker_project(url), expected, "{url:?}");
+        }
+        for name in ["ElvUI", "ElvUI_Options", "Example Bars", "Δοκιμή"] {
+            assert!(recorded_folder_name(name), "{name:?}");
+        }
+        for name in [
+            "",
+            ".",
+            "..",
+            ".hidden",
+            "../Escape",
+            "a/b",
+            "a\\b",
+            "nul\0",
+            "bell\u{7}",
+            "line\nbreak",
+            "tab\there",
+            "del\u{7f}",
+        ] {
+            assert!(!recorded_folder_name(name), "{name:?}");
+        }
+        assert_eq!(cursebreaker_channel(None), Channel::Stable);
+        assert_eq!(
+            cursebreaker_channel(Some(&serde_json::json!(0))),
+            Channel::Stable
+        );
+        assert_eq!(
+            cursebreaker_channel(Some(&serde_json::json!("2"))),
+            Channel::Stable
+        );
+        assert_eq!(
+            cursebreaker_channel(Some(&serde_json::json!(false))),
+            Channel::Stable
+        );
     }
 }

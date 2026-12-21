@@ -872,7 +872,8 @@ impl Store {
 
     /// Records a finished install and returns the stored record. `previous_*` are filled in
     /// here, from the record it replaces: a different release becomes the previous one, and
-    /// reinstalling the same release keeps the previous one it had. `replaces` names that record
+    /// reinstalling the same release keeps the previous one it had. Without such a record, the
+    /// given `previous_*` are kept: the caller knows the replaced release from matching (#248). `replaces` names that record
     /// when the addon's main folder changed with the update (`None`: the same addon). If there's
     /// no record under that name but one under the new name, that one is replaced: the same
     /// install recorded twice (an install receipt applied again, #217) changes nothing.
@@ -902,7 +903,13 @@ impl Store {
                 }
             }
             // A different project (the user changed source): nothing to roll back to.
-            _ => (None, None),
+            Some(_) => (None, None),
+            // Addonium didn't install the replaced files, but the caller may know exactly which
+            // release they were, from matching (#248).
+            None => (
+                install.previous_release_id.clone(),
+                install.previous_version.clone(),
+            ),
         };
         let record = InstalledRelease {
             previous_release_id,
@@ -1449,8 +1456,8 @@ mod tests {
             folders: vec![addon.to_owned(), format!("{addon}_Options")],
             toc_version: Some(version.to_owned()),
             installed_ms: 1_000.0,
-            previous_release_id: Some("ignored".to_owned()),
-            previous_version: Some("ignored".to_owned()),
+            previous_release_id: None,
+            previous_version: None,
         }
     }
 
@@ -1513,6 +1520,24 @@ mod tests {
             )
             .expect("first");
         assert_eq!(previous(&first), (None, None), "nothing before the first");
+        let ignored = InstalledRelease {
+            previous_release_id: Some("100".into()),
+            previous_version: Some("0.9".into()),
+            ..install("Meters", Source::Curseforge, "9", "102", "1.1")
+        };
+        let second = store.record_install(&ignored, None).expect("second");
+        assert_eq!(
+            previous(&second),
+            (Some("101".into()), Some("1.0".into())),
+            "Addonium's own record wins over the caller's"
+        );
+        store.forget_install("_retail_", "Meters").expect("forget");
+        store
+            .record_install(
+                &install("Meters", Source::Curseforge, "9", "101", "1.0"),
+                None,
+            )
+            .expect("first again");
         let second = store
             .record_install(
                 &install("Meters", Source::Curseforge, "9", "102", "1.1"),
@@ -1577,6 +1602,21 @@ mod tests {
                 .record_install(&install("X", Source::Wago, "abc", "", "1"), None)
                 .is_err(),
             "an empty release ID is refused"
+        );
+    }
+
+    #[test]
+    fn a_first_install_keeps_the_release_matching_proved() {
+        let store = Store::open_in_memory().expect("opens");
+        let proved = InstalledRelease {
+            previous_release_id: Some("100".into()),
+            previous_version: Some("0.9".into()),
+            ..install("Meters", Source::Curseforge, "9", "101", "1.0")
+        };
+        let first = store.record_install(&proved, None).expect("first");
+        assert_eq!(
+            (first.previous_release_id, first.previous_version),
+            (Some("100".into()), Some("0.9".into()))
         );
     }
 

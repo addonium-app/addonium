@@ -176,6 +176,20 @@ fn all_addons_dirs() -> Result<Vec<std::path::PathBuf>, String> {
         .collect())
 }
 
+/// Every game version folder that discovery finds (`…/World of Warcraft/_retail_`).
+fn all_game_dirs() -> Result<Vec<std::path::PathBuf>, String> {
+    Ok(discover_all()?
+        .into_iter()
+        .flat_map(|install| {
+            let root = std::path::PathBuf::from(&install.root);
+            install
+                .game_versions
+                .into_iter()
+                .map(move |g| root.join(g.folder))
+        })
+        .collect())
+}
+
 /// Turns keeping previous versions for rolling back on or off for a source (#177). Turning it
 /// off deletes that source's kept copies in every game version: they're Addonium's own copies,
 /// and the installed addons aren't touched.
@@ -633,14 +647,16 @@ fn known_managers() -> Vec<addonium_core::KnownManager> {
 
 /// What other addon managers on this Mac know (read-only; only their addon lists and install
 /// locations are read, never their other settings). Looks only because the user allowed it in
-/// setup (#129).
+/// setup (#129): in the managers' data folders, and in each game version folder for managers
+/// that keep their records there (CurseBreaker).
 #[tauri::command]
 async fn import_summary(app: AppHandle) -> Result<addonium_core::ImportSummary, String> {
     let home = app.path().home_dir().map_err(|e| e.to_string())?;
     blocking(move || {
         let mut out = Vec::new();
         let mut failures = Vec::new();
-        for found in addonium_matching::import::detect(&home) {
+        let game_dirs = all_game_dirs()?;
+        for found in addonium_matching::import::detect(&home, &game_dirs) {
             let records = match addonium_matching::import::read(&found) {
                 Ok(records) => records,
                 Err(e) => {
@@ -652,7 +668,13 @@ async fn import_summary(app: AppHandle) -> Result<addonium_core::ImportSummary, 
                 u32::try_from(
                     records
                         .iter()
-                        .filter(|r| r.ids.first().is_some_and(|(src, _)| *src == s))
+                        .filter(|r| {
+                            r.ids
+                                .iter()
+                                .chain(&r.slugs)
+                                .next()
+                                .is_some_and(|(src, _)| *src == s)
+                        })
                         .count(),
                 )
                 .unwrap_or(u32::MAX)
@@ -1137,11 +1159,19 @@ async fn update_addons(
                         .iter()
                         .all(|f| r.folders.iter().any(|g| g.eq_ignore_ascii_case(f)))
             });
+            // The release the files are exactly, when this session's check proved it (#248).
+            let exact = reviews
+                .iter()
+                .find(|r| &r.addon == addon)
+                .and_then(|r| r.exact_release.as_ref())
+                .filter(|e| e.source == mapping.source && e.project_id == mapping.project_id);
             // The replaced version is kept for rolling back when the user asked for that, and
-            // Addonium knows which release it is (#177).
-            let keep = ours
-                .filter(|_| keep_sources.contains(&mapping.source))
-                .map(kept_release);
+            // Addonium knows which release it is: it installed it (#177), or matching proved it.
+            let keep = if keep_sources.contains(&mapping.source) {
+                ours.map(kept_release).or_else(|| exact.map(exact_kept))
+            } else {
+                None
+            };
             items.push(UpdateItem {
                 addon: addon.clone(),
                 folders,
@@ -1254,6 +1284,15 @@ async fn update_addons(
 }
 
 /// Which release an installed record is, to label a kept copy (#177).
+fn exact_kept(e: &addonium_core::ExactRelease) -> addonium_install::keep::KeptRelease {
+    addonium_install::keep::KeptRelease {
+        source: e.source,
+        project_id: e.project_id.clone(),
+        release_id: e.release_id.clone(),
+        version: e.version.clone(),
+    }
+}
+
 fn kept_release(r: &addonium_core::InstalledRelease) -> addonium_install::keep::KeptRelease {
     addonium_install::keep::KeptRelease {
         source: r.source,
@@ -1854,6 +1893,18 @@ fn record_update(
 ) -> Result<(), String> {
     let main = &done.main;
     let renamed = *main != done.addon;
+    // The replaced files were exactly a release of this project, as this session's check proved:
+    // the first update can be rolled back to it (#248). Ignored when Addonium has its own record.
+    let previous = checked
+        .get(folder)
+        .and_then(|reviews| reviews.iter().find(|r| r.addon == done.addon))
+        .and_then(|r| r.exact_release.as_ref())
+        .filter(|e| {
+            !done.rolled_back
+                && e.source == done.source
+                && e.project_id == done.project_id
+                && e.release_id != done.release_id
+        });
     let channel = store
         .mappings(folder)
         .map_err(|e| e.to_string())?
@@ -1872,8 +1923,8 @@ fn record_update(
                 folders: done.folders.clone(),
                 toc_version: done.toc_version.clone(),
                 installed_ms: done.installed_ms,
-                previous_release_id: None,
-                previous_version: None,
+                previous_release_id: previous.map(|e| e.release_id.clone()),
+                previous_version: previous.map(|e| e.version.clone()),
             },
             renamed.then_some(done.addon.as_str()),
         )

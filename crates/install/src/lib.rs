@@ -534,8 +534,10 @@ pub(crate) fn sync_dir(dir: &Path) -> std::io::Result<()> {
 }
 
 /// Whether `name` is a plain addon folder name: one path component that isn't hidden, so joining
-/// it to a folder can't leave that folder. Names read back from disk are checked with it.
-pub(crate) fn is_folder_name(name: &str) -> bool {
+/// it to a folder can't leave that folder. Names read back from disk are checked with it, and so
+/// are folder names other managers recorded (`addonium_matching::import`).
+#[must_use]
+pub fn is_folder_name(name: &str) -> bool {
     !name.is_empty() && !name.starts_with('.') && !name.contains(['/', '\\', '\0'])
 }
 

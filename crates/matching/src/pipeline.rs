@@ -238,6 +238,10 @@ pub struct Evidence {
     pub wago_hits: Vec<WagoHit>,
     /// Wago projects named in TOCs (`X-Wago-ID`) that no hit already covers.
     pub wago_projects: HashMap<String, Project>,
+    /// Wago projects other managers recorded by slug (#201), by slug as recorded.
+    pub wago_slugs: HashMap<String, Project>,
+    /// Tukui projects other managers recorded by slug (`elvui`), by slug as recorded.
+    pub tukui_slugs: HashMap<String, Project>,
 }
 
 /// The result of a matching run.
@@ -664,6 +668,23 @@ fn decide_imported(addon: &AddonInput, ev: &Evidence) -> Vec<Candidate> {
                 release: None,
             });
         }
+        // Slugs count once the source resolved them to its project; the rest are dropped.
+        for (source, slug) in &record.slugs {
+            let resolved = match source {
+                Source::Wago => ev.wago_slugs.get(slug),
+                Source::Tukui => ev.tukui_slugs.get(slug),
+                _ => None,
+            };
+            if let Some(project) = resolved {
+                out.push(Candidate {
+                    source: *source,
+                    project: project.clone(),
+                    matched_by: MatchedBy::Imported,
+                    confidence,
+                    release: None,
+                });
+            }
+        }
     }
     out
 }
@@ -789,13 +810,13 @@ pub async fn gather(
         },
         async {
             match &clients.wago {
-                Some(wago) => Some(gather_wago(wago, family, addons).await),
+                Some(wago) => Some(gather_wago(wago, family, addons, imported).await),
                 None => None,
             }
         },
         async {
             match &clients.tukui {
-                Some(tukui) => Some(gather_tukui(tukui, family, addons).await),
+                Some(tukui) => Some(gather_tukui(tukui, family, addons, imported).await),
                 None => None,
             }
         },
@@ -820,11 +841,13 @@ pub async fn gather(
     if let Some((part, error)) = wago {
         ev.wago_hits = part.wago_hits;
         ev.wago_projects = part.wago_projects;
+        ev.wago_slugs = part.wago_slugs;
         failures.extend(error.map(|e| (Source::Wago, e)));
     }
     if let Some((part, error)) = tukui {
         ev.tukui_projects = part.tukui_projects;
         ev.tukui_folders = part.tukui_folders;
+        ev.tukui_slugs = part.tukui_slugs;
         failures.extend(error.map(|e| (Source::Tukui, e)));
     }
     (ev, failures)
@@ -861,10 +884,45 @@ where
     (found, error)
 }
 
+/// The slugs for `source` in imported records that cover one of `addons`' main folders, once
+/// each. Only these are looked up: records for addons that aren't installed cost nothing.
+fn imported_slugs<'a>(
+    source: Source,
+    addons: &[AddonInput],
+    imported: &'a [ImportedRecord],
+) -> Vec<&'a str> {
+    let mut slugs: Vec<&str> = imported
+        .iter()
+        .filter(|r| {
+            addons
+                .iter()
+                .any(|a| a.root().is_some_and(|root| r.covers(&root.name)))
+        })
+        .flat_map(|r| &r.slugs)
+        .filter(|(s, _)| *s == source)
+        .map(|(_, slug)| slug.as_str())
+        .collect();
+    slugs.sort_unstable();
+    slugs.dedup();
+    slugs
+}
+
+/// Whether a Wago project is the one `slug` names: its ID, or its page's last path segment
+/// (`https://addons.wago.io/addons/<slug>`).
+fn wago_slug_names(project: &Project, slug: &str) -> bool {
+    project.id == slug
+        || project
+            .url
+            .as_deref()
+            .and_then(|u| u.trim_end_matches('/').rsplit('/').next())
+            .is_some_and(|last| last.eq_ignore_ascii_case(slug))
+}
+
 async fn gather_wago(
     wago: &Wago,
     family: ClientFamily,
     addons: &[AddonInput],
+    imported: &[ImportedRecord],
 ) -> (Evidence, Option<SourceError>) {
     let mut ev = Evidence::default();
     let folders: Vec<WagoFolder> = addons
@@ -902,7 +960,38 @@ async fn gather_wago(
             ev.wago_projects.insert(id, project);
         }
     }
-    (ev, error)
+    // Slugs other managers recorded: those a project already found names cost nothing; the
+    // rest are looked up by slug. One that isn't found is dropped.
+    let mut lookups = Vec::new();
+    for slug in imported_slugs(Source::Wago, addons, imported) {
+        let known = ev
+            .wago_hits
+            .iter()
+            .map(|h| &h.project)
+            .chain(ev.wago_projects.values())
+            .find(|p| wago_slug_names(p, slug))
+            .cloned();
+        match known {
+            Some(project) => {
+                ev.wago_slugs.insert(slug.to_owned(), project);
+            }
+            None => lookups.push(slug),
+        }
+    }
+    let (found, slug_error) = each(lookups, |slug| async move {
+        match wago.project(slug).await {
+            Ok(project) => Ok(Some(project)),
+            Err(SourceError::NotFound) => Ok(None),
+            Err(e) => Err(e),
+        }
+    })
+    .await;
+    for (slug, project) in found {
+        if let Some(project) = project {
+            ev.wago_slugs.insert(slug, project);
+        }
+    }
+    (ev, error.or(slug_error))
 }
 
 async fn gather_curseforge(
@@ -1007,6 +1096,7 @@ async fn gather_tukui(
     tukui: &Tukui,
     family: ClientFamily,
     addons: &[AddonInput],
+    imported: &[ImportedRecord],
 ) -> (Evidence, Option<SourceError>) {
     let mut ev = Evidence::default();
     let ids: Vec<i64> = addons
@@ -1029,6 +1119,13 @@ async fn gather_tukui(
     match tukui.projects_with_folders(&roots, family).await {
         Ok(found) => ev.tukui_folders = found,
         Err(e) => return (ev, Some(e)),
+    }
+    let slugs = imported_slugs(Source::Tukui, addons, imported);
+    if !slugs.is_empty() {
+        match tukui.projects_by_slug(&slugs).await {
+            Ok(found) => ev.tukui_slugs = found.into_iter().collect(),
+            Err(e) => return (ev, Some(e)),
+        }
     }
     (ev, None)
 }
@@ -1507,6 +1604,7 @@ mod tests {
             folders: vec!["Cooldowns".into(), "Cooldowns_Config".into()],
             installed_version: Some("1.0".into()),
             ids: ids.into_iter().map(|(s, i)| (s, i.to_owned())).collect(),
+            slugs: Vec::new(),
             url: Some("https://wowup.io/addons/1".into()),
             channel: Channel::Stable,
         };
@@ -1546,6 +1644,121 @@ mod tests {
     }
 
     #[test]
+    fn imported_slugs_count_once_resolved() {
+        use crate::import::{ImportedRecord, Manager};
+        let frames = addon(&[("ExampleRaidFrames", None)], "Example Raid Frames");
+        let elv = addon(&[("ElvUI", None)], "ElvUI");
+        let gone = addon(&[("ExampleGone", None)], "Example Gone");
+        let record = |name: &str, folder: &str, source: Source, slug: &str| ImportedRecord {
+            manager: Manager::Cursebreaker,
+            game_dir: None,
+            name: name.into(),
+            folders: vec![folder.into()],
+            installed_version: None,
+            ids: Vec::new(),
+            slugs: vec![(source, slug.to_owned())],
+            url: None,
+            channel: Channel::Stable,
+        };
+        let project = |source: Source, id: &str| Project {
+            source,
+            id: id.into(),
+            name: id.into(),
+            summary: String::new(),
+            authors: vec![],
+            url: None,
+            source_code_url: None,
+            distribution: Distribution::Allowed,
+        };
+        let mut ev = Evidence {
+            imported: vec![
+                record(
+                    "Example Raid Frames",
+                    "ExampleRaidFrames",
+                    Source::Wago,
+                    "example-raid-frames",
+                ),
+                record("ElvUI", "ElvUI", Source::Tukui, "elvui"),
+                record("Example Gone", "ExampleGone", Source::Wago, "example-gone"),
+            ],
+            ..Evidence::default()
+        };
+        ev.wago_slugs.insert(
+            "example-raid-frames".into(),
+            project(Source::Wago, "exRaid01"),
+        );
+        ev.tukui_slugs
+            .insert("elvui".into(), project(Source::Tukui, "-2"));
+        let m = decide(&[frames, elv, gone], &ev, &ORDER);
+        assert_eq!(
+            summary(&m[0]),
+            vec![(
+                Source::Wago,
+                "exRaid01".into(),
+                MatchedBy::Imported,
+                Confidence::High
+            )],
+            "the slug becomes the project's ID"
+        );
+        assert_eq!(
+            summary(&m[1]),
+            vec![(
+                Source::Tukui,
+                "-2".into(),
+                MatchedBy::Imported,
+                Confidence::High
+            )]
+        );
+        assert!(m[2].candidates.is_empty(), "an unresolved slug is dropped");
+    }
+
+    #[test]
+    fn slugs_are_looked_up_only_for_installed_addons() {
+        use crate::import::{ImportedRecord, Manager};
+        let record = |folder: &str, slug: &str| ImportedRecord {
+            manager: Manager::Cursebreaker,
+            game_dir: None,
+            name: folder.into(),
+            folders: vec![folder.into()],
+            installed_version: None,
+            ids: Vec::new(),
+            slugs: vec![
+                (Source::Wago, slug.to_owned()),
+                (Source::Tukui, "elvui".into()),
+            ],
+            url: None,
+            channel: Channel::Stable,
+        };
+        let imported = [
+            record("ExampleA", "slug-a"),
+            record("ExampleA", "slug-a"),
+            record("NotInstalled", "slug-b"),
+        ];
+        let addons = [addon(&[("ExampleA", None)], "Example A")];
+        assert_eq!(
+            imported_slugs(Source::Wago, &addons, &imported),
+            vec!["slug-a"]
+        );
+        assert_eq!(
+            imported_slugs(Source::Tukui, &addons, &imported),
+            vec!["elvui"]
+        );
+        let project = Project {
+            source: Source::Wago,
+            id: "exAmPl3a".into(),
+            name: String::new(),
+            summary: String::new(),
+            authors: vec![],
+            url: Some("https://addons.wago.io/addons/Example-Cooldowns/".into()),
+            source_code_url: None,
+            distribution: Distribution::Allowed,
+        };
+        assert!(wago_slug_names(&project, "example-cooldowns"));
+        assert!(wago_slug_names(&project, "exAmPl3a"));
+        assert!(!wago_slug_names(&project, "example"));
+    }
+
+    #[test]
     fn a_record_merely_listing_the_folder_is_only_low() {
         use crate::import::{ImportedRecord, Manager};
         let db = addon(&[("QuestieDB", None)], "QuestieDB v1.1.10");
@@ -1557,6 +1770,7 @@ mod tests {
             folders: folders.iter().map(|f| (*f).to_owned()).collect(),
             installed_version: None,
             ids: vec![(Source::Wago, id.to_owned())],
+            slugs: Vec::new(),
             url: None,
             channel: Channel::Stable,
         };
@@ -1596,6 +1810,7 @@ mod tests {
             folders: vec!["Cooldowns".into()],
             installed_version: None,
             ids: vec![(source, id.to_owned())],
+            slugs: Vec::new(),
             url: None,
             channel: Channel::Stable,
         }
@@ -1877,6 +2092,127 @@ mod flow {
             unchanged_since_install: false,
             matches_installed_record: false,
         }
+    }
+
+    /// Slugs other managers recorded resolve through the sources that are on: Wago by its
+    /// details endpoint, Tukui from its list. A slug Wago doesn't know is dropped.
+    #[tokio::test]
+    async fn imported_slugs_resolve_through_the_sources() {
+        use crate::import::{ImportedRecord, Manager};
+        let wago_server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/api/external/addons/_match"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(serde_json::json!({ "addons": [] })),
+            )
+            .mount(&wago_server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/api/external/addons/example-cooldowns"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(fixture("wago", "addon.json")))
+            .expect(1)
+            .mount(&wago_server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/api/external/addons/_search"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(serde_json::json!({ "data": [] })),
+            )
+            .mount(&wago_server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/api/external/addons/example-gone"))
+            .respond_with(ResponseTemplate::new(404))
+            .mount(&wago_server)
+            .await;
+        let tukui_server = MockServer::start().await;
+        Mock::given(path("/v1/addons"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(fixture("tukui", "addons.json")))
+            .mount(&tukui_server)
+            .await;
+        let clients = Clients {
+            curseforge: None,
+            wowinterface: None,
+            github: None,
+            wago: Some(
+                Wago::with_base_url(&wago_server.uri(), &Secret::new("synthetic-key-123"))
+                    .expect("wago"),
+            ),
+            tukui: Some(Tukui::with_base_url(&tukui_server.uri()).expect("tukui")),
+        };
+        let record = |name: &str, folder: &str, source: Source, slug: &str| ImportedRecord {
+            manager: Manager::Cursebreaker,
+            game_dir: None,
+            name: name.into(),
+            folders: vec![folder.into()],
+            installed_version: None,
+            ids: Vec::new(),
+            slugs: vec![(source, slug.to_owned())],
+            url: None,
+            channel: addonium_core::Channel::Stable,
+        };
+        let imported = [
+            record(
+                "Example Cooldowns",
+                "ExampleCooldowns",
+                Source::Wago,
+                "example-cooldowns",
+            ),
+            record("ExampleUI", "ExampleUI", Source::Tukui, "exampleui"),
+            record("Example Gone", "ExampleGone", Source::Wago, "example-gone"),
+            // Not installed: never looked up (the mock would answer 404 to anything else).
+            record("Elsewhere", "Elsewhere", Source::Wago, "elsewhere"),
+        ];
+        let addons = [
+            input(
+                "Example Cooldowns",
+                &[("ExampleCooldowns", None)],
+                SourceIdList::default(),
+            ),
+            input("ExampleUI", &[("ExampleUI", None)], SourceIdList::default()),
+            input(
+                "Example Gone",
+                &[("ExampleGone", None)],
+                SourceIdList::default(),
+            ),
+        ];
+        let report = match_addons(
+            &clients,
+            ClientFamily::Retail,
+            &addons,
+            &imported,
+            &addonium_core::DEFAULT_SOURCE_ORDER,
+        )
+        .await;
+        assert!(report.failures.is_empty(), "{:?}", report.failures);
+        let imported_candidates = |i: usize| {
+            report.matches[i]
+                .candidates
+                .iter()
+                .filter(|c| c.matched_by == MatchedBy::Imported)
+                .map(|c| (c.source, c.project.id.clone()))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            imported_candidates(0),
+            vec![(Source::Wago, "exAmPl3a".to_owned())]
+        );
+        assert_eq!(
+            imported_candidates(1),
+            vec![(Source::Tukui, "-2".to_owned())]
+        );
+        assert!(imported_candidates(2).is_empty(), "unknown slug dropped");
+        let asked: Vec<String> = wago_server
+            .received_requests()
+            .await
+            .expect("requests")
+            .iter()
+            .map(|r| r.url.path().to_owned())
+            .collect();
+        assert!(
+            !asked.iter().any(|p| p.ends_with("/elsewhere")),
+            "{asked:?}"
+        );
     }
 
     async fn wowi_server() -> MockServer {

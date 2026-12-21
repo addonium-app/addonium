@@ -9,8 +9,8 @@
 use std::collections::HashMap;
 
 use addonium_core::{
-    AddonReview, Channel, CheckProgress, Confidence, ConfirmedSource, InstalledRelease,
-    LocalStatus, Mapping, Proposal, Source,
+    AddonReview, Channel, CheckProgress, Confidence, ConfirmedSource, ExactRelease,
+    InstalledRelease, LocalStatus, Mapping, Proposal, Source,
 };
 use addonium_sources::Secret;
 use addonium_sources::curseforge::Curseforge;
@@ -83,6 +83,24 @@ fn local_status(local: &LocalState) -> LocalStatus {
             version: version.clone(),
         },
         LocalState::ModifiedLocally { .. } => LocalStatus::ModifiedLocally,
+    }
+}
+
+/// The release the files are exactly, kept so a first update can be rolled back (#248).
+fn exact_release(local: &LocalState) -> Option<ExactRelease> {
+    match local {
+        LocalState::Release {
+            source,
+            project_id,
+            release_id,
+            version,
+        } => Some(ExactRelease {
+            source: *source,
+            project_id: project_id.clone(),
+            release_id: release_id.clone(),
+            version: version.clone(),
+        }),
+        LocalState::Unknown | LocalState::ModifiedLocally { .. } => None,
     }
 }
 
@@ -168,6 +186,7 @@ pub fn review(
         update: None,
         prepared_updates: vec![],
         source_code_hints: found.source_code_hints.clone(),
+        exact_release: exact_release(&found.local),
     };
     choose(&mut review, sources);
     review
@@ -260,6 +279,7 @@ pub fn current_reviews(
                 update: None,
                 prepared_updates: vec![],
                 source_code_hints: vec![],
+                exact_release: None,
             });
         }
     }
@@ -861,6 +881,45 @@ mod tests {
         let again = current_reviews(Some(std::slice::from_ref(&r)), &[], ALL);
         assert_eq!(again[0].no_release, vec![Source::Curseforge, Source::Wago]);
         assert_eq!(again[0].preselected, None);
+    }
+
+    #[test]
+    fn an_exact_match_keeps_its_release_for_rolling_back() {
+        let mut m = found(vec![candidate(
+            Source::Curseforge,
+            "9",
+            Confidence::Certain,
+            false,
+        )]);
+        m.local = LocalState::Release {
+            source: Source::Curseforge,
+            project_id: "9".to_owned(),
+            release_id: "101".to_owned(),
+            version: "1.0".to_owned(),
+        };
+        let mut r = review(&m, None, ALL);
+        assert_eq!(
+            r.exact_release,
+            Some(ExactRelease {
+                source: Source::Curseforge,
+                project_id: "9".to_owned(),
+                release_id: "101".to_owned(),
+                version: "1.0".to_owned(),
+            })
+        );
+        r.mark_updated((Source::Curseforge, "9"), Channel::Stable, "1.1", "Addon");
+        assert_eq!(
+            r.exact_release, None,
+            "the record takes over after updating"
+        );
+
+        m.local = LocalState::ModifiedLocally {
+            source: Source::Curseforge,
+            project_id: "9".to_owned(),
+        };
+        assert_eq!(review(&m, None, ALL).exact_release, None);
+        m.local = LocalState::Unknown;
+        assert_eq!(review(&m, None, ALL).exact_release, None, "a likely match");
     }
 
     #[test]
