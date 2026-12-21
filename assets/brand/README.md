@@ -12,8 +12,9 @@ npm run brand
 ```
 
 That rebuilds this folder, the macOS app icon set in `src-tauri/icons/` (via `tauri icon`), the
-sidebar mark in `ui/src/lib/brand/`, and the docs logo, header lockup and heading font in
-`docs/assets/brand/`. Text is converted
+sidebar mark in `ui/src/lib/brand/`, the docs logo, header lockup and heading font in
+`docs/assets/brand/`, and the `.dmg` window background in `src-tauri/dmg/background.tiff` (on
+macOS, which combines the 1× and 2× pictures with `tiffutil`). Text is converted
 to outlines, so no fonts need to be installed to render the files.
 
 ## Files
@@ -25,6 +26,7 @@ to outlines, so no fonts need to be installed to render the files.
 | `mark-symbol.svg` | Symbol only. Small sizes (≤ 32 px): favicons, sidebar, toolbar |
 | `lockup-light.svg` / `lockup-dark.svg` | Mark + "Addonium" wordmark for light / dark backgrounds (transparent) |
 | `app-icon.svg` / `app-icon-1024.png` | macOS app icon on Apple's 1024 grid (824 px body), source for `tauri icon`. Symbol only: the number and name are unreadable at Dock sizes |
+| `dmg-background.svg` / `.png` / `@2x.png` | The `.dmg` window's background (660×400 points): an arrow from the app to Applications. Icon positions must match `bundle.macOS.dmg` in `src-tauri/tauri.conf.json` (#165) |
 | `fonts/` | Space Grotesk Bold and Medium (SIL Open Font License 1.1, `fonts/OFL.txt`) |
 
 ## Colours

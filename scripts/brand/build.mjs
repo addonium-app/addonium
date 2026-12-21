@@ -128,6 +128,51 @@ function appIconSvg() {
   )
 }
 
+// The .dmg window's background (#165), 660×400 points: drag the app (left) onto Applications
+// (right). Positions must match bundle.macOS.dmg in src-tauri/tauri.conf.json, where icon
+// positions are their centres. The faint tiles echo the element tile.
+const DMG = { width: 660, height: 400, app: [170, 190], applications: [490, 190] }
+function dmgBackgroundSvg() {
+  const c = BRAND.colors
+  const { width, height, app, applications } = DMG
+  const tiles = []
+  for (let y = -14; y < height; y += 46) {
+    for (let x = -10; x < width; x += 46) {
+      tiles.push(`<rect x="${x}" y="${y}" width="40" height="40" rx="7"/>`)
+    }
+  }
+  const y = app[1]
+  const from = app[0] + 82
+  const to = applications[0] - 82
+  const mid = (from + to) / 2
+  const label = outline(medium, 'Drag Addonium to Applications', {
+    size: 17,
+    x: width / 2,
+    y: 338,
+    anchor: 'middle',
+  })
+  return (
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}">` +
+    `<defs>` +
+    // Tiles fade out towards the middle, so the icons sit on calm paper.
+    `<radialGradient id="fade" cx="50%" cy="48%" r="62%">` +
+    `<stop offset="0.35" stop-color="#000"/><stop offset="1" stop-color="#fff"/>` +
+    `</radialGradient>` +
+    `<mask id="edges"><rect width="${width}" height="${height}" fill="url(#fade)"/></mask>` +
+    `<radialGradient id="glow" cx="50%" cy="47%" r="50%">` +
+    `<stop offset="0" stop-color="${c.tile}" stop-opacity="0.07"/>` +
+    `<stop offset="1" stop-color="${c.tile}" stop-opacity="0"/>` +
+    `</radialGradient></defs>` +
+    `<rect width="${width}" height="${height}" fill="${c.paper}"/>` +
+    `<g fill="${c.ink}" fill-opacity="0.03" mask="url(#edges)">${tiles.join('')}</g>` +
+    `<rect width="${width}" height="${height}" fill="url(#glow)"/>` +
+    `<path d="M${from} ${y} Q${mid} ${y - 34} ${to} ${y}" fill="none" stroke="${c.tile}" stroke-width="6" stroke-linecap="round"/>` +
+    `<path d="M${to - 17} ${y - 15} L${to} ${y} L${to - 21} ${y + 6}" fill="none" stroke="${c.tile}" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>` +
+    `<path fill="${c.ink}" fill-opacity="0.62" d="${label.d}"/>` +
+    `</svg>\n`
+  )
+}
+
 function write(path, content) {
   mkdirSync(dirname(path), { recursive: true })
   writeFileSync(path, content)
@@ -155,6 +200,28 @@ for (const file of ['SpaceGrotesk-Bold.ttf', 'OFL.txt']) {
   mkdirSync(dirname(dest), { recursive: true })
   copyFileSync(join(OUT, 'fonts', file), dest)
   console.log(`wrote ${dest.replace(ROOT + '/', '')}`)
+}
+
+// The .dmg background at 1× and 2×, combined into one TIFF that Finder shows sharply on Retina
+// screens (macOS's tiffutil; elsewhere the PNGs are written and the TIFF is left as it is).
+const dmgSvg = dmgBackgroundSvg()
+const DMG_OUT = join(ROOT, 'src-tauri', 'dmg')
+const dmg1x = new Resvg(dmgSvg, { fitTo: { mode: 'width', value: DMG.width } }).render().asPng()
+const dmg2x = new Resvg(dmgSvg, { fitTo: { mode: 'width', value: DMG.width * 2 } }).render().asPng()
+write(join(OUT, 'dmg-background.svg'), dmgSvg)
+write(join(OUT, 'dmg-background.png'), dmg1x)
+write(join(OUT, 'dmg-background@2x.png'), dmg2x)
+if (process.platform === 'darwin') {
+  mkdirSync(DMG_OUT, { recursive: true })
+  const r = spawnSync(
+    'tiffutil',
+    ['-cathidpicheck', join(OUT, 'dmg-background.png'), join(OUT, 'dmg-background@2x.png'), '-out', join(DMG_OUT, 'background.tiff')],
+    { stdio: 'inherit' },
+  )
+  if (r.status !== 0) throw new Error('tiffutil failed')
+  console.log('wrote src-tauri/dmg/background.tiff')
+} else {
+  console.log('skipped src-tauri/dmg/background.tiff (needs macOS tiffutil)')
 }
 
 // Regenerate the app icons with the Tauri CLI, keeping exactly the files the repo already
