@@ -1,0 +1,3 @@
+schema_version = 1
+addon_dir = "{WOW}/_forever_/Interface/AddOns"
+wago_api_key = "DECOY-lemonup-forever-key"
