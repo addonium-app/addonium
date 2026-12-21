@@ -42,7 +42,7 @@ a question mark while it's only a suggestion.
 Hover over an icon to see what it means.
 
 Click a row to see the addon's author and description, and buttons to **open its page on each
-site** it's published on (Wago, WoWInterface; CurseForge once the addon is matched). Links open
+site** Addonium knows it from: what the addon's files name, plus the sites a check finds. Links open
 in your web browser. With **Show advanced addon information** on, you also see every folder it's
 made of, with the reason each folder was grouped.
 
@@ -60,8 +60,8 @@ it's done, a message sums up what it found, for example *Checked 45 addons: 3 up
 
 ### Latest release and updates
 
-Open a confirmed addon's row to see its **latest release** and its date, for example *Latest
-release: 11.2.3, 12 Dec 2026. You have it.* Addonium knows you have it when your files are exactly
+Open a confirmed addon's row to see its **latest release** and its date, for example *Up to date
+with the latest release, 11.2.3 (12 Dec 2026).* Addonium knows you have it when your files are exactly
 that release. When it can't tell that from the files, it compares version numbers.
 
 - Addons follow **stable** releases unless you choose otherwise. See

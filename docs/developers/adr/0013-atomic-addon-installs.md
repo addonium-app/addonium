@@ -1,6 +1,6 @@
 # ADR-0013: Atomic addon installs
 
-- **Status:** Accepted
+- **Status:** Accepted (rollback storage partly superseded by [ADR-0014](0014-keep-previous-version-for-rollback.md))
 - **Date:** 2026-12-20
 
 ## Context
