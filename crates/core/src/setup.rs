@@ -237,10 +237,7 @@ impl Preferences {
         let list = &self.startup_check_game_versions;
         if list.len() > MAX_STARTUP_CHECK_GAME_VERSIONS
             || !list.iter().all(|f| is_game_folder_name(f))
-            || list
-                .iter()
-                .enumerate()
-                .any(|(i, f)| list[..i].contains(f))
+            || list.iter().enumerate().any(|(i, f)| list[..i].contains(f))
         {
             return Err("Choose the game versions to check again.".to_owned());
         }
