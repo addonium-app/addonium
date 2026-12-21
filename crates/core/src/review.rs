@@ -301,6 +301,8 @@ pub struct AddonCheck {
     /// One per addon that was checked (ignored addons are skipped), by main folder.
     pub reviews: Vec<AddonReview>,
     pub failures: Vec<SourceFailure>,
+    /// Other addon managers whose records couldn't be read, so they didn't help matching (#221).
+    pub import_failures: Vec<crate::setup::ImportFailure>,
     /// When the check finished, in milliseconds since the Unix epoch.
     pub checked_ms: f64,
     /// Whether the check found addons that ship in one download and merged them (#159): the

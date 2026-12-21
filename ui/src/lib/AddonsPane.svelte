@@ -523,6 +523,10 @@
           'error',
         )
       }
+      // Another manager's records couldn't be read, so they didn't help recognise addons (#221).
+      for (const f of result.importFailures) {
+        toast(`${f.reason} ${f.advice}`, 'error')
+      }
     } catch (e) {
       toast(typeof e === 'string' ? e : 'Couldn’t check the addons. Try again.', 'error')
     } finally {

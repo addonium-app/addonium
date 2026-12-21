@@ -669,6 +669,13 @@ First-run setup (spec §5) is `ui/src/lib/Onboarding.svelte`. `App.svelte` shows
     - **Allow** calls `import_summary`, which runs `detect` and reads only the found managers'
       addon lists and install locations. It ends either in the summary with the
       use-these-records toggle, or in an empty state.
+    - Managers found but unreadable come back in `ImportSummary.failures` (#221), listed as
+      *Couldn't read*. `import::explain` turns the `ImportError` into an `ImportFailure`: plain
+      reason and advice, no paths or raw error text. An instawow database whose `user_version`
+      isn't the supported one is `ImportError::UnsupportedVersion`, so newer and older databases
+      get different advice. Checks (`check_addons`) return the same failures from `records_for`
+      in `AddonCheck.import_failures`, separate from source failures, and the Addons pane toasts
+      them.
     - **Skip** (the footer button until the user has looked) sets `import.useRecords` to off.
       That setting stores the user's choice for matching.
 - **Sources step:** `SourceSetup.svelte`, also used in Settings. It calls the source commands, whose
