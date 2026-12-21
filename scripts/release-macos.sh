@@ -38,6 +38,20 @@ die() {
 }
 step() { printf '\n==> %s\n' "$*"; }
 
+# Runs a GitHub call, trying up to 4 times with a growing pause. api.github.com sometimes drops a
+# request, and failing here would waste a signed and notarized build (#197). Only for calls that
+# are safe to repeat.
+retry() {
+  local attempt
+  for attempt in 1 2 3 4; do
+    "$@" && return 0
+    ((attempt < 4)) || break
+    printf 'release: GitHub call failed, trying again in %ss\n' $((attempt * 15)) >&2
+    sleep $((attempt * 15))
+  done
+  return 1
+}
+
 cd "$(git rev-parse --show-toplevel)"
 
 require_tools() {
@@ -292,11 +306,20 @@ build() {
   cp "$bundle" "$WORK/assets/Addonium_${VERSION}_aarch64.app.tar.gz"
   cp "$bundle.sig" "$WORK/assets/Addonium_${VERSION}_aarch64.app.tar.gz.sig"
   release_notes >"$WORK/notes.md"
-  gh release create "$TAG" --draft --verify-tag --title "Addonium $VERSION" \
-    --notes-file "$WORK/notes.md" "$WORK"/assets/*
+  # Created empty, then uploaded to, so both steps can be retried: a draft left by a failed
+  # attempt is reused, and uploads replace what's there.
+  create_draft() {
+    gh release view "$TAG" >/dev/null 2>&1 ||
+      gh release create "$TAG" --draft --verify-tag --title "Addonium $VERSION" \
+        --notes-file "$WORK/notes.md"
+  }
+  retry create_draft
+  [[ "$(retry gh release view "$TAG" --json isDraft --jq .isDraft)" == "true" ]] ||
+    die "$TAG exists and isn't a draft"
+  retry gh release upload "$TAG" --clobber "$WORK"/assets/*
 
   step "Done"
-  echo "Draft release: $(gh release view "$TAG" --json url --jq .url)"
+  echo "Draft release: $(retry gh release view "$TAG" --json url --jq .url)"
   if [[ -z "${GITHUB_ACTIONS:-}" ]]; then
     echo "Check it, then: scripts/release-macos.sh publish $TAG"
   fi
@@ -308,14 +331,14 @@ publish() {
   local tag="${1:-}"
   [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "usage: $0 publish vX.Y.Z"
   command -v gh >/dev/null || die "gh is missing"
-  [[ "$(gh release view "$tag" --json isDraft --jq .isDraft)" == "true" ]] ||
+  [[ "$(retry gh release view "$tag" --json isDraft --jq .isDraft)" == "true" ]] ||
     die "$tag isn't a draft release"
   step "Publishing $tag"
-  gh release edit "$tag" --draft=false --latest
+  retry gh release edit "$tag" --draft=false --latest
   step "Redeploying addonium.app"
   # On GitHub Actions a token that may only run the website's workflows; locally, gh's sign-in.
   if (if [[ -n "${WEBSITE_DISPATCH_TOKEN:-}" ]]; then export GH_TOKEN="$WEBSITE_DISPATCH_TOKEN"; fi
-    gh workflow run deploy.yml -R addonium-app/website); then
+    retry gh workflow run deploy.yml -R addonium-app/website); then
     echo "The website is redeploying, so the updater manifest picks the release up."
     echo "Then check: curl -fsS https://addonium.app/updates/latest.json"
   else

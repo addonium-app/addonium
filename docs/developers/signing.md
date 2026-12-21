@@ -198,6 +198,11 @@ instead doesn't redeploy the site until its daily build; run
 8. On GitHub Actions, the workflow then runs `scripts/release-macos.sh publish vX.Y.Z`: it
    publishes the draft and starts the website's deploy workflow with `WEBSITE_DISPATCH_TOKEN`.
 
+GitHub calls (creating the draft, uploading, publishing, starting the website deploy) are tried up
+to 4 times with a growing pause, so a dropped request doesn't waste a signed and notarized build.
+Each is safe to repeat: a draft left by a failed attempt is reused and uploads replace existing
+assets.
+
 Release builds don't use build caches: they compile from scratch, so nothing cached by another
 run can end up in a release.
 
