@@ -2,6 +2,7 @@
 //! addon merged into one. Live calls only; nothing is stored (ADR-0010).
 
 use addonium_core::{FoundAddon, FoundOffer, Source};
+use addonium_sources::link::{ProjectLink, Target};
 use addonium_sources::{Distribution, Project, SourceClient, SourceError};
 use addonium_toc::ClientFamily;
 
@@ -46,6 +47,98 @@ pub async fn search(clients: &Clients, text: &str, family: ClientFamily) -> Sear
         }
     }
     (lists, failures)
+}
+
+/// Why a pasted link's project couldn't be looked up (#208).
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+pub enum LinkLookupError {
+    /// The link's source isn't turned on (or lacks its key), so it isn't asked.
+    #[error("that source is turned off")]
+    SourceOff(Source),
+    #[error(transparent)]
+    Source(#[from] SourceError),
+}
+
+/// The project a pasted link names, as a search result list. When its source withholds it
+/// (CurseForge, hard rule 6), the other sources are searched for it by name, since its author
+/// may publish it there too; [`linked`] then keeps only that addon.
+///
+/// # Errors
+///
+/// See [`LinkLookupError`]. Only the link's own source is asked first, and only if it's on.
+pub async fn from_link(
+    clients: &Clients,
+    link: &ProjectLink,
+    family: ClientFamily,
+) -> Result<Searched, LinkLookupError> {
+    let off = || LinkLookupError::SourceOff(link.source);
+    let project = match (&link.target, link.source) {
+        (Target::CurseforgeSlug(slug), _) => {
+            clients
+                .curseforge
+                .as_ref()
+                .ok_or_else(off)?
+                .project_by_slug(slug)
+                .await?
+        }
+        (Target::Project(id), Source::Curseforge) => {
+            clients
+                .curseforge
+                .as_ref()
+                .ok_or_else(off)?
+                .project(id)
+                .await?
+        }
+        (Target::Project(id), Source::Wago) => {
+            clients.wago.as_ref().ok_or_else(off)?.project(id).await?
+        }
+        (Target::Project(id), Source::Wowinterface) => {
+            clients
+                .wowinterface
+                .as_ref()
+                .ok_or_else(off)?
+                .project(id)
+                .await?
+        }
+        (Target::Project(id), Source::Github) => {
+            clients.github.as_ref().ok_or_else(off)?.project(id).await?
+        }
+        (Target::Project(id), Source::Tukui) => {
+            clients.tukui.as_ref().ok_or_else(off)?.project(id).await?
+        }
+    };
+    let withheld = project.distribution == Distribution::Withheld;
+    let mut lists = vec![(link.source, vec![project.clone()])];
+    let mut failures = Vec::new();
+    if withheld {
+        let (others, failed) = search(clients, &project.name, family).await;
+        lists.extend(others.into_iter().filter(|(s, _)| *s != link.source));
+        failures.extend(failed.into_iter().filter(|(s, _)| *s != link.source));
+    }
+    Ok((lists, failures))
+}
+
+/// The addon a link named, from [`from_link`]'s lists: merged with the same addon on other
+/// sources, and preselecting the link's source when that can deliver it.
+#[must_use]
+pub fn linked(
+    lists: Vec<(Source, Vec<Project>)>,
+    order: &[Source],
+    source: Source,
+    project_id: &str,
+) -> Option<FoundAddon> {
+    let names = |o: &FoundOffer| o.source == source && o.project_id == project_id;
+    let mut found = merge(lists, order);
+    let at = found.iter().position(|f| f.offers.iter().any(names))?;
+    let mut addon = found.swap_remove(at);
+    if addon
+        .offers
+        .iter()
+        .any(|o| names(o) && !o.withheld && o.source_usable)
+    {
+        addon.preselected = Some(source);
+    }
+    Some(addon)
 }
 
 /// Lower-case letters and digits only, for comparing names.
@@ -164,6 +257,56 @@ mod tests {
         Source::Github,
         Source::Tukui,
     ];
+
+    #[test]
+    fn a_link_preselects_its_own_source_and_keeps_only_its_addon() {
+        let pins = |s, id| project(s, id, "Example Pins", "Bob");
+        let lists = vec![
+            (Source::Wowinterface, vec![pins(Source::Wowinterface, "w1")]),
+            (
+                Source::Curseforge,
+                vec![
+                    project(Source::Curseforge, "9", "Other", "Eve"),
+                    pins(Source::Curseforge, "1"),
+                ],
+            ),
+        ];
+        let addon = linked(lists.clone(), &ORDER, Source::Wowinterface, "w1").expect("linked");
+        assert_eq!(addon.name, "Example Pins");
+        assert_eq!(addon.offers.len(), 2);
+        assert_eq!(
+            addon.preselected,
+            Some(Source::Wowinterface),
+            "the pasted link's source"
+        );
+
+        let mut withheld = lists;
+        withheld[0].1[0].distribution = Distribution::Withheld;
+        let addon = linked(withheld, &ORDER, Source::Wowinterface, "w1").expect("linked");
+        assert_eq!(
+            addon.preselected,
+            Some(Source::Curseforge),
+            "another source delivers it"
+        );
+        assert!(linked(vec![], &ORDER, Source::Wago, "x").is_none());
+    }
+
+    #[tokio::test]
+    async fn a_link_to_a_source_that_is_off_asks_nothing() {
+        let clients = Clients {
+            curseforge: None,
+            wago: None,
+            wowinterface: None,
+            github: None,
+            tukui: None,
+        };
+        let link =
+            addonium_sources::link::parse("https://addons.wago.io/addons/example").expect("link");
+        assert_eq!(
+            from_link(&clients, &link, ClientFamily::Retail).await,
+            Err(LinkLookupError::SourceOff(Source::Wago))
+        );
+    }
 
     #[test]
     fn merges_the_same_addon_and_takes_turns_by_rank() {

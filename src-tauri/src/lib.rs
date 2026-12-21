@@ -2292,8 +2292,6 @@ async fn search_addons(
     folder: String,
     text: String,
 ) -> Result<addonium_core::SearchResults, String> {
-    use addonium_core::{SearchFailure, SearchResults};
-
     let text = text.trim().to_owned();
     if text.is_empty() {
         return Err("type the name of an addon to search for".to_owned());
@@ -2301,46 +2299,143 @@ async fn search_addons(
     if text.chars().count() > MAX_SEARCH_CHARS {
         return Err(format!("search for at most {MAX_SEARCH_CHARS} characters"));
     }
-    let store = store(&app);
-    let secrets = secrets(&app);
-    let checked = checked_reviews(&app);
-    let found_projects = app.state::<FoundProjects>().inner().clone();
+    let finder = Finder::new(&app);
     blocking(move || {
         let (_, _, _, family) = game_context(&folder)?;
-        let (clients, order, mappings) = {
-            let store = store
-                .lock()
-                .map_err(|_| "the state database is unavailable".to_owned())?;
-            (
-                clients_for(&store, secrets.as_ref())?,
-                store.source_order().map_err(|e| e.to_string())?,
-                store.mappings(&folder).map_err(|e| e.to_string())?,
-            )
-        };
+        let (clients, order, mappings) = finder.sources(&folder)?;
         let (lists, failures) = tauri::async_runtime::block_on(addonium_matching::find::search(
             &clients, &text, family,
         ));
-        {
-            let mut found = found_projects
-                .lock()
-                .map_err(|_| "the search results are unavailable".to_owned())?;
-            let known = found.entry(folder.clone()).or_default();
-            for project in lists.iter().flat_map(|(_, l)| l) {
-                known.insert(
-                    (project.source, project.id.clone()),
-                    FoundProject {
-                        name: project.name.clone(),
-                        logo_url: project.listing.logo_url.clone(),
-                        withheld: project.distribution == addonium_sources::Distribution::Withheld,
-                    },
-                );
+        finder.remember(&folder, &lists)?;
+        let found = addonium_matching::find::merge(lists, &order);
+        finder.results(&folder, found, failures, &mappings)
+    })
+    .await
+}
+
+/// The addon a pasted project page link names (#208), as a search result Install accepts. Only
+/// https links to the sources' own hosts are read, and only the link's source is asked, if it's
+/// turned on. When CurseForge withholds it (hard rule 6), the other sources are searched for it
+/// by name.
+#[tauri::command]
+async fn find_link(
+    app: AppHandle,
+    folder: String,
+    link: String,
+) -> Result<addonium_core::SearchResults, String> {
+    use addonium_matching::find::LinkLookupError;
+
+    let parsed = addonium_sources::link::parse(&link).map_err(|e| e.to_string())?;
+    let finder = Finder::new(&app);
+    blocking(move || {
+        let (_, _, _, family) = game_context(&folder)?;
+        let (clients, order, mappings) = finder.sources(&folder)?;
+        let name = addonium_sources::setup::display_name(parsed.source);
+        let (lists, failures) = tauri::async_runtime::block_on(
+            addonium_matching::find::from_link(&clients, &parsed, family),
+        )
+        .map_err(|e| match e {
+            LinkLookupError::SourceOff(_) => {
+                format!("{name} is turned off. Turn it on in Settings → Sources to install from its links")
             }
+            LinkLookupError::Source(addonium_sources::SourceError::NotFound) => {
+                format!("{name} has no addon at that link")
+            }
+            LinkLookupError::Source(e) => format!("couldn't reach {name}: {e}"),
+        })?;
+        let linked_id = lists
+            .first()
+            .and_then(|(_, l)| l.first())
+            .map(|p| p.id.clone())
+            .ok_or_else(|| format!("{name} has no addon at that link"))?;
+        finder.remember(&folder, &lists)?;
+        let found = addonium_matching::find::linked(lists, &order, parsed.source, &linked_id);
+        finder.results(&folder, found.into_iter().collect(), failures, &mappings)
+    })
+    .await
+}
+
+/// What searching and pasted links share: the user's sources, and this session's record of the
+/// projects they returned.
+#[derive(Clone)]
+struct Finder {
+    store: SharedStore,
+    secrets: SharedSecrets,
+    checked: CheckedReviews,
+    found: FoundProjects,
+}
+
+impl Finder {
+    fn new(app: &AppHandle) -> Self {
+        Self {
+            store: store(app),
+            secrets: secrets(app),
+            checked: checked_reviews(app),
+            found: app.state::<FoundProjects>().inner().clone(),
         }
-        let mut found = addonium_matching::find::merge(lists, &order);
-        let reviews = checked
+    }
+
+    /// The enabled sources' clients, the user's source order, and the game version's mappings.
+    fn sources(
+        &self,
+        folder: &str,
+    ) -> Result<
+        (
+            addonium_matching::Clients,
+            Vec<Source>,
+            Vec<addonium_core::Mapping>,
+        ),
+        String,
+    > {
+        let store = self
+            .store
+            .lock()
+            .map_err(|_| "the state database is unavailable".to_owned())?;
+        Ok((
+            clients_for(&store, self.secrets.as_ref())?,
+            store.source_order().map_err(|e| e.to_string())?,
+            store.mappings(folder).map_err(|e| e.to_string())?,
+        ))
+    }
+
+    /// Records the projects found, so Install and logos accept them this session.
+    fn remember(
+        &self,
+        folder: &str,
+        lists: &[(Source, Vec<addonium_sources::Project>)],
+    ) -> Result<(), String> {
+        let mut found = self
+            .found
+            .lock()
+            .map_err(|_| "the search results are unavailable".to_owned())?;
+        let known = found.entry(folder.to_owned()).or_default();
+        for project in lists.iter().flat_map(|(_, l)| l) {
+            known.insert(
+                (project.source, project.id.clone()),
+                FoundProject {
+                    name: project.name.clone(),
+                    logo_url: project.listing.logo_url.clone(),
+                    withheld: project.distribution == addonium_sources::Distribution::Withheld,
+                },
+            );
+        }
+        Ok(())
+    }
+
+    /// The results, each marked with the installed addon it is when a mapping or this session's
+    /// check names one of its projects.
+    fn results(
+        &self,
+        folder: &str,
+        mut found: Vec<addonium_core::FoundAddon>,
+        failures: Vec<(Source, addonium_sources::SourceError)>,
+        mappings: &[addonium_core::Mapping],
+    ) -> Result<addonium_core::SearchResults, String> {
+        let reviews = self
+            .checked
             .lock()
             .map_err(|_| "the check results are unavailable".to_owned())?
-            .get(&folder)
+            .get(folder)
             .cloned()
             .unwrap_or_default();
         for addon in &mut found {
@@ -2357,18 +2452,17 @@ async fn search_addons(
                     })
             });
         }
-        Ok(SearchResults {
+        Ok(addonium_core::SearchResults {
             found,
             failures: failures
                 .into_iter()
-                .map(|(source, e)| SearchFailure {
+                .map(|(source, e)| addonium_core::SearchFailure {
                     source,
                     message: e.to_string(),
                 })
                 .collect(),
         })
-    })
-    .await
+    }
 }
 
 /// A found project's logo as a `data:` URL, if its source has one that can be shown: only for
@@ -2730,6 +2824,7 @@ pub fn run() {
             addon_reviews,
             confirm_addon_source,
             search_addons,
+            find_link,
             addon_logo,
             install_addon,
             confirm_all_addon_sources,

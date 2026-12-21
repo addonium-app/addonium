@@ -16,6 +16,7 @@ mod forge;
 pub mod github;
 mod http;
 mod keychain;
+pub mod link;
 pub mod logo;
 mod model;
 mod secret;
