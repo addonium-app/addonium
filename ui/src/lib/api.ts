@@ -2,15 +2,19 @@
 // src-tauri. The data types come from ./bindings, generated from the Rust structs by ts-rs
 // (`cargo test`), so their shapes can't drift; CI fails if the bindings are stale.
 import { Channel, invoke } from '@tauri-apps/api/core'
+import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import type { AddonCheck } from './bindings/AddonCheck'
 import type { AddonFolder } from './bindings/AddonFolder'
 import type { AddonReview } from './bindings/AddonReview'
 import type { AddonScan } from './bindings/AddonScan'
 import type { AddonStatus } from './bindings/AddonStatus'
+import type { AllVersionsProgress } from './bindings/AllVersionsProgress'
 import type { AppInfo } from './bindings/AppInfo'
 import type { CheckProgress } from './bindings/CheckProgress'
 import type { GameBackups } from './bindings/GameBackups'
+import type { Channel as ReleaseChannel } from './bindings/Channel'
 import type { GameVersion } from './bindings/GameVersion'
+import type { GameVersionUpdates } from './bindings/GameVersionUpdates'
 import type { GroupReason } from './bindings/GroupReason'
 import type { InstalledAddon } from './bindings/InstalledAddon'
 import type { InstalledRelease } from './bindings/InstalledRelease'
@@ -41,9 +45,11 @@ export type {
   CheckProgress,
   AddonScan,
   AddonStatus,
+  AllVersionsProgress,
   AppInfo,
   GameBackups,
   GameVersion,
+  GameVersionUpdates,
   GroupReason,
   InstalledAddon,
   InstalledRelease,
@@ -58,6 +64,7 @@ export type {
   OnboardingState,
   Preferences,
   Proposal,
+  ReleaseChannel,
   Source,
   SourceLink,
   SourceState,
@@ -66,6 +73,15 @@ export type {
   UpdateProgress,
   WowInstall,
   WtfBackup,
+}
+
+/**
+ * Runs `handler` when the user chooses Addonium → Settings… (⌘,) in the native menu bar. The
+ * event name mirrors `menu::OPEN_SETTINGS_EVENT` in src-tauri. Resolves to a function that stops
+ * listening.
+ */
+export function onMenuSettings(handler: () => void): Promise<UnlistenFn> {
+  return listen('open-settings', handler)
 }
 
 export function getAppInfo(): Promise<AppInfo> {
@@ -95,6 +111,23 @@ export function addonScan(folder: string): Promise<AddonScan> {
 /** Records whether Addonium should leave an addon alone in this game version. */
 export function setAddonIgnored(folder: string, addon: string, ignored: boolean): Promise<void> {
   return invoke('set_addon_ignored', { folder, addon, ignored })
+}
+
+/** Pins an addon at its installed version (no updates, Update all included), or unpins it. */
+export function setAddonPinned(folder: string, addon: string, pinned: boolean): Promise<void> {
+  return invoke('set_addon_pinned', { folder, addon, pinned })
+}
+
+/**
+ * Sets the release channel a confirmed addon follows. Returns the game version's reviews, which
+ * show the new channel's latest release when this session checked it.
+ */
+export function setAddonChannel(
+  folder: string,
+  addon: string,
+  channel: ReleaseChannel,
+): Promise<AddonReview[]> {
+  return invoke<AddonReview[]>('set_addon_channel', { folder, addon, channel })
 }
 
 /**
@@ -212,6 +245,19 @@ export function gameIcon(folder: string): Promise<string | null> {
 }
 
 /** When a game version's addons were last checked for updates (ms since the epoch), or null. */
+/**
+ * Checks and updates every game version with confirmed addons, one after another, each with its
+ * own WTF backup. Leaves out ignored, pinned and locally modified addons. Only call it because the
+ * user asked (hard rule 8).
+ */
+export function updateAllGameVersions(
+  onProgress: (progress: AllVersionsProgress) => void = () => {},
+): Promise<GameVersionUpdates[]> {
+  const channel = new Channel<AllVersionsProgress>()
+  channel.onmessage = onProgress
+  return invoke<GameVersionUpdates[]>('update_all_game_versions', { onProgress: channel })
+}
+
 export function addonsLastChecked(folder: string): Promise<number | null> {
   return invoke<number | null>('addons_last_checked', { folder })
 }

@@ -32,8 +32,9 @@ pub use hash_cache::{CachedHashes, FolderSignature};
 pub use installed::InstalledRelease;
 pub use mapping::{Channel, Confidence, DEFAULT_SOURCE_ORDER, Mapping, MatchedBy};
 pub use review::{
-    AddonCheck, AddonReview, CheckProgress, ConfirmedSource, LatestRelease, LocalStatus, Proposal,
-    SourceFailure, UpdateBatch, UpdateCheck, UpdateFailure, UpdateProgress, UpdateStatus,
+    AddonCheck, AddonReview, AllVersionsProgress, CheckProgress, ConfirmedSource,
+    GameVersionUpdates, LatestRelease, LocalStatus, Proposal, SourceFailure, UpdateBatch,
+    UpdateCheck, UpdateFailure, UpdateProgress, UpdateStatus,
 };
 pub use setup::{
     BACKUPS_KEEP, KeyImport, KeyImportOutcome, KeyImportReport, KeyRequirement, KnownManager,

@@ -5,6 +5,9 @@ on its own. **Nothing automatic is switched on unless you tick it.** You can cha
 later in Settings: update checks are under **General**, backups and the sync folder under
 **Backups & sync**.
 
+To open Settings, click **Settings** at the bottom of the sidebar, or choose
+**Addonium → Settings…** in the menu bar. The shortcut is **⌘,** (Command and comma).
+
 <!-- screenshot: the Preferences step of setup -->
 
 ## Addonium updates

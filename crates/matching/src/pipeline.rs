@@ -1850,7 +1850,7 @@ mod flow {
         );
         assert_eq!(seen[0].review.preselected, Some(Source::Curseforge));
         assert!(seen[0].review.prepared_updates.is_empty());
-        assert_eq!(seen[1].review.prepared_updates.len(), 1);
+        assert_eq!(seen[1].review.prepared_updates.len(), 3, "one per channel");
         // The last message matches the final result.
         assert_eq!(seen[1].review, run.reviews[0]);
     }

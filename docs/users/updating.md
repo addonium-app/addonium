@@ -21,9 +21,52 @@ When updates are available, an **Update all** button appears above the list, nex
 button. It updates every addon with an update in this game version, a few at a time.
 
 Addons whose files you changed yourself are left out of **Update all**. Update them one at a time
-(see below).
+(see below). Pinned addons are left out too (see below).
 
 <!-- screenshot: the line above the list with "Update all 3" -->
+
+## Update all game versions
+
+If you play more than one game version, such as Retail and Classic, click **Update all game
+versions** next to the game version buttons. Addonium then goes through each game version where
+you confirmed where addons come from:
+
+1. It checks for updates, as the check button does. The button says *Checking Classic…*.
+2. It updates what it found, as **Update all** does: *Updating 3 addons in Classic…*. Your addon
+   settings for that game version are backed up first.
+
+When it's done, a message says how many addons were updated and where. Addons it left out, such as
+pinned addons and addons whose files you changed, stay as they are. Anything that went wrong is
+listed per game version.
+
+<!-- screenshot: the "Update all game versions" button while it runs -->
+
+## Beta and alpha releases
+
+Addons follow stable releases. Some authors also publish test versions on CurseForge, Wago Addons
+or GitHub. To get them:
+
+1. Open the addon's row.
+2. Under **Updates**, choose what to **Get**:
+    - **Stable releases**: full releases only.
+    - **Beta and stable**: betas too.
+    - **Everything, alphas included**: every test version as well.
+
+The row shows the newest release of your choice straight away. Test versions can have bugs. To go
+back, choose **Stable releases**: the next stable release then replaces the test version, or roll
+back now if you kept the previous version.
+
+WoWInterface and Tukui publish one version of each addon, so there's nothing to choose there.
+
+<!-- screenshot: an addon's details with the "Get" menu under Updates -->
+
+## Pin an addon to its version
+
+To keep an addon at the version you have, open its row and tick **Pin at 1.2.3** under
+**Updates**. Its row then says **Pinned**. Addonium doesn't offer updates for it, and **Update all**
+skips it. Untick the box to get updates again.
+
+Pinning is per game version: pinning an addon in Retail doesn't pin it in Classic.
 
 ## Your addon settings are backed up first
 
@@ -114,6 +157,5 @@ Some updates can't be installed:
 
 ## Coming later
 
-Choosing beta or alpha releases, pinning an addon to its current version, rolling back to a
-version older than the previous one, and finding and installing new addons. Removing an addon is described in
+Rolling back to a version older than the previous one, and finding and installing new addons. Removing an addon is described in
 [Your addons](your-addons.md#removing-an-addon).

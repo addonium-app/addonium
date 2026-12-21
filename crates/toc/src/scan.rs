@@ -203,6 +203,7 @@ pub fn scan_addons(addons_dir: &Path, game_version: Option<&str>) -> std::io::Re
                 folders,
                 ambiguous_with: group.ambiguous_with,
                 ignored: false,
+                pinned: false,
             })
         })
         .collect();

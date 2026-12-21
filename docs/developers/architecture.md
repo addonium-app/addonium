@@ -109,6 +109,16 @@ seeded from the release's on first run; see [Local development setup](setup.md#w
 - **Addon groups** (migration 8, table `addon_group`, #159): per game version, which addon
   (`member`, a main folder the scan finds on its own) ships in one download with another
   (`root`). Learned from exact release matches; folder names only.
+- **Update all game versions** (`update_all_game_versions`, #25) runs `check_addons` and then
+  `update_addons` for each game version with a confirmed mapping, one after another, so each
+  takes its own `WTF` backup. It picks addons with `AddonReview::updatable_in_bulk` (the rule the
+  pane's Update all mirrors) and leaves out ignored and pinned ones. Progress
+  (`AllVersionsProgress`) and one `GameVersionUpdates` per game version go back to the UI.
+- **Addon choices** (migration 5, table `addon_setting`): per game version and addon, the
+  user's ignore choice (`NULL` means the default) and, since migration 10, whether it's
+  **pinned** (#25). `update_addons` refuses a pinned addon, and the UI leaves it out of Update
+  all. The channel an addon follows lives on its mappings (`Store::set_addon_channel` changes
+  them all). An update that renames the main folder carries the channel and pin over.
 - **Folder hashes** (migration 9, table `folder_hash`, #166): per game version and addon folder,
   its CurseForge fingerprint and Wago hash, the `stat` signature the folder had when they were
   computed (file count, total size, newest modification and status-change times, inode) and the
@@ -347,9 +357,12 @@ beta also betas, alpha everything. It compares that release with what's installe
   `1.2` doesn't match `1.2.3`.
 - Files modified locally are `Unknown`.
 
-The results are kept with the review (`prepared_updates`, backend only). `update`, the one the
-UI sees, is the one for the confirmed source and project: confirming a source that wasn't
-prepared shows none until the next check. The Addons pane derives the row
+The results are kept with the review (`prepared_updates`, backend only), **one per channel**
+(`assess_channels`), so `set_addon_channel` shows the new channel's latest release without
+another request. `update`, the one the UI sees, is the one for the confirmed source, project and
+channel: confirming a source that wasn't prepared shows none until the next check. After an
+update, `AddonReview::mark_updated` marks the followed channel up to date and compares the other
+channels' latest releases with the installed one by version and release date. The Addons pane derives the row
 icon and "updated at source" from it. Like everything else from sources, it's kept in memory
 only (ADR-0010).
 
@@ -659,10 +672,26 @@ First-run setup (spec §5) is `ui/src/lib/Onboarding.svelte`. `App.svelte` shows
 ## Security posture of the shell
 
 - **Capabilities:** the main window gets only what the UI needs
-  (`src-tauri/capabilities/default.json`): `core:window:allow-start-dragging` and
-  `core:window:allow-internal-toggle-maximize`. Those let the unified title bar's drag region move
-  the window and zoom it on double-click. The app's own commands need no permissions. Add
+  (`src-tauri/capabilities/default.json`). The app's own commands need no permissions. Add
   permissions only when a feature needs them, and say why in the PR.
+    - `core:window:allow-start-dragging` and `core:window:allow-internal-toggle-maximize` let the
+      unified title bar's drag region move the window and zoom it on double-click.
+    - `core:event:allow-listen` and `core:event:allow-unlisten` let the UI hear the menu bar's
+      `open-settings` event and stop listening (see **Menu bar** below). Tauri can't narrow
+      listening to one event name, but Addonium emits no other events of its own. Only the
+      backend emits, so the UI has no `allow-emit`: it can't send events to the backend or to
+      other windows.
+- **Menu bar** (`src-tauri/src/menu.rs`): on macOS Addonium replaces Tauri's default menu with its
+  own. It adds **Settings…** (⌘,) right after About in the app menu, and Show All after Hide
+  Others. Edit, View, Window and Help keep the default's items, so copy, paste and select all
+  keep working in text fields. The default's File menu held only Close Window (⌘W), which is
+  also in Window, so it is left out.
+  Choosing Settings… emits `open-settings` to the `main` window only. `App.svelte` listens through
+  `onMenuSettings` in `api.ts` and opens the Settings pane, but not during setup. The menu owns
+  the ⌘, shortcut, so the UI has no keyboard handler for it. Windows and Linux have no menu bar,
+  as before: Tauri adds no default menu there, and an in-window menu bar would clash with the
+  unified title bar. Settings stays in the sidebar on every platform. The port decides on a menu
+  and a Ctrl+, shortcut for those platforms.
 - **Window chrome:** macOS unified title bar (`titleBarStyle: "Overlay"`, title text hidden). The
   traffic lights sit over the sidebar, and the window title stays "Addonium" for Mission Control
   and the Window menu.

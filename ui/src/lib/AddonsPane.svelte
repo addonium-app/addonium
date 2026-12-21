@@ -8,6 +8,7 @@
   import RefreshCw from '@lucide/svelte/icons/refresh-cw'
   import Search from '@lucide/svelte/icons/search'
   import EmptyState from './EmptyState.svelte'
+  import { hasChannels } from './sources'
   import GameIcon from './GameIcon.svelte'
   import StatusIcon from './StatusIcon.svelte'
   import {
@@ -20,14 +21,18 @@
     forgetAddonSource,
     preferences,
     setAddonIgnored,
+    setAddonPinned,
+    setAddonChannel,
     launcherGames,
     removeAddon,
     rollBackAddon,
     rollbackTargets,
     updateAddons,
+    updateAllGameVersions,
     openSourceLink,
     type AddonCheck,
     type AddonStatus,
+    type AllVersionsProgress,
     type AddonReview,
     type AddonScan,
     type GameVersion,
@@ -35,6 +40,7 @@
     type InstalledAddon,
     type InstalledRelease,
     type Proposal,
+    type ReleaseChannel,
     type Source,
     type SourceLink,
     type UpdateProgress,
@@ -163,7 +169,8 @@
 
   /** The row's icon: a confirmed addon's update check, where it says more than the scan. */
   function rowStatus(a: InstalledAddon, r: AddonReview | undefined): AddonStatus {
-    const update = a.ignored ? undefined : r?.update?.status
+    // A pinned addon shows no update: it stays at its installed version.
+    const update = a.ignored || a.pinned ? undefined : r?.update?.status
     if (update === 'updateAvailable') return 'updateAvailable'
     // An out-of-date interface still matters when the latest release is installed.
     if (update === 'upToDate' && a.status !== 'outOfDate') return 'upToDate'
@@ -177,17 +184,79 @@
   /** Whether Addonium can install the addon's update: confirmed, newer, and downloadable. */
   const canUpdate = (a: InstalledAddon, r: AddonReview | undefined) =>
     !a.ignored &&
+    !a.pinned &&
     r?.confirmed != null &&
     r.update?.status === 'updateAvailable' &&
     r.update.latest != null &&
     !r.update.latest.withheld
 
-  /** What "Update all" updates: everything updatable except locally modified addons. */
+  /**
+   * What "Update all" updates: everything updatable except locally modified addons (mirrors
+   * `AddonReview::updatable_in_bulk`, which "Update all game versions" uses).
+   */
   const updatable = $derived(
     (scan?.addons ?? []).filter(
       (a) => canUpdate(a, reviews[a.id]) && reviews[a.id]?.local.kind !== 'modifiedLocally',
     ),
   )
+
+  /** "Update all game versions": where it got to, while it runs. */
+  let allVersions = $state<AllVersionsProgress | { kind: 'starting' } | null>(null)
+
+  function allVersionsText(p: AllVersionsProgress | { kind: 'starting' }): string {
+    if (p.kind === 'starting') return 'Starting…'
+    const label = games?.find((g) => g.folder === p.folder)?.label ?? p.folder
+    return p.kind === 'checking'
+      ? `Checking ${label}…`
+      : `Updating ${plural(p.count, 'addon')} in ${label}…`
+  }
+
+  async function updateEverywhere() {
+    if (allVersions || checking || busyUpdating) return
+    allVersions = { kind: 'starting' }
+    try {
+      const results = await updateAllGameVersions((p) => (allVersions = p))
+      const updated = results.reduce((n, r) => n + r.updated.length, 0)
+      if (results.length === 0) {
+        toast('No game version has addons with a confirmed source yet.')
+      } else if (updated === 0) {
+        toast(`Checked ${plural(results.length, 'game version')}. Nothing to update.`)
+      } else {
+        const where = results.filter((r) => r.updated.length > 0).map((r) => r.label)
+        toast(`Updated ${plural(updated, 'addon')} in ${listed(where)}.`)
+      }
+      for (const r of results) {
+        if (r.error) toast(`${r.label}: ${r.error}`, 'error')
+        if (r.failed.length > 0) {
+          toast(
+            `${r.label}: couldn’t update ${listed(r.failed.map((f) => f.addon))}. Open ${r.label} to see why.`,
+            'error',
+          )
+        }
+        for (const s of r.unreachable) {
+          toast(`${r.label}: couldn’t reach ${sourceName[s]}, so its updates are missing.`, 'error')
+        }
+      }
+      const folder = selected
+      if (folder && results.some((r) => r.folder === folder)) {
+        const [fresh, list, at] = await Promise.all([
+          addonScan(folder),
+          addonReviews(folder),
+          addonsLastChecked(folder),
+        ])
+        if (selected !== folder) return
+        scan = fresh
+        setReviews(list)
+        lastChecked = at
+        checkedNow = true
+        await loadRollbacks(folder)
+      }
+    } catch (e) {
+      toast(typeof e === 'string' ? e : 'Couldn’t update the game versions. Try again.', 'error')
+    } finally {
+      allVersions = null
+    }
+  }
 
   /** Rows being updated, by main folder, with how far they got. */
   let updating = $state<Record<string, UpdateProgress | { kind: 'queued' }>>({})
@@ -225,7 +294,7 @@
     removeDropped: string[] = [],
   ) {
     const folder = selected
-    if (!folder || addons.length === 0 || busyUpdating || checking) return
+    if (!folder || addons.length === 0 || busyUpdating || checking || allVersions) return
     confirmingOverwrite = null
     confirmingDrop = Object.fromEntries(
       Object.entries(confirmingDrop).filter(([k]) => !addons.includes(k)),
@@ -420,7 +489,7 @@
   /** Matches this game version's addons to their sources; the user clicked the check button. */
   async function check() {
     const folder = selected
-    if (!folder || checking) return
+    if (!folder || checking || allVersions) return
     checking = true
     waiting = Object.fromEntries(
       (scan?.addons ?? []).filter((a) => !a.ignored).map((a) => [a.id, true] as const),
@@ -485,6 +554,27 @@
     changeSource(addon, (folder) => confirmAddonSource(folder, addon, p.source, p.projectId))
   const forget = (addon: string) =>
     changeSource(addon, (folder) => forgetAddonSource(folder, addon))
+  const setChannel = (addon: string, channel: ReleaseChannel) =>
+    changeSource(addon, (folder) => setAddonChannel(folder, addon, channel))
+
+  const channelText: Record<ReleaseChannel, string> = {
+    stable: 'Stable releases',
+    beta: 'Beta and stable',
+    alpha: 'Everything, alphas included',
+  }
+
+  async function setPinned(id: string, pinned: boolean) {
+    const folder = selected
+    const addon = scan?.addons.find((a) => a.id === id)
+    if (!folder || !addon) return
+    addon.pinned = pinned
+    try {
+      await setAddonPinned(folder, id, pinned)
+    } catch {
+      addon.pinned = !pinned
+      toast('Couldn’t save that change. Try again.', 'error')
+    }
+  }
 
   async function confirmAll() {
     const confirmed = (list: AddonReview[]) => list.filter((r) => r.confirmed !== null).length
@@ -682,6 +772,22 @@
           </button>
         {/each}
       </div>
+      {#if games.length > 1}
+        <button
+          class="all-versions"
+          disabled={allVersions !== null || checking || busyUpdating}
+          onclick={updateEverywhere}
+          aria-live="polite"
+          title="Check every game version for updates, then update them"
+        >
+          {#if allVersions}
+            <span class="spin" aria-hidden="true"><LoaderCircle size={14} /></span>
+            {allVersionsText(allVersions)}
+          {:else}
+            Update all game versions
+          {/if}
+        </button>
+      {/if}
     {/if}
     <label class="search">
       <Search size={14} aria-hidden="true" />
@@ -713,7 +819,7 @@
       {#if updatable.length > 0 || busyUpdating}
         <button
           class="primary update-all"
-          disabled={busyUpdating || checking}
+          disabled={busyUpdating || checking || allVersions !== null}
           onclick={() => runUpdates(updatable.map((a) => a.id))}
         >
           {#if busyUpdating}
@@ -723,7 +829,12 @@
           {/if}
         </button>
       {/if}
-      <button class="check" disabled={checking || busyUpdating} onclick={check} aria-live="polite">
+      <button
+        class="check"
+        disabled={checking || busyUpdating || allVersions !== null}
+        onclick={check}
+        aria-live="polite"
+      >
         {#if checking}
           Checking for updates…
           <span class="spin" aria-hidden="true"><LoaderCircle size={14} /></span>
@@ -818,6 +929,9 @@
                   <span class="disclosure" aria-hidden="true"><ChevronRight size={14} /></span>
                   {displayTitle(a)}
                   {#if a.ignored}<span class="tag">Ignored</span>{/if}
+                  {#if !a.ignored && a.pinned}
+                    <span class="tag" title="Pinned: Addonium keeps this version">Pinned</span>
+                  {/if}
                   {#if !a.ignored && r?.local.kind === 'modifiedLocally'}
                     <span class="tag warn">Modified locally</span>
                   {/if}
@@ -1074,6 +1188,45 @@
                     matched to its source.
                   </p>
                 {/if}
+                {#if !a.ignored && r?.confirmed}
+                  {@const c = r.confirmed}
+                  <div class="updates">
+                    <h3>Updates</h3>
+                    {#if hasChannels[c.source]}
+                      <label class="channel">
+                        Get
+                        <select
+                          value={c.channel}
+                          disabled={saving !== null || checking || busyUpdating}
+                          onchange={(e) =>
+                            setChannel(a.id, e.currentTarget.value as ReleaseChannel)}
+                        >
+                          {#each ['stable', 'beta', 'alpha'] as const as ch (ch)}
+                            <option value={ch}>{channelText[ch]}</option>
+                          {/each}
+                        </select>
+                      </label>
+                      {#if c.channel !== 'stable'}
+                        <p class="muted hint">
+                          Test versions can have bugs. Switch back to stable releases any time; the
+                          next stable release then replaces the test version.
+                        </p>
+                      {/if}
+                    {/if}
+                    <label class="ignore">
+                      <input
+                        type="checkbox"
+                        checked={a.pinned}
+                        disabled={busyUpdating}
+                        onchange={(e) => setPinned(a.id, e.currentTarget.checked)}
+                      />
+                      Pin at {a.version ?? 'this version'}
+                    </label>
+                    <p class="muted hint">
+                      Addonium keeps this version and won’t update it, not even with Update all.
+                    </p>
+                  </div>
+                {/if}
                 <label class="ignore">
                   <input
                     type="checkbox"
@@ -1242,6 +1395,12 @@
     align-items: center;
     gap: 12px;
     margin: 24px 0 12px;
+  }
+
+  .all-versions {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
   }
 
   .switcher {
@@ -1491,7 +1650,8 @@
     cursor: default;
   }
 
-  .origin h3 {
+  .origin h3,
+  .updates h3 {
     margin: 0 0 6px;
     font-size: 12px;
     font-weight: 600;
@@ -1651,6 +1811,22 @@
     align-items: center;
     gap: 8px;
     margin-top: 10px;
+    font-weight: 500;
+  }
+
+  .updates {
+    margin-top: 10px;
+  }
+
+  .updates .hint {
+    margin: 2px 0 6px;
+    font-size: 12px;
+  }
+
+  .channel {
+    display: flex;
+    align-items: center;
+    gap: 8px;
     font-weight: 500;
   }
 

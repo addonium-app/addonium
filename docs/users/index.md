@@ -15,7 +15,7 @@
 - [x] [Finding your WoW installation](finding-your-game.md)
 - [x] [Your existing addons](your-addons.md), including confirming where each comes from
 - [x] [Updating addons](updating.md)
-- [ ] Pinning, release channels and rollback
+- [x] Pinning, release channels and rollback
 - [ ] Launching the game
 - [ ] News feeds
 - [ ] Moving to a new computer: sync folder, import and resync
