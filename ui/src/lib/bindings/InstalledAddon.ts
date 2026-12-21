@@ -59,4 +59,8 @@ ambiguousWith: Array<string>,
  * Addonium leaves it alone: no matching, update checks or updates. The user's choice, or by
  * default when it's not for this game version (see [`AddonScan::apply_ignore_choices`]).
  */
-ignored: boolean, };
+ignored: boolean, 
+/**
+ * The user pinned it at its installed version: Addonium offers no updates for it (#25).
+ */
+pinned: boolean, };

@@ -796,6 +796,63 @@ async fn set_addon_ignored(
     .await
 }
 
+/// Pins an addon at its installed version, or unpins it (#25). Pinned addons get no updates,
+/// Update all included. Only accepts a game version discovery finds and an addon its scan
+/// contains (validated IPC input).
+#[tauri::command]
+async fn set_addon_pinned(
+    app: AppHandle,
+    folder: String,
+    addon: String,
+    pinned: bool,
+) -> Result<(), String> {
+    let cache = app.state::<Arc<Mutex<ScanCache>>>().inner().clone();
+    let store = store(&app);
+    blocking(move || {
+        let (game, _, addons_dir, _) = game_context(&folder)?;
+        let store = store
+            .lock()
+            .map_err(|_| "the state database is unavailable".to_owned())?;
+        let scan = grouped_scan(
+            &cache,
+            &store,
+            &folder,
+            &addons_dir,
+            game.version.as_deref(),
+        )?;
+        if !scan.addons.iter().any(|a| a.id == addon) {
+            return Err(format!("unknown addon: {addon}"));
+        }
+        store
+            .set_addon_pinned(&folder, &addon, pinned)
+            .map_err(|e| e.to_string())
+    })
+    .await
+}
+
+/// Sets the release channel a confirmed addon follows (#25). This session's check already
+/// prepared each channel's latest release, so the returned reviews show the new channel's
+/// update at once (validated IPC input: the addon needs a mapping in this game version).
+#[tauri::command]
+async fn set_addon_channel(
+    app: AppHandle,
+    folder: String,
+    addon: String,
+    channel: addonium_core::Channel,
+) -> Result<Vec<AddonReview>, String> {
+    let checked = checked_reviews(&app);
+    with_store(&app, move |store, _| {
+        if !store
+            .set_addon_channel(&folder, &addon, channel)
+            .map_err(|e| e.to_string())?
+        {
+            return Err("confirm where it comes from first".to_owned());
+        }
+        current_reviews_for(store, &checked, &folder)
+    })
+    .await
+}
+
 /// This session's last check per game version folder. Held in memory only: source API data is
 /// never persisted (ADR-0010).
 type CheckedReviews = Arc<Mutex<std::collections::HashMap<String, Vec<AddonReview>>>>;
@@ -948,6 +1005,10 @@ async fn update_addons(
                 failed.push(refuse("it's no longer in the AddOns folder"));
                 continue;
             };
+            if installed.pinned {
+                failed.push(refuse("it's pinned; unpin it to update it"));
+                continue;
+            }
             let Some(mapping) = mappings.iter().find(|m| &m.addon == addon && m.confirmed) else {
                 failed.push(refuse("confirm where it comes from first"));
                 continue;
@@ -1332,6 +1393,7 @@ fn grouped_scan(
         }
     }
     scan.apply_ignore_choices(&store.ignore_choices(folder).map_err(|e| e.to_string())?);
+    scan.apply_pins(&store.pinned_addons(folder).map_err(|e| e.to_string())?);
     Ok(scan)
 }
 
@@ -1430,6 +1492,12 @@ fn record_update(
 ) -> Result<(), String> {
     let main = &done.installed.main;
     let renamed = *main != done.addon;
+    let channel = store
+        .mappings(folder)
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .find(|m| m.addon == done.addon && m.confirmed)
+        .map_or(addonium_core::Channel::Stable, |m| m.channel);
     store
         .record_install(
             &addonium_core::InstalledRelease {
@@ -1462,6 +1530,19 @@ fn record_update(
         store
             .confirm_mapping(folder, main, old.source, &old.project_id, old.matched_by)
             .map_err(|e| e.to_string())?;
+        // The new main folder has no mapping of its own yet: keep the channel and pin.
+        store
+            .set_addon_channel(folder, main, old.channel)
+            .map_err(|e| e.to_string())?;
+        if store
+            .pinned_addons(folder)
+            .map_err(|e| e.to_string())?
+            .contains(&done.addon)
+        {
+            store
+                .set_addon_pinned(folder, main, true)
+                .map_err(|e| e.to_string())?;
+        }
         store
             .forget_mappings(folder, &done.addon)
             .map_err(|e| e.to_string())?;
@@ -1473,7 +1554,12 @@ fn record_update(
         if rolled_back {
             review.mark_rolled_back(done.source, &done.project_id, &done.version, main);
         } else {
-            review.mark_updated(done.source, &done.project_id, &done.version, main);
+            review.mark_updated(
+                (done.source, &done.project_id),
+                channel,
+                &done.version,
+                main,
+            );
         }
     }
     Ok(())
@@ -1916,6 +2002,8 @@ pub fn run() {
             last_update_check,
             addons_last_checked,
             set_addon_ignored,
+            set_addon_pinned,
+            set_addon_channel,
             check_addons,
             update_addons,
             rollback_targets,

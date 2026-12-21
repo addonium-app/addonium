@@ -64,8 +64,8 @@ Open a confirmed addon's row to see its **latest release** and its date, for exa
 release: 11.2.3, 12 Dec 2026. You have it.* Addonium knows you have it when your files are exactly
 that release. When it can't tell that from the files, it compares version numbers.
 
-- Addons follow the **stable** channel: only full releases count. Beta and alpha channels come
-  with a later update.
+- Addons follow **stable** releases unless you choose otherwise. See
+  [Beta and alpha releases](updating.md#beta-and-alpha-releases).
 - If an addon's files were changed locally, Addonium can't tell whether you have the latest
   release, and says so.
 - To install an update, open the row and click **Update to …**, or use **Update all** above the

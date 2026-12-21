@@ -44,6 +44,8 @@ pub enum LocalStatus {
 pub struct ConfirmedSource {
     pub source: Source,
     pub project_id: String,
+    /// The release channel the addon follows (#25).
+    pub channel: Channel,
 }
 
 /// The newest release on the addon's channel at its confirmed source.
@@ -79,6 +81,9 @@ pub enum UpdateStatus {
 pub struct UpdateCheck {
     pub source: Source,
     pub project_id: String,
+    /// The channel the check follows. A check prepares one per channel, so changing an addon's
+    /// channel shows its update at once (#25).
+    pub channel: Channel,
     pub latest: Option<LatestRelease>,
     pub status: UpdateStatus,
 }
@@ -114,22 +119,59 @@ pub struct AddonReview {
 }
 
 impl AddonReview {
-    /// Records that the addon was just updated to `version` from `source`'s `project_id`, so this
-    /// session's results show it up to date. `main` is its main folder now (a release may rename
-    /// it). Changes the prepared checks too: the shown update is rebuilt from them.
-    pub fn mark_updated(&mut self, source: Source, project_id: &str, version: &str, main: &str) {
+    /// Records that the addon was just updated to `version`, the latest release on `channel` at
+    /// `source`'s `project_id`, so this session's results show it up to date. `main` is its main
+    /// folder now (a release may rename it). Changes the prepared checks too: the shown update is
+    /// rebuilt from them. Checks for other channels compare their latest release with this one by
+    /// version and release date.
+    pub fn mark_updated(
+        &mut self,
+        (source, project_id): (Source, &str),
+        channel: Channel,
+        version: &str,
+        main: &str,
+    ) {
         main.clone_into(&mut self.addon);
         self.local = LocalStatus::Release {
             source,
             version: version.to_owned(),
         };
+        let same = |c: &UpdateCheck| c.source == source && c.project_id == project_id;
+        // When the installed release is known, from the followed channel's check.
+        let installed_ms = self
+            .prepared_updates
+            .iter()
+            .chain(self.update.as_ref())
+            .filter(|c| same(c) && c.channel == channel)
+            .find_map(|c| c.latest.as_ref().filter(|l| l.version == version))
+            .and_then(|l| l.released_ms);
         for check in self
             .prepared_updates
             .iter_mut()
             .chain(self.update.as_mut())
-            .filter(|c| c.source == source && c.project_id == project_id)
+            .filter(|c| same(c))
         {
-            check.status = UpdateStatus::UpToDate;
+            check.status = if check.channel == channel {
+                UpdateStatus::UpToDate
+            } else {
+                match (&check.latest, installed_ms) {
+                    (Some(latest), _) if latest.version == version => UpdateStatus::UpToDate,
+                    (
+                        Some(LatestRelease {
+                            released_ms: Some(latest_ms),
+                            ..
+                        }),
+                        Some(ms),
+                    ) => {
+                        if *latest_ms > ms {
+                            UpdateStatus::UpdateAvailable
+                        } else {
+                            UpdateStatus::UpToDate
+                        }
+                    }
+                    _ => UpdateStatus::Unknown,
+                }
+            };
         }
     }
 
@@ -310,6 +352,7 @@ mod tests {
         let check = |version: &str| UpdateCheck {
             source: Source::Curseforge,
             project_id: "1".to_owned(),
+            channel: Channel::Stable,
             latest: Some(LatestRelease {
                 version: version.to_owned(),
                 released_ms: None,
@@ -341,6 +384,51 @@ mod tests {
     }
 
     #[test]
+    fn updating_on_one_channel_compares_the_other_channels_by_date() {
+        let check = |channel, version: &str, ms: f64| UpdateCheck {
+            source: Source::Curseforge,
+            project_id: "1".to_owned(),
+            channel,
+            latest: Some(LatestRelease {
+                version: version.to_owned(),
+                released_ms: Some(ms),
+                channel,
+                withheld: false,
+            }),
+            status: UpdateStatus::UpdateAvailable,
+        };
+        let mut r = review(None, vec![]);
+        r.prepared_updates = vec![
+            check(Channel::Stable, "2.0", 2.0),
+            check(Channel::Beta, "2.1-beta", 3.0),
+            check(Channel::Alpha, "2.1-beta", 3.0),
+        ];
+        r.update = Some(r.prepared_updates[1].clone());
+        r.mark_updated(
+            (Source::Curseforge, "1"),
+            Channel::Beta,
+            "2.1-beta",
+            "Addon",
+        );
+        let statuses: Vec<_> = r.prepared_updates.iter().map(|c| c.status).collect();
+        // The beta is newer than the stable release, and the alpha channel's latest.
+        assert_eq!(statuses, vec![UpdateStatus::UpToDate; 3]);
+        assert_eq!(r.update.map(|u| u.status), Some(UpdateStatus::UpToDate));
+
+        let mut r = review(None, vec![]);
+        r.prepared_updates = vec![
+            check(Channel::Stable, "2.0", 2.0),
+            check(Channel::Beta, "2.1-beta", 3.0),
+        ];
+        r.mark_updated((Source::Curseforge, "1"), Channel::Stable, "2.0", "Addon");
+        let statuses: Vec<_> = r.prepared_updates.iter().map(|c| c.status).collect();
+        assert_eq!(
+            statuses,
+            vec![UpdateStatus::UpToDate, UpdateStatus::UpdateAvailable]
+        );
+    }
+
+    #[test]
     fn bulk_confirmation_needs_a_high_preselection_and_no_confirmation() {
         let high = review(
             Some(Source::Curseforge),
@@ -360,6 +448,7 @@ mod tests {
         done.confirmed = Some(ConfirmedSource {
             source: Source::Curseforge,
             project_id: "1".to_owned(),
+            channel: Channel::Stable,
         });
         assert!(!done.confirmable_in_bulk());
     }
