@@ -14,7 +14,7 @@ Each candidate project gets a confidence:
 | CurseForge fingerprints or Wago hashes: the main folder is exactly in a release | High |
 | A project ID in your TOC (`X-Curse-Project-ID`, `X-WoWI-ID`, `X-Tukui-ProjectID`) | High |
 | WoWInterface or Tukui lists a file with exactly your folders, and only one project does | High |
-| Another addon manager (WowUp, instawow, the Wago App, the CurseForge app, CurseBreaker) recorded this project for the addon | High |
+| Another addon manager (WowUp, instawow, the Wago App, the CurseForge app, CurseBreaker, LemonUp) recorded this project for the addon | High |
 | Several projects contain your main folder | Medium |
 | Evidence that would be High names two or more projects on one source (for example two managers' records naming different GitHub repositories), and no Certain match settles it | Medium, each |
 | A name search finds a project with exactly your addon's title | Medium |

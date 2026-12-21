@@ -1,0 +1,4 @@
+schema_version = 1
+addon_dir = "{WOW}/_retail_/Interface/AddOns"
+wago_api_key = "DECOY-lemonup-wago-key"
+github_token = "DECOY-lemonup-github-token"

@@ -414,7 +414,7 @@ The match runs on a blocking thread with `block_on`. rustc can't prove the pipel
 (rust-lang/rust#102211).
 
 **Importing from other managers** (`addonium_matching::import`, #105, #145): users switching from
-WowUp, WowUp-CF, instawow, the Wago App, the CurseForge app or CurseBreaker already have an exact record of where each addon came from. `detect(home, game_dirs)`
+WowUp, WowUp-CF, instawow, the Wago App, the CurseForge app, CurseBreaker or LemonUp already have an exact record of where each addon came from. `detect(home, game_dirs)`
 finds their data folders under the home folder, and CurseBreaker's file in the game version folders it's given (the setup summary passes every discovered game version; a check passes its own). `read` dispatches per manager:
 
 - **WowUp / WowUp-CF** (`read_wowup`): `addons.json` plus **only** the `wow_installations`
@@ -468,6 +468,23 @@ finds their data folders under the home folder, and CurseBreaker's file in the g
   Townlong Yak) are skipped. Recorded folders must be plain addon folder names, as the install
   crate's `is_folder_name` checks (not `.`, `..` or hidden, no separators), with no control
   characters; others are dropped. Nothing in `WTF` is ever written.
+- **LemonUp** (`read_lemonup`, #238): a terminal app; on macOS its data is in
+  `~/Library/Application Support/org.archcorsair.lemonup`. Each profile manages one AddOns
+  folder: the default profile's `state.sqlite` is in that folder, the others' in
+  `profiles/<name>/state.sqlite`. Each database is **copied** with its write-ahead log and read
+  there (`open_copy`, shared with instawow), since LemonUp may be running. Only `PRAGMA
+  user_version` 6 is read; another version is refused with a clear error. The AddOns folder is
+  `lemonup_meta.bound_addon_dir`, which gives the game version folder. A profile without it (a
+  database no current LemonUp has opened) is skipped: its folder is otherwise only in the
+  profile's `config.toml`, and `config.toml` and `shared.toml` hold the user's Wago key and
+  GitHub token, so they're **never opened**. From `addons`, rows whose `source` is `github`,
+  `wowinterface`, `wago` or `tukui` are read (`manual` and values this version doesn't know are
+  skipped): `folder` plus `owned_folders[].name` (folder names checked as for CurseBreaker),
+  `source_url` for the project (GitHub `owner/repo`, the WoWInterface ID, the Wago slug or ID from
+  `https://addons.wago.io/addons/<x>`, the Tukui slug from `https://tukui.org/<slug>`),
+  `source_name` (else `name`) for the name, and `version`, or `release_tag` for a GitHub release
+  install (no `git_commit`). LemonUp keeps no channel per addon. Every column is read as optional
+  text, and a row that doesn't fit is skipped.
 
 Records become `MatchedBy::Imported` evidence:
 
@@ -478,7 +495,7 @@ Records become `MatchedBy::Imported` evidence:
 CurseForge IDs are looked up like any other. Wago and other IDs keep the recorded name and a
 source link, so enabling the source later needs no re-matching.
 
-**Slugs:** some managers record a project by slug, not ID (CurseBreaker's Wago URLs, `ElvUI`).
+**Slugs:** some managers record a project by slug, not ID (CurseBreaker's and LemonUp's Wago and Tukui pages, `ElvUI`).
 Those go in `ImportedRecord::slugs`. During a check, and only for records covering an installed
 addon's main folder, the source resolves them to its project: Wago by `GET
 /api/external/addons/{slug}` (the endpoint the managers use themselves; a slug a found project's

@@ -5,15 +5,17 @@
 //! from CurseForge's build of the same version). Records become matching **evidence**
 //! ([`MatchedBy::Imported`](addonium_core::MatchedBy::Imported)); the user still confirms.
 //!
-//! Supported: **WowUp**, **WowUp-CF**, **instawow**, the **Wago App** and the **CurseForge app**
-//! (macOS data folders), and **CurseBreaker** (a file in each game version folder). Others follow
-//! (#145).
+//! Supported: **WowUp**, **WowUp-CF**, **instawow**, the **Wago App**, the **CurseForge app** and
+//! **LemonUp** (macOS data folders), and **CurseBreaker** (a file in each game version folder).
+//! Others follow (#145).
 //!
 //! Rules: everything is read-only, and only the fields needed are read. From WowUp's
 //! `preferences.json` that's the `wow_installations` setting alone. From instawow, each profile's
 //! `config.json` and package database; its top-level `config.json`, which holds access tokens,
 //! is opened only by [`instawow_keys`], when the user asks to import those keys (#152). From
-//! CurseBreaker's file, only its `Addons` list: the keys beside it are skipped while parsing.
+//! CurseBreaker's file, only its `Addons` list: the keys beside it are skipped while parsing. From
+//! LemonUp, each profile's database; its `config.toml` and `shared.toml`, which hold keys, are
+//! never opened.
 //! Other settings (which may hold the user's keys) are never used, and nothing read here is
 //! logged or stored.
 
@@ -46,17 +48,20 @@ pub enum Manager {
     CurseforgeApp,
     /// CurseBreaker: `WTF/CurseBreaker.json` in each game version folder (#201).
     Cursebreaker,
+    /// LemonUp: a `state.sqlite` database per profile (#238).
+    Lemonup,
 }
 
 impl Manager {
     /// Every manager Addonium can import from.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Wowup,
         Self::WowupCf,
         Self::Instawow,
         Self::WagoApp,
         Self::CurseforgeApp,
         Self::Cursebreaker,
+        Self::Lemonup,
     ];
 
     /// Its name as users know it.
@@ -69,6 +74,7 @@ impl Manager {
             Self::WagoApp => "Wago App",
             Self::CurseforgeApp => "CurseForge app",
             Self::Cursebreaker => "CurseBreaker",
+            Self::Lemonup => "LemonUp",
         }
     }
 
@@ -83,6 +89,7 @@ impl Manager {
             Self::WagoApp => Some("Library/Application Support/wago-app"),
             Self::CurseforgeApp => Some("Library/Application Support/CurseForge"),
             Self::Cursebreaker => None,
+            Self::Lemonup => Some("Library/Application Support/org.archcorsair.lemonup"),
         }
     }
 
@@ -94,6 +101,7 @@ impl Manager {
             Self::WagoApp => data_dir.join("config.json").is_file(),
             Self::CurseforgeApp => data_dir.join(CURSEFORGE_INSTANCES).is_file(),
             Self::Cursebreaker => cursebreaker_file(data_dir).is_some(),
+            Self::Lemonup => !lemonup_databases(data_dir).is_empty(),
         }
     }
 
@@ -113,6 +121,9 @@ impl Manager {
                 "~/{dir}/config.json (the game folder) and the .wago files in your AddOns folders"
             ),
             Self::CurseforgeApp => format!("~/{dir}/{CURSEFORGE_INSTANCES}"),
+            Self::Lemonup => format!(
+                "~/{dir}/state.sqlite and profiles/<name>/state.sqlite (its addon lists only)"
+            ),
             Self::Cursebreaker => {
                 "WTF/CurseBreaker.json in each game version folder (such as _retail_) of your \
                  WoW installs"
@@ -175,6 +186,7 @@ pub fn read(found: &FoundManager) -> Result<Vec<ImportedRecord>, ImportError> {
         Manager::WagoApp => read_wago_app(found),
         Manager::CurseforgeApp => read_curseforge_app(found),
         Manager::Cursebreaker => read_cursebreaker(found),
+        Manager::Lemonup => read_lemonup(found),
     }
 }
 
@@ -559,12 +571,14 @@ pub fn read_instawow(found: &FoundManager) -> Result<Vec<ImportedRecord>, Import
     Ok(records)
 }
 
-/// Reads one profile's database from a private copy: instawow may be running, and its database
-/// uses a write-ahead log, so the live files are never opened.
-fn read_instawow_db(
+/// Opens a private copy of another manager's SQLite database, made with its write-ahead log in
+/// a temporary folder: the manager may be running, so the live files are never opened. Refuses a
+/// database whose `PRAGMA user_version` isn't `supported`. The copy lasts as long as the folder
+/// returned with it.
+fn open_copy(
     db: &Path,
-    game_dir: Option<&Path>,
-) -> Result<Vec<ImportedRecord>, ImportError> {
+    supported: i64,
+) -> Result<(tempfile::TempDir, rusqlite::Connection), ImportError> {
     let file = db.display().to_string();
     let format = |detail: String| ImportError::Format {
         file: file.clone(),
@@ -590,13 +604,28 @@ fn read_instawow_db(
     let version: i64 = conn
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .map_err(|e| format(e.to_string()))?;
-    if version != INSTAWOW_DB_VERSION {
+    if version != supported {
         return Err(ImportError::UnsupportedVersion {
-            file: file.clone(),
+            file,
             found: version,
-            supported: INSTAWOW_DB_VERSION,
+            supported,
         });
     }
+    Ok((copy, conn))
+}
+
+/// Reads one profile's database from a private copy: instawow may be running, and its database
+/// uses a write-ahead log, so the live files are never opened.
+fn read_instawow_db(
+    db: &Path,
+    game_dir: Option<&Path>,
+) -> Result<Vec<ImportedRecord>, ImportError> {
+    let file = db.display().to_string();
+    let format = |detail: String| ImportError::Format {
+        file: file.clone(),
+        detail,
+    };
+    let (_copy, conn) = open_copy(db, INSTAWOW_DB_VERSION)?;
     let mut packages = conn
         .prepare(
             "SELECT p.source, p.id, p.slug, p.name, p.url, p.version,
@@ -1184,6 +1213,191 @@ pub fn read_cursebreaker(found: &FoundManager) -> Result<Vec<ImportedRecord>, Im
     Ok(records)
 }
 
+// ---- LemonUp (only the fields used) ----
+
+/// The database version this reader knows (`PRAGMA user_version`).
+const LEMONUP_DB_VERSION: i64 = 6;
+
+/// Each profile's database: the default profile's in the data folder itself, then the others'
+/// in `profiles/<name>/`, by name.
+fn lemonup_databases(data_dir: &Path) -> Vec<PathBuf> {
+    let mut found: Vec<PathBuf> = Vec::new();
+    let default = data_dir.join("state.sqlite");
+    if default.is_file() {
+        found.push(default);
+    }
+    if let Ok(entries) = fs::read_dir(data_dir.join("profiles")) {
+        let mut others: Vec<PathBuf> = entries
+            .filter_map(Result::ok)
+            .map(|e| e.path().join("state.sqlite"))
+            .filter(|p| p.is_file())
+            .collect();
+        others.sort();
+        found.extend(others);
+    }
+    found
+}
+
+/// One entry of `owned_folders`.
+#[derive(Deserialize)]
+struct LemonupOwnedFolder {
+    name: String,
+}
+
+/// The project a LemonUp row names, from its `source` and `source_url`. Wago and Tukui pages
+/// name the project by slug (Wago's may give the ID, which resolves the same way). Manual
+/// installs and sources this version doesn't know give `None`.
+fn lemonup_project(source: &str, url: &str) -> Option<RecordedProject> {
+    let url = url.trim().trim_end_matches('/');
+    let first_segment = |prefixes: &[&str]| {
+        prefixes.iter().find_map(|prefix| {
+            url.get(..prefix.len())
+                .filter(|p| p.eq_ignore_ascii_case(prefix))
+                .and_then(|_| url[prefix.len()..].split(['/', '?', '#']).next())
+                .and_then(slug)
+        })
+    };
+    match source {
+        "github" => {
+            addonium_sources::github::repo_path(url).map(|r| RecordedProject::Id(Source::Github, r))
+        }
+        "wowinterface" => {
+            wowinterface_id(url).map(|id| RecordedProject::Id(Source::Wowinterface, id))
+        }
+        "wago" => first_segment(&["https://addons.wago.io/addons/"])
+            .map(|s| RecordedProject::Slug(Source::Wago, s)),
+        "tukui" => first_segment(&["https://tukui.org/", "https://www.tukui.org/"])
+            .map(|s| RecordedProject::Slug(Source::Tukui, s.to_ascii_lowercase())),
+        _ => None,
+    }
+}
+
+/// Reads LemonUp's profiles: each manages one AddOns folder, with its own database.
+///
+/// # Errors
+///
+/// When a profile's database can't be read, isn't LemonUp's, or is another version.
+pub fn read_lemonup(found: &FoundManager) -> Result<Vec<ImportedRecord>, ImportError> {
+    let mut records = Vec::new();
+    for db in lemonup_databases(&found.data_dir) {
+        records.extend(read_lemonup_db(&db)?);
+    }
+    Ok(records)
+}
+
+/// Reads one profile's database from a private copy. The AddOns folder is the one LemonUp bound
+/// the database to (`lemonup_meta.bound_addon_dir`); a profile without one is skipped, since its
+/// folder is only in the profile's `config.toml`, which also holds keys and is never opened. A
+/// row that isn't in the expected shape is skipped.
+fn read_lemonup_db(db: &Path) -> Result<Vec<ImportedRecord>, ImportError> {
+    let file = db.display().to_string();
+    let format = |detail: String| ImportError::Format {
+        file: file.clone(),
+        detail,
+    };
+    let (_copy, conn) = open_copy(db, LEMONUP_DB_VERSION)?;
+    let has_meta: bool = conn
+        .query_row(
+            "SELECT COUNT(*) > 0 FROM sqlite_master WHERE type = 'table' AND name = 'lemonup_meta'",
+            [],
+            |r| r.get(0),
+        )
+        .map_err(|e| format(e.to_string()))?;
+    let bound: Option<String> = if has_meta {
+        conn.query_row(
+            "SELECT value FROM lemonup_meta WHERE key = 'bound_addon_dir'",
+            [],
+            |r| r.get::<_, Option<String>>(0),
+        )
+        .or_else(|e| match e {
+            rusqlite::Error::QueryReturnedNoRows => Ok(None),
+            other => Err(other),
+        })
+        .map_err(|e| format(e.to_string()))?
+    } else {
+        None
+    };
+    let Some(game_dir) = bound.and_then(|b| game_dir_of_addons(Path::new(b.trim()))) else {
+        return Ok(Vec::new());
+    };
+    let mut rows = conn
+        .prepare(
+            "SELECT name, folder, owned_folders, source, source_url, source_name, version,
+                    git_commit, release_tag
+             FROM addons WHERE source <> 'manual' ORDER BY folder",
+        )
+        .map_err(|e| format(e.to_string()))?;
+    // Every column as optional text: a value of another type counts as missing.
+    let text = |r: &rusqlite::Row<'_>, i: usize| {
+        r.get::<_, Option<String>>(i)
+            .ok()
+            .flatten()
+            .map(|v| v.trim().to_owned())
+            .filter(|v| !v.is_empty())
+    };
+    let all: Vec<[Option<String>; 9]> = rows
+        .query_map([], |r| Ok(std::array::from_fn(|i| text(r, i))))
+        .map_err(|e| format(e.to_string()))?
+        .filter_map(Result::ok)
+        .collect();
+    let mut records = Vec::new();
+    for [
+        name,
+        folder,
+        owned,
+        source,
+        url,
+        source_name,
+        version,
+        git_commit,
+        release_tag,
+    ] in all
+    {
+        let (Some(folder), Some(source), Some(url)) = (folder, source, url) else {
+            continue;
+        };
+        let Some(project) = lemonup_project(&source, &url) else {
+            continue;
+        };
+        if !recorded_folder_name(&folder) {
+            continue;
+        }
+        let mut folders = vec![folder];
+        let owned: Vec<LemonupOwnedFolder> = owned
+            .and_then(|o| serde_json::from_str(&o).ok())
+            .unwrap_or_default();
+        for owned in owned {
+            let name = owned.name.trim();
+            if recorded_folder_name(name) && !folders.iter().any(|f| f.eq_ignore_ascii_case(name)) {
+                folders.push(name.to_owned());
+            }
+        }
+        let (ids, slugs) = match project {
+            RecordedProject::Id(source, id) => (vec![(source, id)], Vec::new()),
+            RecordedProject::Slug(source, slug) => (Vec::new(), vec![(source, slug)]),
+        };
+        // A GitHub release install keeps its tag; one from the source code keeps a commit, and
+        // its version is the TOC's.
+        let installed_version = match (source.as_str(), &git_commit, release_tag) {
+            ("github", None, Some(tag)) => Some(tag),
+            _ => version,
+        };
+        records.push(ImportedRecord {
+            manager: Manager::Lemonup,
+            game_dir: Some(game_dir.clone()),
+            name: source_name.or(name).unwrap_or_else(|| folders[0].clone()),
+            folders,
+            installed_version,
+            ids,
+            slugs,
+            url: Some(url).filter(|u| u.starts_with("https://")),
+            // LemonUp keeps no channel per addon.
+            channel: Channel::Stable,
+        });
+    }
+    Ok(records)
+}
+
 /// The records for one game version folder, from every manager found under `home` or in that
 /// folder, and the managers that couldn't be read (their records are left out).
 #[must_use]
@@ -1399,6 +1613,29 @@ mod tests {
         fs::write(cf.join("AddonGameInstance.json"), instances).expect("write");
         // CurseBreaker: its file in each game version folder (`_forever_` in the old place).
         copy_tree(&fixtures.join("cursebreaker"), &wow);
+        // LemonUp: decoy settings files, and each profile's database built from SQL.
+        let lemon = dir
+            .path()
+            .join("Library/Application Support/org.archcorsair.lemonup");
+        let from = fixtures.join("lemonup");
+        let schema = fs::read_to_string(from.join("schema.sql")).expect("schema");
+        for (profile, files) in [
+            ("", &["config.toml", "shared.toml"][..]),
+            ("profiles/forever", &["config.toml"][..]),
+            ("profiles/unbound", &[][..]),
+        ] {
+            let target = lemon.join(profile);
+            fs::create_dir_all(&target).expect("profile");
+            for name in files {
+                fs::copy(from.join(profile).join(name), target.join(name)).expect("settings");
+            }
+            let rows = fs::read_to_string(from.join(profile).join("db.sql"))
+                .expect("rows")
+                .replace("{WOW}", &wow.display().to_string().replace('\\', "/"));
+            let db = rusqlite::Connection::open(target.join("state.sqlite")).expect("db");
+            db.execute_batch(&schema).expect("schema");
+            db.execute_batch(&rows).expect("rows");
+        }
         // instawow: profile configs, and each profile's database built from SQL.
         let insta = dir.path().join("Library/Application Support/instawow");
         let from = fixtures.join("instawow");
@@ -1456,10 +1693,14 @@ mod tests {
                 Manager::Instawow,
                 Manager::WagoApp,
                 Manager::CurseforgeApp,
-                Manager::Cursebreaker
+                Manager::Cursebreaker,
+                Manager::Lemonup
             ]
         );
-        let cb = found.last().expect("CurseBreaker");
+        let cb = found
+            .iter()
+            .find(|f| f.manager == Manager::Cursebreaker)
+            .expect("CurseBreaker");
         assert_eq!(cb.game_dirs, game_dirs(&wow), "both file locations");
         assert_eq!(cb.data_dir, wow.join("_retail_"));
         // Without game version folders, there's nowhere to find CurseBreaker.
@@ -1471,7 +1712,11 @@ mod tests {
         // The same folder twice is one.
         let twice = [wow.join("_retail_"), wow.join("_retail_/../_retail_")];
         let found = detect(dir.path(), &twice);
-        assert_eq!(found.last().expect("found").game_dirs.len(), 1);
+        let cb = found
+            .iter()
+            .find(|f| f.manager == Manager::Cursebreaker)
+            .expect("found");
+        assert_eq!(cb.game_dirs.len(), 1);
         let empty = tempfile::tempdir().expect("tempdir");
         assert!(detect(empty.path(), &[]).is_empty());
         assert!(detect(empty.path(), &[empty.path().to_path_buf()]).is_empty());
@@ -1806,7 +2051,8 @@ mod tests {
                 (Manager::WagoApp, "ExampleBags"),
                 (Manager::CurseforgeApp, "Example Raid Timers"),
                 (Manager::CurseforgeApp, "Example Map Notes"),
-                (Manager::Cursebreaker, "Example Raid Frames")
+                (Manager::Cursebreaker, "Example Raid Frames"),
+                (Manager::Lemonup, "Example Raid Frames")
             ]
         );
     }
@@ -1821,7 +2067,7 @@ mod tests {
         )
         .expect("break");
         let (records, failures) = records_for(dir.path(), &wow.join("_forever_"));
-        assert_eq!(records.len(), 6, "the other managers' records still count");
+        assert_eq!(records.len(), 7, "the other managers' records still count");
         assert_eq!(failures.len(), 1);
         assert_eq!(failures[0].0, Manager::WowupCf);
     }
@@ -2077,5 +2323,283 @@ mod tests {
             cursebreaker_channel(Some(&serde_json::json!(false))),
             Channel::Stable
         );
+    }
+
+    fn lemonup_dir(dir: &tempfile::TempDir) -> PathBuf {
+        dir.path()
+            .join("Library/Application Support/org.archcorsair.lemonup")
+    }
+
+    #[test]
+    fn reads_lemonup_profiles() {
+        let (dir, wow) = home();
+        // Its settings files hold keys: make sure nothing opens them.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            for f in ["config.toml", "shared.toml", "profiles/forever/config.toml"] {
+                fs::set_permissions(lemonup_dir(&dir).join(f), fs::Permissions::from_mode(0o000))
+                    .expect("chmod");
+            }
+        }
+        let found = detect(dir.path(), &[]);
+        let lemon = found
+            .iter()
+            .find(|f| f.manager == Manager::Lemonup)
+            .expect("found");
+        let records = read(lemon).expect("read");
+        let s = |v: &str| v.to_owned();
+        type Summary<'a> = (
+            &'a str,
+            Vec<String>,
+            Option<&'a str>,
+            Vec<(Source, String)>,
+            Vec<(Source, String)>,
+            Option<&'a str>,
+        );
+        let summary: Vec<Summary> = records
+            .iter()
+            .map(|r| {
+                (
+                    r.name.as_str(),
+                    r.folders.clone(),
+                    r.installed_version.as_deref(),
+                    r.ids.clone(),
+                    r.slugs.clone(),
+                    r.game_dir
+                        .as_deref()
+                        .and_then(Path::file_name)
+                        .and_then(|n| n.to_str()),
+                )
+            })
+            .collect();
+        assert_eq!(
+            summary,
+            vec![
+                (
+                    "ElvUI",
+                    vec![s("ElvUI"), s("ElvUI_Options"), s("ElvUI_Libraries")],
+                    Some("13.80"),
+                    vec![],
+                    vec![(Source::Tukui, s("elvui"))],
+                    Some("_retail_"),
+                ),
+                (
+                    "Example Bad Owned",
+                    vec![s("ExampleBadOwned")],
+                    Some("1.0"),
+                    vec![],
+                    vec![(Source::Wago, s("example-bad-owned"))],
+                    Some("_retail_"),
+                ),
+                (
+                    "Example Bars",
+                    vec![s("ExampleBars")],
+                    Some("v2.0.0"),
+                    vec![(Source::Github, s("example/example-bars"))],
+                    vec![],
+                    Some("_retail_"),
+                ),
+                (
+                    "Example Git",
+                    vec![s("ExampleGit")],
+                    Some("1.1"),
+                    vec![(Source::Github, s("example/example-git"))],
+                    vec![],
+                    Some("_retail_"),
+                ),
+                (
+                    "Example Owned",
+                    vec![s("ExampleOwned"), s("ExampleOwned_Data")],
+                    Some("5.0"),
+                    vec![(Source::Wowinterface, s("90003"))],
+                    vec![],
+                    Some("_retail_"),
+                ),
+                (
+                    "Example Pins",
+                    vec![s("ExamplePins")],
+                    Some("1.4"),
+                    vec![(Source::Wowinterface, s("90002"))],
+                    vec![],
+                    Some("_retail_"),
+                ),
+                (
+                    "Example Raid Frames",
+                    vec![s("ExampleRaidFrames"), s("ExampleRaidFrames_Options")],
+                    Some("3.2.1"),
+                    vec![],
+                    vec![(Source::Wago, s("example-raid-frames"))],
+                    Some("_retail_"),
+                ),
+                (
+                    "Example Raid Frames",
+                    vec![s("ExampleRaidFrames")],
+                    Some("3.1.0"),
+                    vec![],
+                    vec![(Source::Wago, s("exRaid01"))],
+                    Some("_forever_"),
+                ),
+            ],
+            "manual, unknown, hostile and malformed rows and the unbound profile are skipped"
+        );
+        assert!(records.iter().all(|r| r.channel == Channel::Stable));
+        assert_eq!(
+            records[6].url.as_deref(),
+            Some("https://addons.wago.io/addons/example-raid-frames")
+        );
+        assert!(!format!("{records:?}").contains("DECOY"));
+        // Read from copies: nothing is created next to the live databases.
+        let mut left: Vec<String> = fs::read_dir(lemonup_dir(&dir))
+            .expect("data dir")
+            .map(|e| e.expect("entry").file_name().to_string_lossy().into_owned())
+            .collect();
+        left.sort();
+        assert_eq!(
+            left,
+            vec!["config.toml", "profiles", "shared.toml", "state.sqlite"]
+        );
+        // Records for one game version only.
+        let (forever, failures) = records_for(dir.path(), &wow.join("_forever_"));
+        assert!(failures.is_empty(), "{failures:?}");
+        assert_eq!(
+            forever
+                .iter()
+                .filter(|r| r.manager == Manager::Lemonup)
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn other_lemonup_database_versions_are_refused() {
+        let (dir, _) = home();
+        let found = FoundManager {
+            manager: Manager::Lemonup,
+            data_dir: lemonup_dir(&dir),
+            game_dirs: Vec::new(),
+        };
+        let db = lemonup_dir(&dir).join("state.sqlite");
+        for (version, reason) in [
+            (
+                7,
+                "LemonUp\u{2019}s database is a newer version than Addonium understands.",
+            ),
+            (
+                5,
+                "LemonUp\u{2019}s database is an older version than Addonium understands.",
+            ),
+        ] {
+            rusqlite::Connection::open(&db)
+                .expect("db")
+                .execute_batch(&format!("PRAGMA user_version = {version};"))
+                .expect("set");
+            let err = read(&found).expect_err("refused");
+            assert!(
+                err.to_string()
+                    .contains(&format!("database version {version}")),
+                "{err}"
+            );
+            assert_eq!(explain(Manager::Lemonup, &err).reason, reason);
+        }
+    }
+
+    #[test]
+    fn a_broken_lemonup_database_is_reported_not_fatal() {
+        let (dir, wow) = home();
+        let found = FoundManager {
+            manager: Manager::Lemonup,
+            data_dir: lemonup_dir(&dir),
+            game_dirs: Vec::new(),
+        };
+        let db = lemonup_dir(&dir).join("state.sqlite");
+        // Version 6 without the addons table.
+        fs::remove_file(&db).expect("remove");
+        rusqlite::Connection::open(&db)
+            .expect("db")
+            .execute_batch(
+                "CREATE TABLE lemonup_meta (key TEXT, value TEXT);
+                 INSERT INTO lemonup_meta VALUES ('bound_addon_dir', '/W/_retail_/Interface/AddOns');
+                 PRAGMA user_version = 6;",
+            )
+            .expect("db");
+        assert!(matches!(read(&found), Err(ImportError::Format { .. })));
+        // Version 6 without the metadata table: no bound folder, so nothing from it.
+        fs::remove_file(&db).expect("remove");
+        rusqlite::Connection::open(&db)
+            .expect("db")
+            .execute_batch("CREATE TABLE addons (folder TEXT); PRAGMA user_version = 6;")
+            .expect("db");
+        let records = read(&found).expect("read");
+        assert_eq!(
+            records
+                .iter()
+                .map(|r| r.game_dir.as_deref().and_then(Path::file_name))
+                .collect::<Vec<_>>(),
+            vec![Some(std::ffi::OsStr::new("_forever_"))],
+            "only the forever profile's record"
+        );
+        // Not a database at all.
+        fs::write(&db, "not a database, just text").expect("write");
+        assert!(matches!(read(&found), Err(ImportError::Format { .. })));
+        let (records, failures) = records_for(dir.path(), &wow.join("_forever_"));
+        assert_eq!(failures.len(), 1);
+        assert_eq!(failures[0].0, Manager::Lemonup);
+        assert!(
+            !records.is_empty(),
+            "the other managers' records still count"
+        );
+    }
+
+    #[test]
+    fn lemonup_sources() {
+        let id = |s: Source, v: &str| Some(RecordedProject::Id(s, v.to_owned()));
+        let slug = |s: Source, v: &str| Some(RecordedProject::Slug(s, v.to_owned()));
+        for (source, url, expected) in [
+            (
+                "github",
+                "https://github.com/AdiAddons/AdiBags/",
+                id(Source::Github, "adiaddons/adibags"),
+            ),
+            (
+                "wowinterface",
+                "https://www.wowinterface.com/downloads/info25687.html",
+                id(Source::Wowinterface, "25687"),
+            ),
+            (
+                "wago",
+                "https://addons.wago.io/addons/details",
+                slug(Source::Wago, "details"),
+            ),
+            (
+                "wago",
+                "https://addons.wago.io/addons/VBNBxKx5",
+                slug(Source::Wago, "VBNBxKx5"),
+            ),
+            (
+                "tukui",
+                "https://tukui.org/ElvUI",
+                slug(Source::Tukui, "elvui"),
+            ),
+            (
+                "tukui",
+                "https://www.tukui.org/tukui",
+                slug(Source::Tukui, "tukui"),
+            ),
+            ("wago", "https://example.com/addons/details", None),
+            ("wago", "https://addons.wago.io/addons/../x", None),
+            ("tukui", "https://nottukui.org/elvui", None),
+            ("tukui", "https://tukui.org/", None),
+            ("github", "https://github.com/owner", None),
+            ("wowinterface", "https://www.wowinterface.com/forums/", None),
+            ("manual", "https://github.com/owner/repo", None),
+            (
+                "curseforge",
+                "https://www.curseforge.com/wow/addons/x",
+                None,
+            ),
+        ] {
+            assert_eq!(lemonup_project(source, url), expected, "{source} {url}");
+        }
     }
 }

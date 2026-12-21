@@ -1,6 +1,6 @@
 # Switching from another addon manager
 
-If you used **WowUp**, **WowUp-CF**, **instawow**, the **Wago App**, the **CurseForge app** or **CurseBreaker** before, Addonium can use what it knows about
+If you used **WowUp**, **WowUp-CF**, **instawow**, the **Wago App**, the **CurseForge app**, **CurseBreaker** or **LemonUp** before, Addonium can use what it knows about
 your addons: which site each one came from. That helps it recognise every addon exactly, including builds it
 couldn't identify from the files alone (for example, Wago's builds of an addon that's also on
 CurseForge).
@@ -9,7 +9,7 @@ CurseForge).
 
 Setup has an **Import** step. Addonium doesn't look through your Mac on its own: the step waits
 for you. Click **Where does Addonium look?** to see the exact places: WowUp's, WowUp-CF's,
-instawow's, the Wago App's and the CurseForge app's folders in `~/Library/Application Support`,
+instawow's, the Wago App's, the CurseForge app's and LemonUp's folders in `~/Library/Application Support`,
 for the Wago App, the small `.wago` files it leaves in your addon folders, and, for CurseBreaker,
 the `CurseBreaker.json` file in each game version's `WTF` folder (such as `_retail_/WTF`).
 
@@ -35,7 +35,8 @@ the `CurseBreaker.json` file in each game version's `WTF` folder (such as `_reta
   addon folder it installed. For the CurseForge app, it's its list of game installs and their
   addons. Addons the CurseForge app only guessed at aren't used. For CurseBreaker, it's the list
   of addons in its file. That file also holds your Wago and GitHub keys: Addonium skips them and
-  never keeps them.
+  never keeps them. For LemonUp, it's each profile's list of addons and the AddOns folder that
+  list belongs to. LemonUp's settings files, which hold your keys, are never opened.
 - The CurseForge app only knows the game versions it found itself. If it missed one, Addonium
   has no CurseForge app records for that version, and recognises those addons the usual way.
 - It **never** reads the manager's other settings, which may hold your keys (instawow keeps its
@@ -44,13 +45,16 @@ the `CurseBreaker.json` file in each game version's `WTF` folder (such as `_reta
 - It **changes nothing** in the other manager, and leaves your addon files and game settings as
   they are. You can keep using the other manager, or remove it, as you like.
 - Records whose folders are no longer installed aren't used.
-- Addons from Tukui (ElvUI, Tukui) are recognised too, from WowUp, instawow and CurseBreaker
-  records.
-- CurseBreaker names some addons by their web address on Wago rather than by number. Addonium
+- Addons from Tukui (ElvUI, Tukui) are recognised too, from WowUp, instawow, CurseBreaker and
+  LemonUp records.
+- CurseBreaker and LemonUp name some addons by their web address on Wago rather than by number. Addonium
   asks Wago which addon that is when you check for updates, using your own Wago key. Without a
   Wago key, Addonium recognises those addons the usual way.
 - CurseBreaker's development versions (names ending in `:dev`) and addons it still lists from
   sites it no longer supports, such as CurseForge, aren't used.
+- LemonUp addons you installed by hand (not from a site) aren't used. Nor is a LemonUp profile
+  that doesn't say which AddOns folder it manages: open LemonUp once with that profile, and it
+  records the folder.
 
 ## When a check can't read another manager
 
