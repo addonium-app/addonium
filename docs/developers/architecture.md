@@ -109,6 +109,11 @@ seeded from the release's on first run; see [Local development setup](setup.md#w
 - **Addon groups** (migration 8, table `addon_group`, #159): per game version, which addon
   (`member`, a main folder the scan finds on its own) ships in one download with another
   (`root`). Learned from exact release matches; folder names only.
+- **Update all game versions** (`update_all_game_versions`, #25) runs `check_addons` and then
+  `update_addons` for each game version with a confirmed mapping, one after another, so each
+  takes its own `WTF` backup. It picks addons with `AddonReview::updatable_in_bulk` (the rule the
+  pane's Update all mirrors) and leaves out ignored and pinned ones. Progress
+  (`AllVersionsProgress`) and one `GameVersionUpdates` per game version go back to the UI.
 - **Addon choices** (migration 5, table `addon_setting`): per game version and addon, the
   user's ignore choice (`NULL` means the default) and, since migration 10, whether it's
   **pinned** (#25). `update_addons` refuses a pinned addon, and the UI leaves it out of Update

@@ -1480,6 +1480,116 @@ async fn remove_addon(
     .await
 }
 
+/// Checks and updates every game version that has confirmed addons, one after another (#25).
+/// Each game version gets its own check (as if the user clicked its check button) and then its
+/// own batch through [`update_addons`], so each takes its own `WTF` backup first. Addons left out:
+/// ignored, pinned, modified locally (they need the user's go-ahead one by one), and withheld.
+/// Only runs because the user asked (hard rule 8).
+#[tauri::command]
+async fn update_all_game_versions(
+    app: AppHandle,
+    on_progress: Channel<addonium_core::AllVersionsProgress>,
+) -> Result<Vec<addonium_core::GameVersionUpdates>, String> {
+    use addonium_core::{AllVersionsProgress, GameVersionUpdates};
+
+    let store_handle = store(&app);
+    let versions: Vec<(String, String)> = blocking(move || {
+        let store = store_handle
+            .lock()
+            .map_err(|_| "the state database is unavailable".to_owned())?;
+        let mut out: Vec<(String, String)> = Vec::new();
+        for game in discover_all()?.into_iter().flat_map(|i| i.game_versions) {
+            if game.addons_dir.is_none() || out.iter().any(|(f, _)| *f == game.folder) {
+                continue;
+            }
+            let mappings = store.mappings(&game.folder).map_err(|e| e.to_string())?;
+            if mappings.iter().any(|m| m.confirmed) {
+                out.push((game.folder, game.label));
+            }
+        }
+        Ok(out)
+    })
+    .await?;
+
+    let mut results = Vec::new();
+    for (folder, label) in versions {
+        let mut result = GameVersionUpdates {
+            folder: folder.clone(),
+            label,
+            updated: vec![],
+            failed: vec![],
+            unreachable: vec![],
+            error: None,
+        };
+        // The UI may have moved on; a lost progress message only delays the text.
+        let _ = on_progress.send(AllVersionsProgress::Checking {
+            folder: folder.clone(),
+        });
+        match check_addons(app.clone(), folder.clone(), Channel::new(|_| Ok(()))).await {
+            Ok(check) => {
+                result.unreachable = check.failures.iter().map(|f| f.source).collect();
+            }
+            Err(e) => {
+                result.error = Some(e);
+                results.push(result);
+                continue;
+            }
+        }
+        let cache = app.state::<Arc<Mutex<ScanCache>>>().inner().clone();
+        let checked = checked_reviews(&app);
+        let pick_folder = folder.clone();
+        let picked = with_store(&app, move |store, _| {
+            let (game, _, addons_dir, _) = game_context(&pick_folder)?;
+            let scan = grouped_scan(
+                &cache,
+                store,
+                &pick_folder,
+                &addons_dir,
+                game.version.as_deref(),
+            )?;
+            let reviews = current_reviews_for(store, &checked, &pick_folder)?;
+            Ok(scan
+                .addons
+                .iter()
+                .filter(|a| !a.ignored && !a.pinned)
+                .filter(|a| {
+                    reviews
+                        .iter()
+                        .any(|r| r.addon == a.id && r.updatable_in_bulk())
+                })
+                .map(|a| a.id.clone())
+                .collect::<Vec<_>>())
+        })
+        .await;
+        let picked = match picked {
+            Ok(picked) if picked.is_empty() => {
+                results.push(result);
+                continue;
+            }
+            Ok(picked) => picked,
+            Err(e) => {
+                result.error = Some(e);
+                results.push(result);
+                continue;
+            }
+        };
+        let _ = on_progress.send(AllVersionsProgress::Updating {
+            folder: folder.clone(),
+            count: u32::try_from(picked.len()).unwrap_or(u32::MAX),
+        });
+        let quiet = Channel::new(|_| Ok(()));
+        match update_addons(app.clone(), folder, picked, vec![], vec![], quiet).await {
+            Ok(batch) => {
+                result.updated = batch.updated;
+                result.failed = batch.failed;
+            }
+            Err(e) => result.error = Some(e),
+        }
+        results.push(result);
+    }
+    Ok(results)
+}
+
 /// Records a finished update or rollback: the installed release, the mapping under a renamed
 /// main folder, and this session's review (up to date after an update; compared with the latest
 /// release after a rollback).
@@ -2004,6 +2114,7 @@ pub fn run() {
             set_addon_ignored,
             set_addon_pinned,
             set_addon_channel,
+            update_all_game_versions,
             check_addons,
             update_addons,
             rollback_targets,
