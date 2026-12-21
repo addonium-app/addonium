@@ -12,7 +12,10 @@ Discovery only reads; nothing is ever written inside the game folder (hard rule 
 ## Where installs live
 
 `InstallLocator` lists candidate folders per platform (ADR-0006). macOS checks
-`/Applications/World of Warcraft`. Adding other locations by hand needs the state database (#22).
+`/Applications/World of Warcraft`. Users can add other install roots; they're stored in the
+settings (see [Architecture](architecture.md#onboarding)). Two installs with the same game version
+folder can't both be managed yet: later duplicates are set aside as ignored (#220, long-term fix
+#224).
 
 ## The install folder
 

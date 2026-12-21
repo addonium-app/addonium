@@ -511,7 +511,8 @@ fn extra_roots() -> Vec<std::path::PathBuf> {
 }
 
 /// Discovers installs in the default locations and the ones the user added (read-only);
-/// missing locations are skipped.
+/// missing locations are skipped. A game version whose folder an earlier install already has is
+/// set aside as ignored, so every folder resolves to one game version (#220).
 fn discover_all() -> Result<Vec<WowInstall>, String> {
     let mut roots = addonium_launcher::default_locator().candidate_roots();
     for extra in extra_roots() {
@@ -525,6 +526,7 @@ fn discover_all() -> Result<Vec<WowInstall>, String> {
             found.push(addonium_launcher::discover(&root).map_err(|e| e.to_string())?);
         }
     }
+    addonium_core::set_aside_duplicates(&mut found);
     Ok(found)
 }
 
@@ -562,6 +564,9 @@ async fn add_install(app: AppHandle, path: String) -> Result<Vec<WowInstall>, St
         let defaults = addonium_launcher::default_locator().candidate_roots();
         let mut extras = extra_roots();
         if !defaults.contains(&root) && !extras.contains(&root) {
+            // Game versions are identified by folder alone for now (#224): refuse a second copy.
+            addonium_core::check_new_install(&discover_all()?, &install)
+                .map_err(|e| e.to_string())?;
             extras.push(root);
             let saved: Vec<String> = extras.iter().map(|p| p.display().to_string()).collect();
             store
