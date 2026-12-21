@@ -359,7 +359,8 @@ fn start(app: &tauri::App) -> Result<(), String> {
     app.manage(open_secrets()?);
     // Undo any install a crash or power loss interrupted, before anything reads the addon
     // folders (ADR-0013). Off the main thread; failures leave the staging for the next start.
-    std::thread::spawn(recover_interrupted_installs);
+    let handle = app.handle().clone();
+    std::thread::spawn(move || recover_interrupted_installs(&handle));
     Ok(())
 }
 
@@ -877,10 +878,13 @@ fn checked_reviews(app: &AppHandle) -> CheckedReviews {
 }
 
 /// Undoes interrupted installs (ADR-0013) and `WTF` restores (#195) in every known game version.
-fn recover_interrupted_installs() {
+/// Leftover installs that can't be handled safely are left as they are, and a dialog says where
+/// (#216).
+fn recover_interrupted_installs(app: &AppHandle) {
     let Ok(installs) = discover_all() else {
         return;
     };
+    let mut left_alone = Vec::new();
     for install in installs {
         for game in install.game_versions {
             // A `WTF` restore stopped between its two renames gets the previous `WTF` back (#195).
@@ -888,10 +892,39 @@ fn recover_interrupted_installs() {
                 &std::path::Path::new(&install.root).join(&game.folder),
             );
             if let Some(addons_dir) = game.addons_dir {
-                let _ = addonium_install::recover(std::path::Path::new(&addons_dir));
+                match addonium_install::recover(std::path::Path::new(&addons_dir)) {
+                    Ok(recovery) => left_alone.extend(recovery.left_alone),
+                    // The staging stays for the next start.
+                    Err(e) => eprintln!("Couldn't finish recovering an interrupted install: {e}"),
+                }
             }
         }
     }
+    if !left_alone.is_empty() {
+        report_left_alone(app, &left_alone);
+    }
+}
+
+/// Tells the user about interrupted installs that recovery left alone, because they may hold the
+/// only copy of an addon's previous version.
+fn report_left_alone(app: &AppHandle, folders: &[std::path::PathBuf]) {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+    let list: Vec<String> = folders.iter().map(|f| f.display().to_string()).collect();
+    eprintln!(
+        "Interrupted installs left for checking: {}",
+        list.join(", ")
+    );
+    app.dialog()
+        .message(format!(
+            "An update was interrupted, and Addonium couldn't tell safely how to finish it, so it \
+             changed nothing. These folders may hold an addon's previous version:\n\n{}\n\n\
+             Your addons work as they are. If one is missing or broken, you can copy its folder \
+             back from there into AddOns. Delete these folders once you no longer need them.",
+            list.join("\n")
+        ))
+        .title("An interrupted update needs checking")
+        .kind(MessageDialogKind::Warning)
+        .show(|_| {});
 }
 
 /// Source clients for the enabled sources, with their keys from the keychain.

@@ -4,12 +4,17 @@
 //! An operation lives in `AddOns/.addonium/<op>/`: `new/` holds the extracted release, `old/`
 //! receives the folders it replaces, and `journal.json` lists both sets. Every move is a
 //! `rename` within one volume.
+//!
+//! The journal is synced to disk, with its folder, before the first move, and recovery deletes
+//! an operation only when doing so can't lose an addon: never one whose `old/` holds folders
+//! unless a readable journal says how to put them back.
 
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{InstallError, is_folder_name};
+use crate::{InstallError, is_folder_name, sync_dir};
 
 /// The staging folder inside `Interface/AddOns`.
 pub(crate) const STAGING: &str = ".addonium";
@@ -78,22 +83,41 @@ impl Operation {
     }
 
     /// Marks a finished swap as done: without its journal, [`recover`] no longer undoes it, so
-    /// `old/` can be moved elsewhere safely.
+    /// `old/` can be moved elsewhere safely. The deletion is synced before anything leaves
+    /// `old/`.
     pub(crate) fn commit(&self) -> Result<(), InstallError> {
         match std::fs::remove_file(self.dir.join(JOURNAL)) {
-            Ok(()) => Ok(()),
+            Ok(()) => {
+                sync_dir(&self.dir).map_err(|e| InstallError::io("finishing the install", &e))
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
             Err(e) => Err(InstallError::io("finishing the install", &e)),
         }
     }
 
-    /// Deletes the operation folder (after success, or after undoing a failure).
+    /// Deletes the operation folder (after a committed success, or after undoing a failure).
+    ///
+    /// An uncommitted swap whose `old/` still holds folders (undoing a failure couldn't move
+    /// them all back) is left for [`recover`] instead: those folders may be the only copy of the
+    /// addon.
     pub(crate) fn discard(self) {
+        if self.dir.join(JOURNAL).exists() && !is_empty_or_absent(&self.dir.join("old")) {
+            return;
+        }
         let _ = std::fs::remove_dir_all(&self.dir);
         if let Some(staging) = self.dir.parent() {
             // Only succeeds once it's empty.
             let _ = std::fs::remove_dir(staging);
         }
+    }
+}
+
+/// Whether `dir` doesn't exist or has no entries. A folder that can't be read counts as not
+/// empty, so nothing is deleted on a guess.
+fn is_empty_or_absent(dir: &Path) -> bool {
+    match std::fs::read_dir(dir) {
+        Ok(mut entries) => entries.next().is_none(),
+        Err(e) => e.kind() == std::io::ErrorKind::NotFound,
     }
 }
 
@@ -178,83 +202,141 @@ pub(crate) fn swap(
     }
 }
 
+/// Writes the journal durably: to a temporary file, synced, renamed into place, then the
+/// operation folder (holding the new name) and the staging folder (holding the operation) are
+/// synced. Only then may live folders move, so after a power loss a moved folder always has a
+/// complete journal saying where it came from.
 fn write_journal(dir: &Path, journal: &Journal) -> Result<(), InstallError> {
-    let text = serde_json::to_vec(journal)
-        .map_err(|e| InstallError::io("writing the install journal", &std::io::Error::other(e)))?;
+    let io = |e: &std::io::Error| InstallError::io("writing the install journal", e);
+    let text = serde_json::to_vec(journal).map_err(|e| io(&std::io::Error::other(e)))?;
     let tmp = dir.join(format!("{JOURNAL}.tmp"));
-    std::fs::write(&tmp, text).map_err(|e| InstallError::io("writing the install journal", &e))?;
-    std::fs::rename(&tmp, dir.join(JOURNAL))
-        .map_err(|e| InstallError::io("writing the install journal", &e))
+    let mut file = std::fs::File::create(&tmp).map_err(|e| io(&e))?;
+    file.write_all(&text).map_err(|e| io(&e))?;
+    file.sync_all().map_err(|e| io(&e))?;
+    drop(file);
+    std::fs::rename(&tmp, dir.join(JOURNAL)).map_err(|e| io(&e))?;
+    sync_dir(dir).map_err(|e| io(&e))?;
+    if let Some(staging) = dir.parent() {
+        sync_dir(staging).map_err(|e| io(&e))?;
+    }
+    Ok(())
 }
 
-/// Undoes interrupted swaps and removes leftover staging in `addons_dir`. Returns how many
-/// interrupted swaps were undone.
+/// What [`recover`] did.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Recovery {
+    /// Interrupted swaps that were undone.
+    pub undone: usize,
+    /// Operation folders left exactly as they were, because acting on them could lose an addon:
+    /// a journal that can't be read, isn't valid or names something other than a plain folder,
+    /// or no journal while `old/` holds folders. They may hold the only copy of an addon's
+    /// previous version; the app tells the user where they are.
+    pub left_alone: Vec<PathBuf>,
+}
+
+/// An operation's journal, as found on disk.
+enum Found {
+    Journal(Journal),
+    Missing,
+    /// It exists but can't be read, isn't valid, or names something unsafe.
+    Unusable,
+}
+
+fn read_journal(dir: &Path) -> Found {
+    let bytes = match std::fs::read(dir.join(JOURNAL)) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Found::Missing,
+        Err(_) => return Found::Unusable,
+    };
+    match serde_json::from_slice::<Journal>(&bytes) {
+        // Only Addonium writes journals, so names other than plain folder names mean it's corrupt
+        // or was edited. They could point outside AddOns: never act on them.
+        Ok(journal)
+            if journal
+                .old
+                .iter()
+                .chain(&journal.new)
+                .all(|n| is_folder_name(n)) =>
+        {
+            Found::Journal(journal)
+        }
+        _ => Found::Unusable,
+    }
+}
+
+/// Undoes interrupted swaps and removes leftover staging in `addons_dir`.
 ///
-/// For each operation with a journal: every folder in `old/` goes back, replacing whatever is
-/// in `AddOns` under that name (the new version, half-swapped). Release folders that didn't
-/// exist before (not in the journal's `old`) are removed. Operations without a journal never
-/// started swapping; they're simply deleted.
+/// - An operation with a journal had started swapping: every folder in `old/` goes back,
+///   replacing whatever is in `AddOns` under that name (the new version, half-swapped). Release
+///   folders that didn't exist before (not in the journal's `old`) are removed.
+/// - An operation without a journal either never started swapping (`old/` absent or empty) and
+///   is deleted, or finished and was committed but its cleanup was cut short (`old/` holds the
+///   replaced version). The second kind is left alone and reported, since a journal lost any
+///   other way would look the same and its `old/` could be the only copy of the addon.
+/// - A journal that exists but can't be read or parsed, or names anything but plain folder
+///   names, leaves its operation untouched and reported.
 ///
 /// # Errors
 ///
 /// Fails if a folder can't be moved back. The operation folder is then kept, so a later start
 /// can try again and nothing is lost.
-pub fn recover(addons_dir: &Path) -> Result<usize, InstallError> {
+pub fn recover(addons_dir: &Path) -> Result<Recovery, InstallError> {
     let staging = addons_dir.join(STAGING);
     let Ok(entries) = std::fs::read_dir(&staging) else {
-        return Ok(0);
+        return Ok(Recovery::default());
     };
-    let mut undone = 0;
+    let mut recovery = Recovery::default();
     for entry in entries.flatten() {
         let dir = entry.path();
         if !dir.is_dir() {
             let _ = std::fs::remove_file(&dir);
             continue;
         }
-        let journal: Option<Journal> = std::fs::read(dir.join(JOURNAL))
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok());
-        if let Some(journal) = &journal
-            && !journal
-                .old
-                .iter()
-                .chain(&journal.new)
-                .all(|n| is_folder_name(n))
-        {
-            // Only Addonium writes journals, so this one is corrupt or was edited. Its names could
-            // point outside AddOns: leave the operation exactly as it is rather than act on them.
-            continue;
-        }
-        if let Some(journal) = journal {
-            let old_dir = dir.join("old");
-            for name in &journal.old {
-                let saved = old_dir.join(name);
-                if saved.exists() {
-                    let live = addons_dir.join(name);
-                    if live.exists() {
-                        std::fs::remove_dir_all(&live).map_err(|e| {
-                            InstallError::io("recovering an interrupted install", &e)
-                        })?;
-                    }
-                    std::fs::rename(&saved, &live)
-                        .map_err(|e| InstallError::io("recovering an interrupted install", &e))?;
+        match read_journal(&dir) {
+            Found::Unusable => {
+                recovery.left_alone.push(dir);
+                continue;
+            }
+            Found::Missing => {
+                if !is_empty_or_absent(&dir.join("old")) {
+                    recovery.left_alone.push(dir);
+                    continue;
                 }
             }
-            for name in &journal.new {
-                let existed = journal.old.iter().any(|o| o.eq_ignore_ascii_case(name));
-                let live = addons_dir.join(name);
-                if !existed && live.exists() {
-                    std::fs::remove_dir_all(&live)
-                        .map_err(|e| InstallError::io("recovering an interrupted install", &e))?;
-                }
+            Found::Journal(journal) => {
+                undo(addons_dir, &dir, &journal)?;
+                recovery.undone += 1;
             }
-            undone += 1;
         }
         std::fs::remove_dir_all(&dir)
             .map_err(|e| InstallError::io("removing leftover staging", &e))?;
     }
     let _ = std::fs::remove_dir(&staging);
-    Ok(undone)
+    Ok(recovery)
+}
+
+/// Puts an interrupted swap's `old/` folders back and removes the release folders it added.
+fn undo(addons_dir: &Path, dir: &Path, journal: &Journal) -> Result<(), InstallError> {
+    let io = |e: &std::io::Error| InstallError::io("recovering an interrupted install", e);
+    let old_dir = dir.join("old");
+    for name in &journal.old {
+        let saved = old_dir.join(name);
+        if saved.exists() {
+            let live = addons_dir.join(name);
+            if live.exists() {
+                std::fs::remove_dir_all(&live).map_err(|e| io(&e))?;
+            }
+            std::fs::rename(&saved, &live).map_err(|e| io(&e))?;
+        }
+    }
+    for name in &journal.new {
+        let existed = journal.old.iter().any(|o| o.eq_ignore_ascii_case(name));
+        let live = addons_dir.join(name);
+        if !existed && live.exists() {
+            std::fs::remove_dir_all(&live).map_err(|e| io(&e))?;
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -319,6 +401,7 @@ mod tests {
     fn swaps_the_folders() {
         let (_dir, addons, op) = setup();
         swap(&addons, &op, &current(), &release(), &|_| Fault::None).expect("swap");
+        op.commit().expect("commit");
         op.discard();
         let after = snapshot(&addons);
         assert_eq!(
@@ -383,9 +466,12 @@ mod tests {
             };
             write_journal(&op.dir, &journal).expect("journal");
             let before = snapshot(&addons);
-            drop(op);
-            assert_eq!(recover(&addons).expect("recover"), 0, "{bad:?}");
+            let dir = op.dir.clone();
+            let recovery = recover(&addons).expect("recover");
+            assert_eq!(recovery.undone, 0, "{bad:?}");
+            assert_eq!(recovery.left_alone, vec![dir.clone()], "{bad:?}");
             assert_eq!(snapshot(&addons), before, "{bad:?}");
+            assert!(dir.join(JOURNAL).is_file(), "{bad:?}");
             assert!(outside.join("keep.txt").is_file());
         }
     }
@@ -395,9 +481,159 @@ mod tests {
         let (_d, addons, op) = setup();
         let before = snapshot(&addons);
         drop(op);
-        assert_eq!(recover(&addons).expect("recover"), 0);
+        assert_eq!(recover(&addons).expect("recover"), Recovery::default());
         assert_eq!(snapshot(&addons), before);
         assert!(!addons.join(STAGING).exists());
-        assert_eq!(recover(&addons).expect("nothing to do"), 0);
+        assert_eq!(
+            recover(&addons).expect("nothing to do"),
+            Recovery::default()
+        );
+    }
+
+    /// Crashes a swap after it moved everything, so `old/` holds the previous version, then
+    /// replaces the journal with `damage` (or deletes it, for `None`).
+    fn crashed_swap(damage: Option<&[u8]>) -> (tempfile::TempDir, PathBuf, PathBuf) {
+        let (d, addons, op) = setup();
+        let hook = |step: Step| {
+            if step == Step::MoveIn {
+                Fault::Crash
+            } else {
+                Fault::None
+            }
+        };
+        assert!(matches!(
+            swap(&addons, &op, &current(), &release(), &hook),
+            Err(SwapStop::Crashed)
+        ));
+        let journal = op.dir.join(JOURNAL);
+        match damage {
+            Some(bytes) => std::fs::write(&journal, bytes).expect("damage journal"),
+            None => std::fs::remove_file(&journal).expect("delete journal"),
+        }
+        let dir = op.dir.clone();
+        (d, addons, dir)
+    }
+
+    /// Every file under the operation's `old/`.
+    fn saved(dir: &Path) -> BTreeMap<String, Vec<u8>> {
+        snapshot(&dir.join("old"))
+    }
+
+    #[test]
+    fn a_damaged_journal_leaves_the_saved_version_alone() {
+        let truncated: &[u8] = br#"{"old":["Meters","Meters_"#;
+        for damage in [truncated, b"not json at all", b"", b"{\"old\":1}"] {
+            let (_d, addons, dir) = crashed_swap(Some(damage));
+            let before = saved(&dir);
+            assert!(
+                before.contains_key("Meters/Meters.toc"),
+                "the swap moved it"
+            );
+            let live = snapshot(&addons);
+            let recovery = recover(&addons).expect("recover");
+            assert_eq!(recovery.undone, 0);
+            assert_eq!(recovery.left_alone, vec![dir.clone()]);
+            assert_eq!(saved(&dir), before, "{damage:?}");
+            assert_eq!(snapshot(&addons), live, "{damage:?}");
+            assert_eq!(std::fs::read(dir.join(JOURNAL)).expect("kept"), damage);
+            // Still there on the next start.
+            assert_eq!(
+                recover(&addons).expect("again").left_alone,
+                vec![dir.clone()]
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_unreadable_journal_leaves_the_saved_version_alone() {
+        use std::os::unix::fs::PermissionsExt;
+        let (_d, addons, dir) = crashed_swap(Some(b"{}"));
+        let journal = dir.join(JOURNAL);
+        std::fs::set_permissions(&journal, std::fs::Permissions::from_mode(0o000)).expect("chmod");
+        if std::fs::read(&journal).is_ok() {
+            // Running as root: permissions don't stop reading, so there's nothing to test.
+            return;
+        }
+        let before = saved(&dir);
+        let recovery = recover(&addons).expect("recover");
+        std::fs::set_permissions(&journal, std::fs::Permissions::from_mode(0o600))
+            .expect("chmod back");
+        assert_eq!(recovery.left_alone, vec![dir.clone()]);
+        assert_eq!(saved(&dir), before);
+        assert!(journal.is_file());
+    }
+
+    #[test]
+    fn a_missing_journal_with_saved_folders_leaves_them_alone() {
+        let (_d, addons, dir) = crashed_swap(None);
+        let before = saved(&dir);
+        assert!(!before.is_empty());
+        let recovery = recover(&addons).expect("recover");
+        assert_eq!(recovery.undone, 0);
+        assert_eq!(recovery.left_alone, vec![dir.clone()]);
+        assert_eq!(saved(&dir), before);
+    }
+
+    #[test]
+    fn a_missing_journal_with_an_empty_or_absent_old_folder_is_cleaned_up() {
+        for make_old in [false, true] {
+            let (_d, addons, op) = setup();
+            if make_old {
+                std::fs::create_dir(op.dir.join("old")).expect("old");
+            }
+            // A journal write cut short leaves only its temporary file.
+            std::fs::write(op.dir.join(format!("{JOURNAL}.tmp")), b"{").expect("tmp");
+            let before = snapshot(&addons);
+            assert_eq!(recover(&addons).expect("recover"), Recovery::default());
+            assert_eq!(snapshot(&addons), before);
+            assert!(!addons.join(STAGING).exists(), "old/ made: {make_old}");
+        }
+    }
+
+    #[test]
+    fn the_journal_is_on_disk_before_anything_moves() {
+        let (_d, addons, op) = setup();
+        let hook = |step: Step| {
+            if step == Step::MoveOut {
+                // Nothing has moved yet; the journal must be complete and valid already.
+                let journal: Journal =
+                    serde_json::from_slice(&std::fs::read(op.dir.join(JOURNAL)).expect("read"))
+                        .expect("valid");
+                assert_eq!(journal.new, release());
+                assert!(!op.dir.join(format!("{JOURNAL}.tmp")).exists());
+            }
+            Fault::None
+        };
+        swap(&addons, &op, &current(), &release(), &hook).expect("swap");
+    }
+
+    /// Undoing a failed swap that couldn't move the old version back never deletes it.
+    #[test]
+    fn discarding_an_uncommitted_swap_keeps_saved_folders() {
+        let (_d, addons, dir) = crashed_swap(Some(
+            br#"{"old":["Meters","Meters_Old"],"new":["Meters","Meters_New"]}"#,
+        ));
+        let before = saved(&dir);
+        Operation { dir: dir.clone() }.discard();
+        assert_eq!(saved(&dir), before, "left for recover");
+        assert_eq!(recover(&addons).expect("recover").undone, 1);
+        assert!(!addons.join(STAGING).exists());
+
+        // Once committed, discarding deletes it.
+        let (_d, _addons, op) = setup();
+        write_journal(
+            &op.dir,
+            &Journal {
+                old: current(),
+                new: release(),
+            },
+        )
+        .expect("journal");
+        write(&op.dir.join("old/Meters/Meters.toc"), "replaced");
+        op.commit().expect("commit");
+        let dir = op.dir.clone();
+        op.discard();
+        assert!(!dir.exists());
     }
 }
