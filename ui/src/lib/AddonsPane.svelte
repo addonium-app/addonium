@@ -186,14 +186,22 @@
     (scan?.addons ?? []).filter((a) => rowStatus(a, reviews[a.id]) === 'updateAvailable').length,
   )
 
-  /** Whether Addonium can install the addon's update: confirmed, newer, and downloadable. */
+  /**
+   * Whether Addonium can install the addon's update: confirmed, newer, and downloadable. An addon
+   * whose files were changed can't be compared with any release, but can still be replaced with
+   * the latest one after the user confirms (#234).
+   */
   const canUpdate = (a: InstalledAddon, r: AddonReview | undefined) =>
     !a.ignored &&
     !a.pinned &&
     r?.confirmed != null &&
-    r.update?.status === 'updateAvailable' &&
-    r.update.latest != null &&
+    (r.update?.status === 'updateAvailable' || replaceable(r)) &&
+    r.update?.latest != null &&
     !r.update.latest.withheld
+
+  /** Modified locally, so the installed release is unknown: offered as a replacement (#234). */
+  const replaceable = (r: AddonReview | undefined) =>
+    r?.local.kind === 'modifiedLocally' && r.update?.status === 'unknown'
 
   /**
    * What "Update all" updates: everything updatable except locally modified addons (mirrors
@@ -1169,8 +1177,9 @@
                             aria-label="Replace local changes?"
                           >
                             <p class="hint warn">
-                              Updating replaces the files you changed with
-                              {r.update.latest.version}. Your addon settings stay as they are.
+                              {replaceable(r) ? 'Replacing' : 'Updating'} puts
+                              {r.update.latest.version} in place of the files you changed. Your addon
+                              settings stay as they are.
                             </p>
                             <div class="actions">
                               <button
@@ -1178,7 +1187,7 @@
                                 disabled={busyUpdating || checking}
                                 onclick={() => runUpdates([a.id], [a.id])}
                               >
-                                Replace and update
+                                {replaceable(r) ? 'Replace' : 'Replace and update'}
                               </button>
                               <button onclick={() => (confirmingOverwrite = null)}>Cancel</button>
                             </div>
@@ -1194,7 +1203,9 @@
                             >
                               {updating[a.id]
                                 ? progressText(updating[a.id])
-                                : `Update to ${r.update.latest.version}`}
+                                : replaceable(r)
+                                  ? `Replace with ${r.update.latest.version}…`
+                                  : `Update to ${r.update.latest.version}`}
                             </button>
                           </div>
                         {/if}

@@ -85,7 +85,14 @@ new release, so Addonium asks first:
 - **Replace and update** installs the update.
 - **Cancel** leaves the addon as it is.
 
-Your addon settings (in `WTF`) aren't affected either way.
+Often Addonium can't tell which version changed files started from. Then the addon's details
+show the latest release with **Replace with 11.2.4…** (with its version number) instead of an
+update. It asks the same way, and **Replace** puts that release in place of your files.
+
+Addons with changed files are always left out of **Update all** and **Update all game
+versions**. Your addon settings (in `WTF`) aren't affected either way.
+
+<!-- screenshot: an addon's details with "Modified locally" and "Replace with 11.2.4…" -->
 
 ## When a new release leaves out a folder
 
