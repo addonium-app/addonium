@@ -877,7 +877,8 @@ fn checked_reviews(app: &AppHandle) -> CheckedReviews {
     app.state::<CheckedReviews>().inner().clone()
 }
 
-/// Undoes interrupted installs (ADR-0013) and `WTF` restores (#195) in every known game version.
+/// Undoes interrupted installs (ADR-0013) and `WTF` restores (#195) in every known game version,
+/// then records finished installs whose database record an interruption prevented (#217).
 /// Leftover installs that can't be handled safely are left as they are, and a dialog says where
 /// (#216).
 fn recover_interrupted_installs(app: &AppHandle) {
@@ -892,16 +893,41 @@ fn recover_interrupted_installs(app: &AppHandle) {
                 &std::path::Path::new(&install.root).join(&game.folder),
             );
             if let Some(addons_dir) = game.addons_dir {
-                match addonium_install::recover(std::path::Path::new(&addons_dir)) {
+                let addons_dir = std::path::Path::new(&addons_dir);
+                match addonium_install::recover(addons_dir) {
                     Ok(recovery) => left_alone.extend(recovery.left_alone),
                     // The staging stays for the next start.
                     Err(e) => eprintln!("Couldn't finish recovering an interrupted install: {e}"),
                 }
+                // Installs that finished but weren't recorded before the app stopped (#217).
+                apply_receipts(app, &game.folder, addons_dir);
             }
         }
     }
     if !left_alone.is_empty() {
         report_left_alone(app, &left_alone);
+    }
+}
+
+/// Records the install receipts left in `addons_dir` (finished installs the database may not
+/// know about) and deletes each once it's recorded. A receipt that can't be recorded stays for
+/// the next start.
+fn apply_receipts(app: &AppHandle, folder: &str, addons_dir: &std::path::Path) {
+    let store = store(app);
+    let (_, errors) = addonium_install::receipt::apply_pending(addons_dir, &mut |receipt| {
+        let store = store
+            .lock()
+            .map_err(|_| "the state database is unavailable".to_owned())?;
+        // No check has run yet this session, so there are no reviews to update.
+        record_update(
+            &store,
+            &mut std::collections::HashMap::new(),
+            folder,
+            receipt,
+        )
+    });
+    for e in errors {
+        eprintln!("Couldn't record a finished install yet: {e}");
     }
 }
 
@@ -1110,32 +1136,53 @@ async fn update_addons(
     })
     .await?;
 
-    // Driven from a blocking thread, as in `check_addons` (rust-lang/rust#102211).
-    let run_dir = addons_dir.clone();
-    let results = blocking(move || {
+    // Driven from a blocking thread, as in `check_addons` (rust-lang/rust#102211). Each update
+    // is recorded as soon as its folders are swapped, while the others continue (#217).
+    let (results, record_errors) = blocking(move || {
         let downloader =
             addonium_sources::download::Downloader::new().map_err(|e| e.to_string())?;
-        Ok(tauri::async_runtime::block_on(run_updates(
+        let record_errors = Mutex::new(Vec::new());
+        let record = |done: &addonium_matching::update::Updated| {
+            let recorded = store
+                .lock()
+                .map_err(|_| "the state database is unavailable".to_owned())
+                .and_then(|store| {
+                    let mut checked = checked
+                        .lock()
+                        .map_err(|_| "the check results are unavailable".to_owned())?;
+                    record_and_settle(&store, &mut checked, (&folder, &addons_dir), done, false)
+                });
+            if let Err(e) = recorded
+                && let Ok(mut errors) = record_errors.lock()
+            {
+                errors.push(e);
+            }
+        };
+        let results = tauri::async_runtime::block_on(run_updates(
             &clients,
             &downloader,
-            &run_dir,
+            &addons_dir,
             family,
             &items,
             // The UI may have moved on; a lost progress message only delays a row.
             &|progress| {
                 let _ = on_progress.send(progress);
             },
-        )))
+            &record,
+        ));
+        Ok((
+            results,
+            record_errors
+                .into_inner()
+                .unwrap_or_else(|e| e.into_inner()),
+        ))
     })
     .await?;
+    if let Some(e) = record_errors.into_iter().next() {
+        return Err(e);
+    }
 
-    blocking(move || {
-        let store = store
-            .lock()
-            .map_err(|_| "the state database is unavailable".to_owned())?;
-        let mut checked = checked
-            .lock()
-            .map_err(|_| "the check results are unavailable".to_owned())?;
+    {
         let mut updated = Vec::new();
         let mut moved_to_trash = Vec::new();
         let mut kept_with_previous = Vec::new();
@@ -1148,7 +1195,6 @@ async fn update_addons(
                     would_remove: e.would_remove,
                 }),
                 Ok(done) => {
-                    record_update(&store, &mut checked, &folder, &done, false)?;
                     moved_to_trash.extend(done.installed.dropped.iter().cloned());
                     kept_with_previous.extend(done.installed.kept_dropped.iter().cloned());
                     left_in_place.extend(done.installed.left_in_place.iter().cloned());
@@ -1164,8 +1210,7 @@ async fn update_addons(
             kept_with_previous,
             left_in_place,
         })
-    })
-    .await
+    }
 }
 
 /// Which release an installed record is, to label a kept copy (#177).
@@ -1355,13 +1400,14 @@ async fn roll_back_addon(
     .await?;
 
     // Driven from a blocking thread, as in `update_addons`.
+    let run_dir = addons_dir.clone();
     let result = blocking(move || {
         let downloader =
             addonium_sources::download::Downloader::new().map_err(|e| e.to_string())?;
         Ok(tauri::async_runtime::block_on(roll_back(
             &clients,
             &downloader,
-            &addons_dir,
+            &run_dir,
             family,
             (&item, &previous),
             &|progress| {
@@ -1393,7 +1439,7 @@ async fn roll_back_addon(
                 would_remove: e.would_remove,
             }),
             Ok(done) => {
-                record_update(&store, &mut checked, &folder, &done, true)?;
+                record_and_settle(&store, &mut checked, (&folder, &addons_dir), &done, true)?;
                 batch.moved_to_trash = done.installed.dropped.clone();
                 batch.kept_with_previous = done.installed.kept_dropped.clone();
                 batch.left_in_place = done.installed.left_in_place.clone();
@@ -1735,6 +1781,28 @@ async fn update_all_game_versions(
     Ok(results)
 }
 
+/// Records a finished update or rollback with [`record_update`], then deletes its install
+/// receipt (#217). If recording fails, the receipt stays and the next start records it.
+fn record_and_settle(
+    store: &Store,
+    checked: &mut std::collections::HashMap<String, Vec<AddonReview>>,
+    (folder, addons_dir): (&str, &std::path::Path),
+    done: &addonium_matching::update::Updated,
+    rolled_back: bool,
+) -> Result<(), String> {
+    record_update(store, checked, folder, &done.record(rolled_back)).map_err(|e| {
+        format!(
+            "{} was installed, but recording it failed ({e}); Addonium records it at the next start",
+            done.addon
+        )
+    })?;
+    if let Some(id) = &done.installed.receipt {
+        // A receipt that stays is recorded again at the next start, which changes nothing.
+        let _ = addonium_install::receipt::remove(addons_dir, id);
+    }
+    Ok(())
+}
+
 /// Records a finished update or rollback: the installed release, the mapping under a renamed
 /// main folder, and this session's review (up to date after an update; compared with the latest
 /// release after a rollback).
@@ -1742,10 +1810,9 @@ fn record_update(
     store: &Store,
     checked: &mut std::collections::HashMap<String, Vec<AddonReview>>,
     folder: &str,
-    done: &addonium_matching::update::Updated,
-    rolled_back: bool,
+    done: &addonium_install::receipt::Receipt,
 ) -> Result<(), String> {
-    let main = &done.installed.main;
+    let main = &done.main;
     let renamed = *main != done.addon;
     let channel = store
         .mappings(folder)
@@ -1762,9 +1829,9 @@ fn record_update(
                 project_id: done.project_id.clone(),
                 release_id: done.release_id.clone(),
                 version: done.version.clone(),
-                folders: done.installed.folders.clone(),
-                toc_version: done.installed.toc_version.clone(),
-                installed_ms: now_ms(),
+                folders: done.folders.clone(),
+                toc_version: done.toc_version.clone(),
+                installed_ms: done.installed_ms,
                 previous_release_id: None,
                 previous_version: None,
             },
@@ -1773,7 +1840,7 @@ fn record_update(
         .map_err(|e| e.to_string())?;
     // Group members the new release doesn't ship aren't part of the addon any more (#171).
     store
-        .keep_group_members(folder, main, &done.installed.folders)
+        .keep_group_members(folder, main, &done.folders)
         .map_err(|e| e.to_string())?;
     if renamed
         && let Some(old) = store
@@ -1806,7 +1873,7 @@ fn record_update(
         .get_mut(folder)
         .and_then(|reviews| reviews.iter_mut().find(|r| r.addon == done.addon))
     {
-        if rolled_back {
+        if done.rolled_back {
             review.mark_rolled_back(done.source, &done.project_id, &done.version, main);
         } else {
             review.mark_updated(

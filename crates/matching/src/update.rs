@@ -7,12 +7,14 @@
 //! - Download URLs come fresh from the source here and are used once (ADR-0010).
 //! - A few installs run at once; each source's own rate limit still applies to its requests.
 //! - Deciding whether an update may overwrite local changes, backing up `WTF` and recording
-//!   the results are the caller's job.
+//!   the results are the caller's job. Each install writes a receipt the caller deletes once it
+//!   has recorded it (#217); `update_addons` hands each finished update to the caller at once.
 
 use std::path::Path;
 
 use addonium_core::{Mapping, Source, UpdateProgress};
 use addonium_install::keep::KeptRelease;
+use addonium_install::receipt::{Origin, Receipt};
 use addonium_install::{Installed, Plan, Stage};
 use addonium_sources::Release;
 use addonium_sources::download::Downloader;
@@ -52,6 +54,25 @@ pub struct Updated {
     pub installed: Installed,
 }
 
+impl Updated {
+    /// What the app records about it, as in its receipt: `rolled_back` for a rollback.
+    #[must_use]
+    pub fn record(&self, rolled_back: bool) -> Receipt {
+        Receipt::new(
+            &Origin {
+                addon: self.addon.clone(),
+                source: self.source,
+                project_id: self.project_id.clone(),
+                rolled_back,
+            },
+            (&self.release_id, &self.version),
+            &self.installed.main,
+            &self.installed.folders,
+            self.installed.toc_version.clone(),
+        )
+    }
+}
+
 /// An update that didn't happen; the previous version is still in place.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NotUpdated {
@@ -62,8 +83,9 @@ pub struct NotUpdated {
     pub would_remove: Vec<String>,
 }
 
-/// Updates `items` in `addons_dir`. `on_progress` hears about each addon as it goes. Returns
-/// one result per item, in no particular order.
+/// Updates `items` in `addons_dir`. `on_progress` hears about each addon as it goes, and
+/// `on_done` gets each finished update as soon as its folders are swapped, so the caller can
+/// record it while the others continue. Returns one result per item, in no particular order.
 pub async fn update_addons(
     clients: &Clients,
     downloader: &Downloader,
@@ -71,6 +93,7 @@ pub async fn update_addons(
     family: ClientFamily,
     items: &[UpdateItem],
     on_progress: &(dyn Fn(UpdateProgress) + Sync),
+    on_done: &(dyn Fn(&Updated) + Sync),
 ) -> Vec<Result<Updated, NotUpdated>> {
     use futures_util::stream::{self, StreamExt};
 
@@ -85,6 +108,9 @@ pub async fn update_addons(
         .map(|item| async move {
             let result =
                 update_one(clients, downloader, addons_dir, family, &item, on_progress).await;
+            if let Ok(done) = &result {
+                on_done(done);
+            }
             report(&result, on_progress);
             result
         })
@@ -134,6 +160,7 @@ pub async fn roll_back(
             Some(family),
             item.keep.as_ref(),
             None,
+            Some(&origin(item, true)),
         )
         .map(|(release, installed)| Updated {
             addon: item.addon.clone(),
@@ -169,13 +196,23 @@ pub async fn roll_back(
         downloader,
         addons_dir,
         family,
-        item,
+        (item, true),
         &pick,
         on_progress,
     )
     .await;
     report(&result, on_progress);
     result
+}
+
+/// Who an item's install is for, for its receipt.
+fn origin(item: &UpdateItem, rolled_back: bool) -> Origin {
+    Origin {
+        addon: item.addon.clone(),
+        source: item.mapping.source,
+        project_id: item.mapping.project_id.clone(),
+        rolled_back,
+    }
 }
 
 /// Tells `on_progress` how an addon's update or rollback ended.
@@ -211,7 +248,7 @@ async fn update_one(
         downloader,
         addons_dir,
         family,
-        item,
+        (item, false),
         &pick,
         on_progress,
     )
@@ -219,13 +256,13 @@ async fn update_one(
 }
 
 /// Asks the confirmed source for the addon's releases, takes the one `pick` chooses (or its
-/// message) and installs it over the addon.
+/// message) and installs it over the addon. `rolled_back` goes into the install's receipt.
 async fn install_one(
     clients: &Clients,
     downloader: &Downloader,
     addons_dir: &Path,
     family: ClientFamily,
-    item: &UpdateItem,
+    (item, rolled_back): (&UpdateItem, bool),
     pick: &(dyn Fn(&[Release]) -> Result<Release, String> + Sync),
     on_progress: &(dyn Fn(UpdateProgress) + Sync),
 ) -> Result<Updated, NotUpdated> {
@@ -306,6 +343,7 @@ async fn install_one(
             remove_dropped: item.remove_dropped,
             trash: None,
             keep: item.keep.as_ref(),
+            origin: Some(&origin(item, rolled_back)),
         },
         &progress,
     )
@@ -432,6 +470,7 @@ mod tests {
             ClientFamily::Retail,
             &[item()],
             &|_| {},
+            &|_| panic!("nothing was updated"),
         )
         .await;
         let refused = refused
@@ -452,6 +491,7 @@ mod tests {
         let mut item = item();
         item.folders.retain(|f| f != "ExampleMapPins_Old");
         let seen = std::sync::Mutex::new(Vec::new());
+        let recorded = std::sync::Mutex::new(Vec::new());
         let results = update_addons(
             &clients,
             &downloader,
@@ -459,8 +499,29 @@ mod tests {
             ClientFamily::Retail,
             &[item],
             &|p| seen.lock().expect("lock").push(p),
+            // Handed over as soon as it's swapped, before the batch reports it, with its
+            // receipt already on disk (#217).
+            &|done| {
+                assert!(
+                    !seen
+                        .lock()
+                        .expect("lock")
+                        .iter()
+                        .any(|p| matches!(p, UpdateProgress::Updated { .. })),
+                    "before the progress report"
+                );
+                let id = done.installed.receipt.clone().expect("a receipt");
+                let pending = addonium_install::receipt::pending(dir.path());
+                assert_eq!(pending.len(), 1);
+                assert_eq!(pending[0].0, id);
+                let mut expected = done.record(false);
+                expected.installed_ms = pending[0].1.installed_ms;
+                assert_eq!(pending[0].1, expected);
+                recorded.lock().expect("lock").push(done.addon.clone());
+            },
         )
         .await;
+        assert_eq!(recorded.into_inner().expect("lock"), vec!["ExampleMapPins"]);
         let done = results
             .into_iter()
             .next()
@@ -557,6 +618,12 @@ mod tests {
         );
         let now_kept = addonium_install::keep::kept(dir.path(), "ExampleMapPins").expect("kept");
         assert_eq!(now_kept.release, current);
+        // The rollback's receipt waits for the caller to record it.
+        let pending = addonium_install::receipt::pending(dir.path());
+        assert_eq!(pending.len(), 1);
+        assert_eq!(Some(&pending[0].0), done.installed.receipt.as_ref());
+        assert!(pending[0].1.rolled_back);
+        assert_eq!(pending[0].1.release_id, "r-0.9");
     }
 
     #[tokio::test]
@@ -577,6 +644,7 @@ mod tests {
             ClientFamily::Retail,
             &[item()],
             &|_| {},
+            &|_| panic!("nothing was updated"),
         )
         .await;
         let failed = results

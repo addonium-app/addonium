@@ -3,7 +3,9 @@
 //!
 //! An operation lives in `AddOns/.addonium/<op>/`: `new/` holds the extracted release, `old/`
 //! receives the folders it replaces, and `journal.json` lists both sets. Every move is a
-//! `rename` within one volume.
+//! `rename` within one volume. A swap the app will record writes its receipt
+//! (`AddOns/.addonium/receipts/<op>.json`, see [`crate::receipt`]) after the last move, before
+//! the swap is committed.
 //!
 //! The journal is synced to disk, with its folder, before the first move, and recovery deletes
 //! an operation only when doing so can't lose an addon: never one whose `old/` holds folders
@@ -14,11 +16,12 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::receipt::{self, RECEIPTS, Receipt};
 use crate::{InstallError, is_folder_name, sync_dir};
 
 /// The staging folder inside `Interface/AddOns`.
 pub(crate) const STAGING: &str = ".addonium";
-const JOURNAL: &str = "journal.json";
+pub(crate) const JOURNAL: &str = "journal.json";
 
 /// What a swap moves, written before the first move.
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -35,6 +38,8 @@ pub(crate) enum Step {
     Journal,
     MoveOut,
     MoveIn,
+    /// Writing the receipt, after the last move (only when there is one).
+    Receipt,
 }
 
 /// What a test hook asks for at a [`Step`]. The app only ever uses [`Fault::None`].
@@ -80,6 +85,15 @@ impl Operation {
 
     pub(crate) fn new_dir(&self) -> PathBuf {
         self.dir.join("new")
+    }
+
+    /// The operation's folder name, which also names its receipt.
+    pub(crate) fn id(&self) -> String {
+        self.dir
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or_default()
+            .to_owned()
     }
 
     /// Marks a finished swap as done: without its journal, [`recover`] no longer undoes it, so
@@ -141,12 +155,14 @@ pub(crate) enum SwapStop {
 }
 
 /// Replaces `current` (the addon's folders now) and any existing folder of the release with
-/// the release's `new` folders from `op`. On failure, everything moved is put back.
+/// the release's `new` folders from `op`, then writes `receipt`, if any. On failure, everything
+/// moved is put back.
 pub(crate) fn swap(
     addons_dir: &Path,
     op: &Operation,
     current: &[String],
     new: &[String],
+    receipt: Option<&Receipt>,
     hook: &dyn Fn(Step) -> Fault,
 ) -> Result<(), SwapStop> {
     let mut old: Vec<String> = current.to_vec();
@@ -184,12 +200,17 @@ pub(crate) fn swap(
                 .map_err(|e| SwapStop::Failed(InstallError::io("moving the new version in", &e)))?;
             moved_in.push(name);
         }
+        if let Some(receipt) = receipt {
+            hook_io(hook(Step::Receipt), "writing the install receipt")?;
+            receipt::write(addons_dir, &op.id(), receipt).map_err(SwapStop::Failed)?;
+        }
         Ok(())
     })();
     match result {
         Ok(()) => Ok(()),
         Err(SwapStop::Crashed) => Err(SwapStop::Crashed),
         Err(SwapStop::Failed(e)) => {
+            let _ = receipt::remove(addons_dir, &op.id());
             // Undo in reverse: new folders back to staging, old folders back in place.
             for name in moved_in.iter().rev() {
                 let _ = std::fs::rename(addons_dir.join(name), op.new_dir().join(name));
@@ -268,7 +289,8 @@ fn read_journal(dir: &Path) -> Found {
 ///
 /// - An operation with a journal had started swapping: every folder in `old/` goes back,
 ///   replacing whatever is in `AddOns` under that name (the new version, half-swapped). Release
-///   folders that didn't exist before (not in the journal's `old`) are removed.
+///   folders that didn't exist before (not in the journal's `old`) are removed, and the swap's
+///   receipt, if any, is deleted.
 /// - An operation without a journal either never started swapping (`old/` absent or empty) and
 ///   is deleted, or finished and was committed but its cleanup was cut short (`old/` holds the
 ///   replaced version). The second kind is left alone and reported, since a journal lost any
@@ -288,6 +310,9 @@ pub fn recover(addons_dir: &Path) -> Result<Recovery, InstallError> {
     let mut recovery = Recovery::default();
     for entry in entries.flatten() {
         let dir = entry.path();
+        if entry.file_name() == RECEIPTS {
+            continue;
+        }
         if !dir.is_dir() {
             let _ = std::fs::remove_file(&dir);
             continue;
@@ -305,6 +330,10 @@ pub fn recover(addons_dir: &Path) -> Result<Recovery, InstallError> {
             }
             Found::Journal(journal) => {
                 undo(addons_dir, &dir, &journal)?;
+                // The swap didn't happen after all: its receipt, if it got that far, is void.
+                if let Some(id) = dir.file_name().and_then(|n| n.to_str()) {
+                    receipt::remove(addons_dir, id)?;
+                }
                 recovery.undone += 1;
             }
         }
@@ -400,7 +429,7 @@ mod tests {
     #[test]
     fn swaps_the_folders() {
         let (_dir, addons, op) = setup();
-        swap(&addons, &op, &current(), &release(), &|_| Fault::None).expect("swap");
+        swap(&addons, &op, &current(), &release(), None, &|_| Fault::None).expect("swap");
         op.commit().expect("commit");
         op.discard();
         let after = snapshot(&addons);
@@ -423,7 +452,7 @@ mod tests {
         let (_d, addons, op) = setup();
         let before = snapshot(&addons);
         let calls = Cell::new(0);
-        swap(&addons, &op, &current(), &release(), &|_| {
+        swap(&addons, &op, &current(), &release(), None, &|_| {
             calls.set(calls.get() + 1);
             Fault::None
         })
@@ -440,7 +469,7 @@ mod tests {
                     n.set(i + 1);
                     if i == at { fault } else { Fault::None }
                 };
-                let result = swap(&addons, &op, &current(), &release(), &hook);
+                let result = swap(&addons, &op, &current(), &release(), None, &hook);
                 match (fault, result) {
                     (Fault::Fail, Err(SwapStop::Failed(_))) => op.discard(),
                     (Fault::Crash, Err(SwapStop::Crashed)) => {
@@ -502,7 +531,7 @@ mod tests {
             }
         };
         assert!(matches!(
-            swap(&addons, &op, &current(), &release(), &hook),
+            swap(&addons, &op, &current(), &release(), None, &hook),
             Err(SwapStop::Crashed)
         ));
         let journal = op.dir.join(JOURNAL);
@@ -605,7 +634,80 @@ mod tests {
             }
             Fault::None
         };
-        swap(&addons, &op, &current(), &release(), &hook).expect("swap");
+        swap(&addons, &op, &current(), &release(), None, &hook).expect("swap");
+    }
+
+    fn a_receipt() -> Receipt {
+        Receipt::new(
+            &receipt::Origin {
+                addon: "Meters".to_owned(),
+                source: addonium_core::Source::Wowinterface,
+                project_id: "7".to_owned(),
+                rolled_back: false,
+            },
+            ("r2", "2.0"),
+            "Meters",
+            &release(),
+            Some("2.0".to_owned()),
+        )
+    }
+
+    /// The receipt is on disk once the folders have moved and before the commit. A crash before
+    /// the commit undoes the swap and voids the receipt; after it, the receipt survives.
+    #[test]
+    fn the_receipt_comes_before_the_commit_and_dies_with_an_undo() {
+        let (_d, addons, op) = setup();
+        let before = snapshot(&addons);
+        swap(
+            &addons,
+            &op,
+            &current(),
+            &release(),
+            Some(&a_receipt()),
+            &|_| Fault::None,
+        )
+        .expect("swap");
+        assert!(op.dir.join(JOURNAL).is_file(), "not committed yet");
+        assert_eq!(
+            receipt::pending(&addons).len(),
+            0,
+            "uncommitted: not applied"
+        );
+        assert!(
+            addons
+                .join(STAGING)
+                .join(RECEIPTS)
+                .join(format!("{}.json", op.id()))
+                .is_file()
+        );
+        // Crash before the commit.
+        assert_eq!(recover(&addons).expect("recover").undone, 1);
+        assert_eq!(snapshot(&addons), before);
+        assert!(
+            !addons.join(STAGING).exists(),
+            "receipt deleted with the undo"
+        );
+
+        let (_d, addons, op) = setup();
+        swap(
+            &addons,
+            &op,
+            &current(),
+            &release(),
+            Some(&a_receipt()),
+            &|_| Fault::None,
+        )
+        .expect("swap");
+        op.commit().expect("commit");
+        // Crash before the cleanup: the new version stays, and so does its receipt.
+        let after = snapshot(&addons);
+        let recovery = recover(&addons).expect("recover");
+        assert_eq!(recovery.left_alone, vec![op.dir.clone()]);
+        assert_eq!(snapshot(&addons), after);
+        let pending = receipt::pending(&addons);
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].0, op.id());
+        assert_eq!(pending[0].1.release_id, "r2");
     }
 
     /// Undoing a failed swap that couldn't move the old version back never deletes it.

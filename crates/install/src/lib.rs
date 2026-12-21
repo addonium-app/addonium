@@ -6,8 +6,9 @@
 //! 1. Download the release into `Interface/AddOns/.addonium/<op>/`.
 //! 2. Verify its size and hash when the source lists them.
 //! 3. Extract it into `new/`, refusing unsafe archives.
-//! 4. Swap the addon's folders with renames, under a journal.
-//! 5. Delete the staging.
+//! 4. Swap the addon's folders with renames, under a journal, then write a receipt for the
+//!    app's records ([`receipt`]).
+//! 5. Commit the swap and delete the staging.
 //!
 //! Any failure leaves the previous version in place. [`recover`] undoes a swap that a crash
 //! interrupted.
@@ -22,6 +23,7 @@
 pub mod backup;
 mod extract;
 pub mod keep;
+pub mod receipt;
 pub mod remove;
 pub mod restore;
 mod swap;
@@ -130,6 +132,9 @@ pub struct Plan<'a> {
     /// user keeps previous versions for the source and Addonium installed the current folders.
     /// Folders the release drops are then kept with it instead of going to the Trash.
     pub keep: Option<&'a keep::KeptRelease>,
+    /// Who the install is for, when the app records it: a receipt is then written before the
+    /// swap is committed, and stays until the app deletes it ([`receipt`], #217).
+    pub origin: Option<&'a receipt::Origin>,
 }
 
 /// How far an install got, for progress display.
@@ -156,6 +161,9 @@ pub struct Installed {
     pub kept: bool,
     /// Folders the release no longer has, kept with the previous version.
     pub kept_dropped: Vec<String>,
+    /// The receipt's operation, when one was written: pass it to [`receipt::remove`] once the
+    /// install is recorded.
+    pub receipt: Option<String>,
 }
 
 /// Downloads, verifies and installs `plan.release` over the addon's current folders.
@@ -212,8 +220,27 @@ async fn install_with(
         if !conflicts.is_empty() {
             return Err(InstallError::Conflict { folders: conflicts });
         }
-        match swap::swap(plan.addons_dir, &op, &swapped, &folders, hook) {
-            Ok(()) => Ok((folders, dropped)),
+        // Read from the staged copy: it's what the swap moves in.
+        let main = main_folder(&folders, plan.current_main);
+        let toc_version = toc_version(&op.new_dir().join(&main), &main, plan.family);
+        let receipt = plan.origin.map(|origin| {
+            receipt::Receipt::new(
+                origin,
+                (&plan.release.id, &plan.release.version),
+                &main,
+                &folders,
+                toc_version.clone(),
+            )
+        });
+        match swap::swap(
+            plan.addons_dir,
+            &op,
+            &swapped,
+            &folders,
+            receipt.as_ref(),
+            hook,
+        ) {
+            Ok(()) => Ok((folders, dropped, main, toc_version, receipt.is_some())),
             Err(swap::SwapStop::Failed(e)) => Err(e),
             // Only tests crash on purpose; leave everything for `recover`.
             Err(swap::SwapStop::Crashed) => Err(InstallError::io(
@@ -224,10 +251,9 @@ async fn install_with(
     }
     .await;
     match result {
-        Ok((folders, dropped)) => {
-            let main = main_folder(&folders, plan.current_main);
-            let toc_version = toc_version(&plan.addons_dir.join(&main), &main, plan.family);
+        Ok((folders, dropped, main, toc_version, receipted)) => {
             let trash = plan.trash.unwrap_or(remove::to_trash);
+            let receipt = receipted.then(|| op.id());
             let after = set_aside(plan.addons_dir, op, &main, plan.keep, dropped, trash);
             Ok(Installed {
                 folders,
@@ -237,6 +263,7 @@ async fn install_with(
                 left_in_place: after.left_in_place,
                 kept: after.kept,
                 kept_dropped: after.kept_dropped,
+                receipt,
             })
         }
         Err(e) => {
@@ -324,6 +351,7 @@ fn set_aside(
 /// Puts `addon`'s kept copy (its previous version) back in place of its `current` folders,
 /// without downloading (#177). The replaced version is kept in turn as `keep_current`, so
 /// rolling back again goes forward; without it, folders the kept copy lacks go to the Trash.
+/// With `origin`, a receipt is written before the swap is committed, as for [`Plan::origin`].
 ///
 /// # Errors
 ///
@@ -336,6 +364,7 @@ pub fn restore_kept(
     family: Option<ClientFamily>,
     keep_current: Option<&keep::KeptRelease>,
     trash: Option<fn(&Path) -> std::io::Result<()>>,
+    origin: Option<&receipt::Origin>,
 ) -> Result<(keep::KeptRelease, Installed), InstallError> {
     let op = swap::Operation::create(addons_dir)?;
     let _guard = SWAP_LOCK
@@ -370,7 +399,25 @@ pub fn restore_kept(
         .filter(|c| keep_current.is_some() || !dropped.contains(c))
         .cloned()
         .collect();
-    if let Err(stop) = swap::swap(addons_dir, &op, &swapped, &folders, &|_| swap::Fault::None) {
+    let main = main_folder(&folders, Some(addon));
+    let toc_version = toc_version(&op.new_dir().join(&main), &main, family);
+    let receipt = origin.map(|origin| {
+        receipt::Receipt::new(
+            origin,
+            (&kept.release.release_id, &kept.release.version),
+            &main,
+            &folders,
+            toc_version.clone(),
+        )
+    });
+    if let Err(stop) = swap::swap(
+        addons_dir,
+        &op,
+        &swapped,
+        &folders,
+        receipt.as_ref(),
+        &|_| swap::Fault::None,
+    ) {
         give_back(op, &kept);
         return Err(match stop {
             swap::SwapStop::Failed(e) => e,
@@ -379,8 +426,7 @@ pub fn restore_kept(
             }
         });
     }
-    let main = main_folder(&folders, Some(addon));
-    let toc_version = toc_version(&addons_dir.join(&main), &main, family);
+    let receipt = receipt.is_some().then(|| op.id());
     let after = set_aside(
         addons_dir,
         op,
@@ -401,6 +447,7 @@ pub fn restore_kept(
             left_in_place: after.left_in_place,
             kept: after.kept,
             kept_dropped: after.kept_dropped,
+            receipt,
         },
     ))
 }
@@ -669,6 +716,7 @@ mod tests {
                 remove_dropped: true,
                 trash: Some(fake_trash),
                 keep: None,
+                origin: None,
             },
             &|s| stages.lock().expect("lock").push(s),
         )
@@ -684,6 +732,7 @@ mod tests {
                 left_in_place: vec![],
                 kept: false,
                 kept_dropped: vec![],
+                receipt: None,
             }
         );
         assert_eq!(
@@ -704,6 +753,98 @@ mod tests {
         assert_eq!(stages.last(), Some(&Stage::Installing));
     }
 
+    /// An install the app records leaves a receipt that outlives the staging, so a crash before
+    /// the database write is caught up at the next start (#217). A swap that didn't complete
+    /// leaves none.
+    #[tokio::test]
+    async fn a_recorded_install_leaves_a_receipt_until_it_is_recorded() {
+        let origin = receipt::Origin {
+            addon: "Meters".to_owned(),
+            source: addonium_core::Source::Wowinterface,
+            project_id: "7".to_owned(),
+            rolled_back: false,
+        };
+        let downloader = Downloader::for_local_tests().expect("downloader");
+        let attempt = |w: &World, hook: &'static (dyn Fn(swap::Step) -> swap::Fault + Sync)| {
+            let release = release(Some(format!("{}/f.zip", w.server.uri())), &w.bytes);
+            let addons = w.addons.clone();
+            let origin = origin.clone();
+            let downloader = &downloader;
+            async move {
+                install_with(
+                    downloader,
+                    Plan {
+                        addons_dir: &addons,
+                        release: &release,
+                        current: &current(),
+                        current_main: Some("Meters"),
+                        family: Some(ClientFamily::Retail),
+                        auth: None,
+                        remove_dropped: true,
+                        trash: Some(fake_trash),
+                        keep: None,
+                        origin: Some(&origin),
+                    },
+                    &|_| {},
+                    hook,
+                )
+                .await
+            }
+        };
+
+        let w = world(RELEASE).await;
+        let done = attempt(&w, &|_| swap::Fault::None).await.expect("installs");
+        let id = done.receipt.clone().expect("a receipt");
+        // The operation is gone; its receipt isn't. The app "stops" here, before recording.
+        assert!(!w.addons.join(".addonium").join(&id).exists());
+        assert_eq!(recover(&w.addons).expect("recover"), Recovery::default());
+        let pending = receipt::pending(&w.addons);
+        assert_eq!(pending.len(), 1);
+        let (found, r) = &pending[0];
+        assert_eq!(found, &id);
+        assert_eq!(
+            (r.addon.as_str(), r.main.as_str(), r.project_id.as_str()),
+            ("Meters", "Meters", "7")
+        );
+        assert_eq!((r.release_id.as_str(), r.version.as_str()), ("11", "2.0"));
+        assert_eq!(r.folders, done.folders);
+        assert_eq!(r.toc_version.as_deref(), Some("2.0"));
+        assert!(!r.rolled_back);
+        // The next start records it, then deletes it.
+        let mut recorded = Vec::new();
+        let (n, errors) = receipt::apply_pending(&w.addons, &mut |r| {
+            recorded.push(r.release_id.clone());
+            Ok(())
+        });
+        assert_eq!((n, errors.len(), recorded), (1, 0, vec!["11".to_owned()]));
+        assert!(!w.addons.join(".addonium").exists());
+
+        // Failing or crashing before the receipt is written leaves none, after recovery.
+        for fault in [swap::Fault::Fail, swap::Fault::Crash] {
+            let w = world(RELEASE).await;
+            let hook: &'static (dyn Fn(swap::Step) -> swap::Fault + Sync) = match fault {
+                swap::Fault::Fail => &|step| {
+                    if step == swap::Step::Receipt {
+                        swap::Fault::Fail
+                    } else {
+                        swap::Fault::None
+                    }
+                },
+                _ => &|step| {
+                    if step == swap::Step::Receipt {
+                        swap::Fault::Crash
+                    } else {
+                        swap::Fault::None
+                    }
+                },
+            };
+            attempt(&w, hook).await.expect_err("stopped");
+            recover(&w.addons).expect("recover");
+            assert!(receipt::pending(&w.addons).is_empty(), "{fault:?}");
+            assert_untouched(&w.addons);
+        }
+    }
+
     async fn refused(
         w: &World,
         release: &Release,
@@ -722,6 +863,7 @@ mod tests {
                 remove_dropped: true,
                 trash: Some(fake_trash),
                 keep: None,
+                origin: None,
             },
             &|_| {},
             hook,
@@ -847,6 +989,7 @@ mod tests {
                                 remove_dropped: true,
                                 trash: Some(fake_trash),
                                 keep: None,
+                                origin: None,
                             },
                             &|_| {},
                         ))
@@ -888,6 +1031,7 @@ mod tests {
                     remove_dropped: true,
                     trash: Some(fake_trash),
                     keep: None,
+                    origin: None,
                 },
                 &|_| {},
             )
@@ -922,6 +1066,7 @@ mod tests {
             remove_dropped,
             trash: Some(trash),
             keep: None,
+            origin: None,
         };
         let current = current();
         let err = install(
@@ -1000,6 +1145,7 @@ mod tests {
                 remove_dropped: true,
                 trash: Some(fake_trash),
                 keep: Some(&v1),
+                origin: None,
             },
             &|_| {},
         )
@@ -1028,10 +1174,34 @@ mod tests {
             ..v1.clone()
         };
         let now = done.folders.clone();
-        let (restored, back) =
-            restore_kept(&w.addons, "Meters", &now, None, Some(&v2), Some(fake_trash))
-                .expect("restored");
+        let origin = receipt::Origin {
+            addon: "Meters".to_owned(),
+            source: v1.source,
+            project_id: v1.project_id.clone(),
+            rolled_back: true,
+        };
+        let (restored, back) = restore_kept(
+            &w.addons,
+            "Meters",
+            &now,
+            None,
+            Some(&v2),
+            Some(fake_trash),
+            Some(&origin),
+        )
+        .expect("restored");
         assert_eq!(restored, v1);
+        // A receipt for the rollback stays until the app records it.
+        let id = back.receipt.clone().expect("receipt");
+        let pending = receipt::pending(&w.addons);
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].0, id);
+        assert_eq!(pending[0].1.release_id, "10");
+        assert_eq!(pending[0].1.version, "1.0");
+        assert_eq!(pending[0].1.folders, current);
+        assert_eq!(pending[0].1.toc_version.as_deref(), Some("1.0"));
+        assert!(pending[0].1.rolled_back);
+        receipt::remove(&w.addons, &id).expect("recorded");
         assert_eq!(back.folders, current);
         assert_eq!(back.toc_version.as_deref(), Some("1.0"));
         assert_eq!(back.kept_dropped, vec!["Meters_Config".to_owned()]);
@@ -1047,6 +1217,7 @@ mod tests {
             None,
             Some(&v1),
             Some(fake_trash),
+            None,
         )
         .expect("restored");
         assert_eq!(restored, v2);
@@ -1080,6 +1251,7 @@ mod tests {
             None,
             None,
             Some(fake_trash),
+            None,
         )
         .expect_err("refused");
         assert!(matches!(err, InstallError::Conflict { .. }), "{err:?}");
