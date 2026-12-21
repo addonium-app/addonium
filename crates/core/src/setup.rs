@@ -157,6 +157,21 @@ pub struct KnownManager {
     pub location: String,
 }
 
+/// How many game versions the startup check may list.
+pub const MAX_STARTUP_CHECK_GAME_VERSIONS: usize = 32;
+
+/// Whether `name` looks like a game version folder (`_retail_`, `_classic_era_`): underscores
+/// around lowercase letters, digits and underscores. Only shape is checked; a folder that no
+/// longer exists is skipped when the check runs.
+fn is_game_folder_name(name: &str) -> bool {
+    (3..=64).contains(&name.len())
+        && name.starts_with('_')
+        && name.ends_with('_')
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+
 /// How many backups may be kept.
 pub const BACKUPS_KEEP: std::ops::RangeInclusive<u8> = 1..=20;
 
@@ -170,6 +185,9 @@ pub struct Preferences {
     pub check_app_updates: bool,
     /// Ask the enabled sources for addon updates when Addonium starts.
     pub check_addons_on_start: bool,
+    /// The game versions (folder names, such as `_retail_`) the startup check covers (#254).
+    /// Empty means the game version shown first, which is what the check did before.
+    pub startup_check_game_versions: Vec<String>,
     /// Back up addon settings (the game's `WTF` folder) before changing addons.
     pub backups: bool,
     /// How many backups to keep per game version.
@@ -191,6 +209,7 @@ impl Default for Preferences {
         Self {
             check_app_updates: false,
             check_addons_on_start: false,
+            startup_check_game_versions: vec![],
             backups: true,
             backups_keep: 5,
             backup_folder: None,
@@ -214,6 +233,16 @@ impl Preferences {
                 BACKUPS_KEEP.start(),
                 BACKUPS_KEEP.end()
             ));
+        }
+        let list = &self.startup_check_game_versions;
+        if list.len() > MAX_STARTUP_CHECK_GAME_VERSIONS
+            || !list.iter().all(|f| is_game_folder_name(f))
+            || list
+                .iter()
+                .enumerate()
+                .any(|(i, f)| list[..i].contains(f))
+        {
+            return Err("Choose the game versions to check again.".to_owned());
         }
         for (folder, what) in [
             (&self.sync_folder, "sync folder"),
@@ -245,6 +274,32 @@ mod tests {
             !loaded.show_advanced_addon_info,
             "new field takes its default"
         );
+    }
+
+    #[test]
+    fn validates_the_startup_check_game_versions() {
+        let with = |list: &[&str]| Preferences {
+            startup_check_game_versions: list.iter().map(|s| (*s).to_owned()).collect(),
+            ..Preferences::default()
+        };
+        assert!(with(&["_retail_", "_classic_era_"]).validate().is_ok());
+        for bad in [
+            &["retail"][..],
+            &["_Retail_"],
+            &["_retail_/../x_"],
+            &["_retail_", "_retail_"],
+            &["__"],
+        ] {
+            assert!(with(bad).validate().is_err(), "{bad:?}");
+        }
+        let many: Vec<String> = (0..=MAX_STARTUP_CHECK_GAME_VERSIONS)
+            .map(|i| format!("_v{i}_"))
+            .collect();
+        let too_many = Preferences {
+            startup_check_game_versions: many,
+            ..Preferences::default()
+        };
+        assert!(too_many.validate().is_err());
     }
 
     #[test]

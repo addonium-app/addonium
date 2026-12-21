@@ -348,6 +348,12 @@ The app's commands:
   for the game version it opens on (#235): only after that version's scan and reviews are read,
   only if an addon is confirmed and a source is usable, and without error toasts. The decision
   lives in a module-level flag of `AddonsPane.svelte`, so reopening the pane doesn't repeat it.
+  `startup_check_game_versions` (#254) lists the game versions to check instead, by folder; empty
+  means the one the pane opens on. `Preferences::validate` accepts at most 32 distinct names
+  shaped like game version folders. Folders that no longer exist are skipped. The others are
+  checked one after another after the shown one, each only if `addon_reviews` shows a confirmed
+  addon. Their results stay in the backend's per-folder cache, and the pane shows each one's
+  update count on its game-version button until it's opened.
 - `confirm_addon_source` accepts only a project that session's check proposed for that addon.
   `Store::confirm_mapping` makes it the addon's **only** mapping, so the user's pick wins over
   the source order, and keeps the addon's channel.

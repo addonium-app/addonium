@@ -14,6 +14,11 @@ checkAppUpdates: boolean,
  */
 checkAddonsOnStart: boolean, 
 /**
+ * The game versions (folder names, such as `_retail_`) the startup check covers (#254).
+ * Empty means the game version shown first, which is what the check did before.
+ */
+startupCheckGameVersions: Array<string>, 
+/**
  * Back up addon settings (the game's `WTF` folder) before changing addons.
  */
 backups: boolean, 

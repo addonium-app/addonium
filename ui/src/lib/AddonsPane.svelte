@@ -580,25 +580,51 @@
 
   /** The "check when Addonium starts" setting, once read (#235); null until then. */
   let checkOnStart = $state<boolean | null>(null)
+  /** The game versions the startup check covers (#254); empty: the one shown first. */
+  let startupFolders: string[] = []
+  /** Updates the startup check found in game versions other than the one shown, by folder. */
+  let elsewhere = $state<Record<string, number>>({})
   /** Whether the sources' settings were read (or couldn't be). */
   let sourcesRead = $state(false)
   /** The game version whose reviews were read (or couldn't be). */
   let reviewsReadFor = $state<string | null>(null)
 
-  // Once per app session, when the setting is on: check the game version shown at startup, as
-  // the check button does. Only once its addons and reviews are read, and only if some addon is
-  // confirmed and a source can be used, so a fresh setup sends nothing by itself (hard rule 8).
+  // Once per app session, when the setting is on: check the game versions the user chose (the
+  // one shown at startup unless they chose others, #254), as the check button does. Only once
+  // the shown one's addons and reviews are read, only game versions with a confirmed addon, and
+  // only if a source can be used, so a fresh setup sends nothing by itself (hard rule 8).
   $effect(() => {
     if (startupCheckDecided || checkOnStart === null || !sourcesRead) return
     const folder = selected
-    if (!folder || !scan || reviewsReadFor !== folder || checking || allVersions) return
+    if (!folder || !scan || !games || reviewsReadFor !== folder || checking || allVersions) return
     startupCheckDecided = true
-    const confirmed = Object.values(reviews).some((r) => r.confirmed != null)
     const usable = sourceStates.some(
       (s) => s.enabled && s.available && (s.key !== 'required' || s.hasKey),
     )
-    if (checkOnStart && confirmed && usable) void check(true)
+    if (!checkOnStart || !usable) return
+    const known = new Set(games.map((g) => g.folder))
+    const chosen = startupFolders.filter((f) => known.has(f))
+    void startupCheck(folder, chosen.length ? chosen : [folder])
   })
+
+  /** The startup check: the shown game version as the check button does, then the others. */
+  async function startupCheck(shown: string, folders: string[]) {
+    if (folders.includes(shown) && Object.values(reviews).some((r) => r.confirmed != null)) {
+      await check(true)
+    }
+    for (const folder of folders.filter((f) => f !== shown)) {
+      try {
+        const list = await addonReviews(folder)
+        if (!list.some((r) => r.confirmed != null)) continue
+        const result = await checkAddons(folder)
+        const updates = result.reviews.filter((r) => r.update?.status === 'updateAvailable').length
+        // Opened meanwhile: its own list shows the results.
+        if (updates > 0 && selected !== folder) elsewhere = { ...elsewhere, [folder]: updates }
+      } catch {
+        // Quiet, like the shown game version's startup check.
+      }
+    }
+  }
 
   /** Saves a confirmation change; returns the updated reviews, or null if it failed. */
   async function changeSource(
@@ -709,6 +735,7 @@
     preferences()
       .then((p) => {
         showAdvanced = p.showAdvancedAddonInfo
+        startupFolders = p.startupCheckGameVersions
         checkOnStart = p.checkAddonsOnStart
       })
       .catch(() => {
@@ -885,10 +912,23 @@
           <button
             class:selected={g.folder === selected}
             aria-pressed={g.folder === selected}
-            onclick={() => (selected = g.folder)}
+            onclick={() => {
+              selected = g.folder
+              elsewhere = Object.fromEntries(
+                Object.entries(elsewhere).filter(([f]) => f !== g.folder),
+              )
+            }}
           >
             <GameIcon folder={g.folder} size={20} />
             {g.label}
+            {#if elsewhere[g.folder]}
+              <span class="count" title="Updates found when Addonium started">
+                {elsewhere[g.folder]}
+                <span class="visually-hidden">
+                  {elsewhere[g.folder] === 1 ? 'update' : 'updates'}
+                </span>
+              </span>
+            {/if}
           </button>
         {/each}
       </div>
@@ -1578,6 +1618,18 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
+  }
+
+  .switcher .count {
+    min-width: 18px;
+    padding: 0 5px;
+    border-radius: 9px;
+    background: var(--accent);
+    color: white;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 18px;
+    text-align: center;
   }
 
   .switcher {
