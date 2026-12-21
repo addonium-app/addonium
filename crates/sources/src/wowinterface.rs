@@ -15,7 +15,7 @@ use addonium_toc::ClientFamily;
 use serde::Deserialize;
 use tokio::sync::OnceCell;
 
-use crate::model::{Distribution, Module, Project, Release};
+use crate::model::{Distribution, Listing, Module, Project, Release, count};
 use crate::{Channel, Http, Policy, Source, SourceClient, SourceError};
 
 /// The public API.
@@ -214,6 +214,12 @@ impl SourceClient for Wowinterface {
             source_code_url: None,
             // WoWInterface has no per-project distribution restriction for clients.
             distribution: Distribution::Allowed,
+            // Its images are screenshots, not logos.
+            listing: Listing {
+                downloads: count(details.downloads),
+                updated_ms: details.last_update,
+                logo_url: None,
+            },
         })
     }
 
@@ -306,6 +312,9 @@ struct WireListEntry {
     version: String,
     #[serde(default, deserialize_with = "null_as_default")]
     downloads: u64,
+    /// Milliseconds since the Unix epoch.
+    #[serde(default)]
+    last_update: Option<f64>,
     #[serde(default, deserialize_with = "null_as_default")]
     game_versions: Vec<String>,
     #[serde(default, deserialize_with = "null_as_default")]
@@ -365,6 +374,11 @@ impl WireListEntry {
             url: Some(project_url(self.id)),
             source_code_url: None,
             distribution: Distribution::Allowed,
+            listing: Listing {
+                downloads: Some(self.downloads),
+                updated_ms: self.last_update,
+                logo_url: None,
+            },
         }
     }
 }
@@ -381,6 +395,8 @@ struct WireDetails {
     version: String,
     #[serde(default)]
     description: Option<String>,
+    #[serde(default)]
+    downloads: Option<f64>,
     /// Milliseconds since the Unix epoch.
     #[serde(default)]
     last_update: Option<f64>,
@@ -539,6 +555,18 @@ mod tests {
     async fn searches_titles_and_folder_names_by_popularity() {
         let (server, wowi) = mock().await;
         let names = |found: Vec<Project>| found.into_iter().map(|p| p.name).collect::<Vec<_>>();
+        let pins = wowi
+            .search("map pins", ClientFamily::Retail)
+            .await
+            .expect("search");
+        assert_eq!(
+            pins[0].listing,
+            Listing {
+                downloads: Some(5000),
+                updated_ms: Some(1_797_099_663_000.0),
+                logo_url: None,
+            }
+        );
         assert_eq!(
             names(
                 wowi.search("example", ClientFamily::Retail)

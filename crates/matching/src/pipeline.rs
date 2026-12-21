@@ -658,6 +658,7 @@ fn decide_imported(addon: &AddonInput, ev: &Evidence) -> Vec<Candidate> {
                     url: imported_url(*source, id, record.url.as_deref()),
                     source_code_url: None,
                     distribution: Distribution::Allowed,
+                    listing: Default::default(),
                 },
             };
             out.push(Candidate {
@@ -1245,6 +1246,7 @@ mod tests {
             url: None,
             source_code_url: None,
             distribution: Distribution::Allowed,
+            listing: Default::default(),
         }
     }
 
@@ -1669,6 +1671,7 @@ mod tests {
             url: None,
             source_code_url: None,
             distribution: Distribution::Allowed,
+            listing: Default::default(),
         };
         let mut ev = Evidence {
             imported: vec![
@@ -1752,6 +1755,7 @@ mod tests {
             url: Some("https://addons.wago.io/addons/Example-Cooldowns/".into()),
             source_code_url: None,
             distribution: Distribution::Allowed,
+            listing: Default::default(),
         };
         assert!(wago_slug_names(&project, "example-cooldowns"));
         assert!(wago_slug_names(&project, "exAmPl3a"));

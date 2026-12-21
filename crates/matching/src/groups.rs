@@ -182,6 +182,7 @@ mod tests {
                     url: None,
                     source_code_url: None,
                     distribution: Distribution::Allowed,
+                    listing: Default::default(),
                 },
                 matched_by: MatchedBy::Fingerprint,
                 confidence,

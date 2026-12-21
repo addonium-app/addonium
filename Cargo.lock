@@ -96,6 +96,7 @@ dependencies = [
  "addonium-core",
  "addonium-toc",
  "apple-native-keyring-store",
+ "base64 0.23.1",
  "form_urlencoded",
  "futures-util",
  "keyring-core",

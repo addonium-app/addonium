@@ -15,7 +15,9 @@ use addonium_toc::ClientFamily;
 use reqwest::header::HeaderName;
 use serde::Deserialize;
 
-use crate::model::{Distribution, FileHash, HashAlgorithm, Module, Project, Release};
+use crate::model::{
+    Distribution, FileHash, HashAlgorithm, Listing, Module, Project, Release, count, https_url,
+};
 use crate::time::rfc3339_ms;
 use crate::{Channel, Http, Policy, Secret, Source, SourceClient, SourceError};
 
@@ -287,6 +289,21 @@ struct WireMod {
     #[serde(default)]
     links: Option<WireLinks>,
     allow_mod_distribution: Option<bool>,
+    #[serde(default)]
+    download_count: Option<f64>,
+    #[serde(default)]
+    date_modified: Option<String>,
+    #[serde(default)]
+    logo: Option<WireLogo>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WireLogo {
+    #[serde(default)]
+    thumbnail_url: Option<String>,
+    #[serde(default)]
+    url: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -315,6 +332,13 @@ impl WireMod {
             .links
             .map(|l| (non_empty(l.website_url), non_empty(l.source_url)))
             .unwrap_or_default();
+        let listing = Listing {
+            downloads: count(self.download_count),
+            updated_ms: self.date_modified.as_deref().and_then(rfc3339_ms),
+            logo_url: self.logo.and_then(|l| {
+                https_url(l.thumbnail_url.as_deref()).or_else(|| https_url(l.url.as_deref()))
+            }),
+        };
         Project {
             source: Source::Curseforge,
             id: self.id.to_string(),
@@ -329,6 +353,7 @@ impl WireMod {
             } else {
                 Distribution::Allowed
             },
+            listing,
         }
     }
 }
@@ -631,6 +656,15 @@ mod tests {
             found.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(),
             vec!["Example Boss Timers", "Example Boss Timers Classic"]
         );
+        assert_eq!(
+            found[0].listing,
+            Listing {
+                downloads: Some(1234),
+                updated_ms: Some(1_797_099_663_000.0),
+                logo_url: Some("https://example.invalid/cf-thumb.png".to_owned()),
+            }
+        );
+        assert_eq!(found[1].listing.logo_url, None, "no logo");
     }
 
     #[tokio::test]

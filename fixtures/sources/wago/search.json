@@ -4,7 +4,7 @@
       "id": "exAmPl3a",
       "display_name": "Example Cooldowns",
       "summary": "Synthetic.",
-      "thumbnail_image": null,
+      "thumbnail_image": "https://example.invalid/wago-thumb.png",
       "categories": [
         {
           "id": 1,

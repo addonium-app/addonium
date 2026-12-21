@@ -25,7 +25,14 @@
           "url": "https://www.curseforge.com/members/exampleauthor"
         }
       ],
-      "logo": null,
+      "logo": {
+        "id": 1,
+        "modId": 900101,
+        "title": "logo.png",
+        "description": "",
+        "thumbnailUrl": "https://example.invalid/cf-thumb.png",
+        "url": "https://example.invalid/cf-logo.png"
+      },
       "screenshots": [],
       "mainFileId": 800003,
       "latestFiles": [],

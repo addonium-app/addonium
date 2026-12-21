@@ -62,6 +62,7 @@ fn github_project(id: &str) -> Option<Project> {
         url: Some(url.clone()),
         source_code_url: Some(url),
         distribution: Distribution::Allowed,
+        listing: Default::default(),
     })
 }
 
@@ -423,6 +424,7 @@ mod tests {
             url: None,
             source_code_url: None,
             distribution: Distribution::Allowed,
+            listing: Default::default(),
         };
         let found = settle(
             &addon(false, Some(1)),
