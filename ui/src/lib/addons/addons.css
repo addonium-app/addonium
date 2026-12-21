@@ -1,0 +1,573 @@
+/*
+ * The Addons pane's styles, shared by its components (ui/src/lib/addons/). Every rule is under
+ * .addons-pane, the pane's wrapper, so nothing reaches the rest of the app.
+ */
+.addons-pane {
+  display: contents;
+}
+
+.addons-pane .toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin: 24px 0 12px;
+}
+
+.addons-pane .all-versions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.addons-pane .switcher .count {
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--accent);
+  color: white;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+}
+
+.addons-pane .switcher {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.addons-pane .switcher button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: inherit;
+  padding: 5px 12px 5px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--fg);
+  cursor: pointer;
+}
+
+.addons-pane .switcher button.selected {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.addons-pane .search {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted);
+}
+
+.addons-pane .search input {
+  border: 0;
+  outline: none;
+  background: transparent;
+  font: inherit;
+  color: var(--fg);
+  width: 180px;
+}
+
+.addons-pane .status-line {
+  display: flex;
+  gap: 4px;
+  font-size: 13px;
+  margin: 8px 0;
+}
+
+.addons-pane .status-line {
+  align-items: center;
+}
+
+/* The right end of the line checks this game version's addons (#20). */
+.addons-pane .check {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: inherit;
+  color: var(--muted);
+  background: none;
+  border: 0;
+  padding: 2px 4px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.addons-pane .check:hover:not(:disabled) {
+  color: var(--fg);
+  background: color-mix(in srgb, var(--fg) 6%, transparent);
+}
+
+.addons-pane .check:disabled {
+  cursor: progress;
+}
+
+.addons-pane .row-spin {
+  justify-self: center;
+  color: var(--muted);
+}
+
+.addons-pane .spin {
+  display: inline-flex;
+  animation: addons-spin 0.9s linear infinite;
+}
+
+@keyframes addons-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .addons-pane .spin {
+    animation-duration: 2.4s;
+  }
+}
+
+/* Text on the left, the source controls on the right; they stack when the pane is narrow. */
+.addons-pane .origin {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 24px;
+  margin: 12px 0 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.addons-pane .origin-text {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.addons-pane .origin-text > :first-child + .hint {
+  margin-top: 0;
+}
+
+/* Update all sits at the right end of the line, before the check button. */
+.addons-pane .update-all {
+  margin-left: auto;
+}
+
+.addons-pane .update-all + .check {
+  margin-left: 12px;
+}
+
+.addons-pane .update-all,
+.addons-pane .actions button {
+  flex: none;
+  font: inherit;
+  font-size: 12px;
+  padding: 4px 12px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+.addons-pane .update-all,
+.addons-pane .actions button.primary {
+  font-weight: 600;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: white;
+}
+
+.addons-pane .update-all:disabled,
+.addons-pane .actions button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.addons-pane .actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.addons-pane .rollback,
+.addons-pane .remove {
+  margin: 4px 0 8px;
+}
+
+.addons-pane .rollback .hint,
+.addons-pane .remove .hint {
+  margin: 6px 0 0;
+  font-size: 12px;
+}
+
+.addons-pane .actions button.danger {
+  font-weight: 600;
+  border-color: #d93025;
+  background: #d93025;
+  color: white;
+}
+
+.addons-pane .origin .update {
+  color: #b9770e;
+  font-weight: 600;
+}
+
+.addons-pane .confirm-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 10px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+  font-size: 13px;
+}
+
+.addons-pane .confirm-banner > svg {
+  flex: none;
+  color: var(--accent);
+}
+
+.addons-pane .banner-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.addons-pane .banner-text span {
+  color: var(--muted);
+}
+
+.addons-pane .banner-text button.link,
+.addons-pane .origin-text button.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.addons-pane .confirm-banner button {
+  flex: none;
+  font: inherit;
+  font-weight: 600;
+  padding: 6px 14px;
+  border-radius: 7px;
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: white;
+  cursor: pointer;
+}
+
+.addons-pane .confirm-banner button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.addons-pane .origin h3,
+.addons-pane .updates h3 {
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.addons-pane .pick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.addons-pane .pick select,
+.addons-pane .pick button {
+  font: inherit;
+  padding: 4px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--fg);
+}
+
+.addons-pane .pick select {
+  max-width: 100%;
+}
+
+.addons-pane .pick button {
+  cursor: pointer;
+}
+
+.addons-pane .pick button.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: white;
+  font-weight: 600;
+}
+
+.addons-pane .origin .hint {
+  margin: 6px 0 0;
+  font-size: 12px;
+}
+
+.addons-pane .hint.warn,
+.addons-pane .tag.warn {
+  color: #b9770e;
+}
+
+.addons-pane .tag.warn {
+  background: color-mix(in srgb, #b9770e 14%, transparent);
+}
+
+.addons-pane .pill.pending {
+  background: transparent;
+  border: 1px dashed color-mix(in srgb, var(--accent) 60%, transparent);
+}
+
+/* The list scrolls inside the pane, its column header staying in view; the game tabs and
+   the line above stay put (#119). */
+.addons-pane .list {
+  flex: 1 1 auto;
+  min-height: 120px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  overflow: auto;
+}
+
+.addons-pane .list ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.addons-pane .list li {
+  border-top: 1px solid var(--border);
+}
+
+/* The sticky header draws the line above the first row. */
+.addons-pane .list li:first-child {
+  border-top: 0;
+}
+
+.addons-pane .row {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) 110px 130px 130px 110px;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+}
+
+.addons-pane .row.head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  padding-block: 8px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.addons-pane summary.row {
+  cursor: pointer;
+  list-style: none;
+}
+
+.addons-pane summary.row::-webkit-details-marker {
+  display: none;
+}
+
+/* A chevron before the name turns down when the row is open; the open row is tinted. */
+.addons-pane .disclosure {
+  display: inline-flex;
+  vertical-align: -2px;
+  margin-right: 4px;
+  color: var(--muted);
+  transition: transform 120ms ease-out;
+}
+
+.addons-pane details[open] .disclosure {
+  transform: rotate(90deg);
+}
+
+.addons-pane details[open] > summary {
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .addons-pane .disclosure {
+    transition: none;
+  }
+}
+
+/* Ignored addons stay listed, dimmed (#117). */
+.addons-pane li.ignored summary {
+  opacity: 0.55;
+}
+
+.addons-pane .tag {
+  flex-shrink: 0;
+  white-space: nowrap;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 500;
+  background: color-mix(in srgb, var(--fg) 10%, transparent);
+  color: var(--muted);
+}
+
+.addons-pane .ignore {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  font-weight: 500;
+}
+
+.addons-pane .updates {
+  margin-top: 10px;
+}
+
+.addons-pane .updates .hint {
+  margin: 2px 0 6px;
+  font-size: 12px;
+}
+
+.addons-pane .channel {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 500;
+}
+
+.addons-pane .detail > .hint {
+  margin: 2px 0 8px;
+  font-size: 12px;
+}
+
+/* The name gives way to the tags, which stay whole (#247). */
+.addons-pane .title {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.addons-pane .title .name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.addons-pane .cell {
+  color: var(--muted);
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.addons-pane .pill {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.addons-pane .detail {
+  padding: 0 14px 16px 48px;
+  font-size: 13px;
+}
+
+.addons-pane .detail p {
+  margin: 0 0 8px;
+}
+
+.addons-pane .links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 12px;
+}
+
+.addons-pane .links button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: inherit;
+  padding: 5px 12px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--fg);
+  cursor: pointer;
+}
+
+.addons-pane .links .hint {
+  font-size: 12px;
+}
+
+.addons-pane table {
+  border-collapse: collapse;
+}
+
+.addons-pane caption {
+  text-align: left;
+  font-size: 12px;
+  padding-bottom: 4px;
+}
+
+.addons-pane th {
+  text-align: left;
+  font-weight: 600;
+  color: var(--muted);
+  padding: 4px 16px 4px 0;
+}
+
+.addons-pane td {
+  padding: 3px 16px 3px 0;
+}
+
+.addons-pane .mono {
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+}
+
+.addons-pane .error {
+  color: #c0392b;
+}
+
+.addons-pane .visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

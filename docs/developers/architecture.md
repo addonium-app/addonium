@@ -59,6 +59,14 @@ built-in `core` library. Folder names stay short.
 - `ui/src/lib/api.ts` holds one hand-written wrapper per Tauri command, typed with those bindings.
   Command names and arguments aren't generated. `tauri-specta` would generate them too, but its
   Tauri 2 line is still a release candidate; revisit when it's stable (#51).
+- The Addons pane is split up under `ui/src/lib/addons/`. `pane.svelte.ts` holds its state and
+  actions in one class (`AddonsPaneState`), which `AddonsPane.svelte` creates and shares with its
+  components through Svelte context (`providePane`, `usePane`), so they need no long prop lists.
+  `review.ts` and `text.ts` are pure helpers: what a review means, and the pane's wording.
+  The components are the toolbar, the confirm banner, a row, its details, and the details'
+  sections (where it comes from, its update, updates, rollback, removal), with `ConfirmBox` for
+  the question asked before an action changes files. Their styles are one stylesheet,
+  `addons.css`, with every rule under the pane's `.addons-pane` wrapper.
 - In production the UI loads from Tauri's custom protocol under a strict Content Security Policy:
   no remote scripts, styles or connections, only Tauri's IPC channel. The dev server gets a
   slightly looser policy for hot reload (`devCsp` in `tauri.conf.json`).
@@ -357,7 +365,7 @@ The app's commands:
   With the `check_addons_on_start` preference on, the Addons pane calls it once per app session
   for the game version it opens on (#235): only after that version's scan and reviews are read,
   only if an addon is confirmed and a source is usable, and without error toasts. The decision
-  lives in a module-level flag of `AddonsPane.svelte`, so reopening the pane doesn't repeat it.
+  lives in a module-level flag of `ui/src/lib/addons/pane.svelte.ts`, so reopening the pane doesn't repeat it.
   `startup_check_game_versions` (#254) lists the game versions to check instead, by folder; empty
   means the one the pane opens on. `Preferences::validate` accepts at most 32 distinct names
   shaped like game version folders. Folders that no longer exist are skipped. The others are
