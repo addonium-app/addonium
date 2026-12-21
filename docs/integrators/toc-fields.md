@@ -42,7 +42,7 @@ Other fields are kept as-is but not used.
   are ignored.
 - **Dependencies:** `## Dependencies` and `## RequiredDeps` are merged; `## OptionalDeps` is read
   separately.
-- **Project IDs:** a malformed `X-Curse-Project-ID` or `X-WoWI-ID` (not a number) is ignored, so
+- **Project IDs:** a malformed `X-Curse-Project-ID`, `X-WoWI-ID` or `X-Tukui-ProjectID` (not a number) is ignored, so
   check yours.
 - **Grouping and loading hints:** `## X-Part-Of` (or `## Group`) names the addon a folder belongs
   to, and `## AllowLoadGameType` is read as a list.
