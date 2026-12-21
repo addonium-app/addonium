@@ -19,6 +19,8 @@ use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_updater::{Error as UpdaterError, UpdaterExt};
 
+mod menu;
+
 /// Returns the application name and version.
 #[tauri::command]
 fn app_info() -> AppInfo {
@@ -2089,7 +2091,12 @@ async fn install_update(app: AppHandle, progress: Channel<u8>) -> Result<(), Str
 ///
 /// Panics if the Tauri runtime fails to start; there is nothing useful to recover to.
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // Addonium's own menu bar replaces Tauri's default on macOS; other platforms have none yet.
+    #[cfg(target_os = "macos")]
+    let builder = builder.menu(menu::build);
+    builder
+        .on_menu_event(|app, event| menu::on_event(app, &event))
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
         // Only the backend opens dialogs (the sync folder picker); the UI has no dialog permission.

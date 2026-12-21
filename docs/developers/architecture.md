@@ -634,10 +634,26 @@ First-run setup (spec §5) is `ui/src/lib/Onboarding.svelte`. `App.svelte` shows
 ## Security posture of the shell
 
 - **Capabilities:** the main window gets only what the UI needs
-  (`src-tauri/capabilities/default.json`): `core:window:allow-start-dragging` and
-  `core:window:allow-internal-toggle-maximize`. Those let the unified title bar's drag region move
-  the window and zoom it on double-click. The app's own commands need no permissions. Add
+  (`src-tauri/capabilities/default.json`). The app's own commands need no permissions. Add
   permissions only when a feature needs them, and say why in the PR.
+    - `core:window:allow-start-dragging` and `core:window:allow-internal-toggle-maximize` let the
+      unified title bar's drag region move the window and zoom it on double-click.
+    - `core:event:allow-listen` and `core:event:allow-unlisten` let the UI hear the menu bar's
+      `open-settings` event and stop listening (see **Menu bar** below). Tauri can't narrow
+      listening to one event name, but Addonium emits no other events of its own. Only the
+      backend emits, so the UI has no `allow-emit`: it can't send events to the backend or to
+      other windows.
+- **Menu bar** (`src-tauri/src/menu.rs`): on macOS Addonium replaces Tauri's default menu with its
+  own. It adds **Settings…** (⌘,) right after About in the app menu, and Show All after Hide
+  Others. Edit, View, Window and Help keep the default's items, so copy, paste and select all
+  keep working in text fields. The default's File menu held only Close Window (⌘W), which is
+  also in Window, so it is left out.
+  Choosing Settings… emits `open-settings` to the `main` window only. `App.svelte` listens through
+  `onMenuSettings` in `api.ts` and opens the Settings pane, but not during setup. The menu owns
+  the ⌘, shortcut, so the UI has no keyboard handler for it. Windows and Linux have no menu bar,
+  as before: Tauri adds no default menu there, and an in-window menu bar would clash with the
+  unified title bar. Settings stays in the sidebar on every platform. The port decides on a menu
+  and a Ctrl+, shortcut for those platforms.
 - **Window chrome:** macOS unified title bar (`titleBarStyle: "Overlay"`, title text hidden). The
   traffic lights sit over the sidebar, and the window title stays "Addonium" for Mission Control
   and the Window menu.
