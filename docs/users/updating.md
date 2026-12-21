@@ -114,7 +114,7 @@ the addon's details:
 ## Roll back to the previous version
 
 If an update causes trouble, you can go back to the version you had before, as long as Addonium
-installed both.
+knows exactly which version that was.
 
 1. Open the addon's row in the **Addons** pane.
 2. Click **Roll back to 11.2.3** (with the earlier version number).
@@ -128,8 +128,11 @@ If you changed the addon's files yourself, the confirmation says that rolling ba
 too. When it's done, the row shows that an update is available again. The button then offers the
 version you rolled back from, so you can go forward again the same way.
 
-The button only appears when Addonium installed the earlier version itself, from the source the
-addon still comes from, and when it can get that version back:
+The button only appears when Addonium knows exactly which version you had, from the source the
+addon still comes from, and when it can get that version back. Addonium knows the version when it
+installed it itself, or, for an addon's first update, when the check found that your files were
+exactly a release from that source (*Your files are exactly a release from this project*). After a
+likely match, or when you changed the files yourself, there's nothing to roll back to.
 
 - **CurseForge and GitHub** keep older releases, so Addonium downloads the earlier version again.
 - **Wago, WoWInterface and Tukui** only offer the newest release. To roll back addons from them,

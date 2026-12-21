@@ -35,7 +35,7 @@ pub use hash_cache::{CachedHashes, FolderSignature};
 pub use installed::InstalledRelease;
 pub use mapping::{Channel, Confidence, DEFAULT_SOURCE_ORDER, Mapping, MatchedBy};
 pub use review::{
-    AddonCheck, AddonReview, AllVersionsProgress, CheckProgress, ConfirmedSource,
+    AddonCheck, AddonReview, AllVersionsProgress, CheckProgress, ConfirmedSource, ExactRelease,
     GameVersionUpdates, LatestRelease, LocalStatus, Proposal, SourceFailure, UpdateBatch,
     UpdateCheck, UpdateFailure, UpdateProgress, UpdateStatus,
 };

@@ -105,7 +105,9 @@ seeded from the release's on first run; see [Local development setup](setup.md#w
   what Addonium last installed. That's the source, project, release ID, version, folders, the
   main TOC's version just after the install, when, and the release before it, which rollback
   re-downloads. `Store::record_install` fills in the previous release: a new release moves the
-  old one there, while a reinstall or a change of project doesn't.
+  old one there, while a reinstall or a change of project doesn't. Without a record, it keeps the
+  previous release the caller gives: for an addon's first update, the release matching proved
+  the files were (#248).
 - **Addon groups** (migration 8, table `addon_group`, #159): per game version, which addon
   (`member`, a main folder the scan finds on its own) ships in one download with another
   (`root`). Learned from exact release matches; folder names only.
@@ -542,7 +544,13 @@ between a swap and its record, or the record fails:
   release for the same release, and finds the record under its new name after a rename.
 
 **Rolling back** (#23, spec §6.2) puts back the release Addonium installed before the current
-one: from a kept copy if there is one (#177, ADR-0014), otherwise downloaded again (ADR-0013):
+one: from a kept copy if there is one (#177, ADR-0014), otherwise downloaded again (ADR-0013).
+For an addon's first update, the replaced release is the one matching proved the files were
+exactly (`LocalState::Release`, a CurseForge fingerprint or a Wago hash). The review keeps it in
+the backend-only `AddonReview::exact_release`. `update_addons` keeps a copy of it when the source
+is set to keep previous versions, and `record_update` passes it to `Store::record_install` when
+its source and project are the confirmed ones. Likely and modified-locally matches have none, so
+they offer no rollback (#248).
 - `addonium_matching::update::roll_back` shares `update_addons`' install path. It fetches the
   confirmed source's releases fresh and picks the one whose ID is the record's
   `previous_release_id`, on any channel. If the source no longer lists it, the result is

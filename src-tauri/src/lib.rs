@@ -1137,11 +1137,19 @@ async fn update_addons(
                         .iter()
                         .all(|f| r.folders.iter().any(|g| g.eq_ignore_ascii_case(f)))
             });
+            // The release the files are exactly, when this session's check proved it (#248).
+            let exact = reviews
+                .iter()
+                .find(|r| &r.addon == addon)
+                .and_then(|r| r.exact_release.as_ref())
+                .filter(|e| e.source == mapping.source && e.project_id == mapping.project_id);
             // The replaced version is kept for rolling back when the user asked for that, and
-            // Addonium knows which release it is (#177).
-            let keep = ours
-                .filter(|_| keep_sources.contains(&mapping.source))
-                .map(kept_release);
+            // Addonium knows which release it is: it installed it (#177), or matching proved it.
+            let keep = if keep_sources.contains(&mapping.source) {
+                ours.map(kept_release).or_else(|| exact.map(exact_kept))
+            } else {
+                None
+            };
             items.push(UpdateItem {
                 addon: addon.clone(),
                 folders,
@@ -1254,6 +1262,15 @@ async fn update_addons(
 }
 
 /// Which release an installed record is, to label a kept copy (#177).
+fn exact_kept(e: &addonium_core::ExactRelease) -> addonium_install::keep::KeptRelease {
+    addonium_install::keep::KeptRelease {
+        source: e.source,
+        project_id: e.project_id.clone(),
+        release_id: e.release_id.clone(),
+        version: e.version.clone(),
+    }
+}
+
 fn kept_release(r: &addonium_core::InstalledRelease) -> addonium_install::keep::KeptRelease {
     addonium_install::keep::KeptRelease {
         source: r.source,
@@ -1854,6 +1871,18 @@ fn record_update(
 ) -> Result<(), String> {
     let main = &done.main;
     let renamed = *main != done.addon;
+    // The replaced files were exactly a release of this project, as this session's check proved:
+    // the first update can be rolled back to it (#248). Ignored when Addonium has its own record.
+    let previous = checked
+        .get(folder)
+        .and_then(|reviews| reviews.iter().find(|r| r.addon == done.addon))
+        .and_then(|r| r.exact_release.as_ref())
+        .filter(|e| {
+            !done.rolled_back
+                && e.source == done.source
+                && e.project_id == done.project_id
+                && e.release_id != done.release_id
+        });
     let channel = store
         .mappings(folder)
         .map_err(|e| e.to_string())?
@@ -1872,8 +1901,8 @@ fn record_update(
                 folders: done.folders.clone(),
                 toc_version: done.toc_version.clone(),
                 installed_ms: done.installed_ms,
-                previous_release_id: None,
-                previous_version: None,
+                previous_release_id: previous.map(|e| e.release_id.clone()),
+                previous_version: previous.map(|e| e.version.clone()),
             },
             renamed.then_some(done.addon.as_str()),
         )
