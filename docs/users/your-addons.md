@@ -107,8 +107,9 @@ from**: what Addonium found on the left, and the controls on the right.
   that have it.
 
 If many addons are sure matches, click **Confirm all** in the banner instead. It confirms only
-the sure ones; the banner counts the likely ones, which you check yourself, one by one. Their
-source label in the list is dashed. Addons with different projects to pick from are always left
+the sure ones; the banner names the likely ones (or counts them, if there are many), which you
+check yourself, one by one. Click a name to open that addon. Their source label in the list is
+dashed. Addons with different projects to pick from are always left
 for you to look at.
 
 If none of your sources has an addon, the row says so. Searching for it by hand comes in a
