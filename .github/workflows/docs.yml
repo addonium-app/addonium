@@ -35,11 +35,14 @@ jobs:
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::not a release tag: $TAG"; exit 1; }
           gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft | grep -qx false ||
             { echo "::error::$TAG isn't a published release"; exit 1; }
-          echo "tag=$TAG" >>"$GITHUB_OUTPUT"
-          echo "Publishing the docs of $TAG"
+          # The tag's commit, so a branch of the same name can't stand in for it.
+          SHA=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$TAG" --jq .sha)
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::couldn't resolve $TAG"; exit 1; }
+          echo "sha=$SHA" >>"$GITHUB_OUTPUT"
+          echo "Publishing the docs of $TAG ($SHA)"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ steps.release.outputs.tag }}
+          ref: ${{ steps.release.outputs.sha }}
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
