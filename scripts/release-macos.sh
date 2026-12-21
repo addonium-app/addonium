@@ -335,6 +335,14 @@ publish() {
     die "$tag isn't a draft release"
   step "Publishing $tag"
   retry gh release edit "$tag" --draft=false --latest
+  step "Publishing the docs of $tag"
+  # The user guide follows releases, not main (#222). The job's own token may start workflows
+  # in this repository by dispatch.
+  if retry gh workflow run docs.yml -f tag="$tag"; then
+    echo "docs.addonium.app is redeploying from $tag."
+  else
+    echo "Couldn't start the docs deploy. Run: gh workflow run docs.yml -f tag=$tag" >&2
+  fi
   step "Redeploying addonium.app"
   # On GitHub Actions a token that may only run the website's workflows; locally, gh's sign-in.
   if (if [[ -n "${WEBSITE_DISPATCH_TOKEN:-}" ]]; then export GH_TOKEN="$WEBSITE_DISPATCH_TOKEN"; fi

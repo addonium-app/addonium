@@ -87,8 +87,13 @@ A tag runs the workflow file as it is at the tagged commit.
 The site you're reading is built with MkDocs (Material theme) from `/docs` and published to
 **GitHub Pages at [docs.addonium.app](https://docs.addonium.app)**.
 
-- **Workflow:** `.github/workflows/docs.yml` runs on every push to `main` that touches `docs/`,
-  `mkdocs.yml` or the workflow itself, and on demand (`gh workflow run docs.yml`).
+- **Follows releases, not `main`** (#222): the public site is the guide to the app people can
+  download, so it's built from the latest release tag. Pages describing features merged since
+  then go live with the next release. Contributors read the current docs in the repository.
+- **Workflow:** `.github/workflows/docs.yml` runs only on demand. Publishing a release starts it
+  for that tag (`scripts/release-macos.sh publish`); to redeploy by hand, run
+  `gh workflow run docs.yml` (the latest release) or `gh workflow run docs.yml -f tag=vX.Y.Z`. It
+  runs from `main`, which the `github-pages` environment allows, and checks out the tag's docs.
 - **Build:** `mkdocs build --strict` with versions pinned in `docs/requirements.txt`. MkDocs stays on
   1.x because Material for MkDocs doesn't support MkDocs 2.
 - **Deploy:** `actions/upload-pages-artifact` + `actions/deploy-pages`. The Pages source is
