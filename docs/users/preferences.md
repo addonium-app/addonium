@@ -49,12 +49,11 @@ for example after you went back to an older copy. Download the latest version fr
 ## Addon updates
 
 **Check for addon updates when Addonium starts** (off until you turn it on). Each time you open
-Addonium, it will ask your sources whether your addons have new versions. Turned off, it only
-checks when you ask. Either way, updates are installed only when you say so.
-
-!!! note "Not active yet"
-    Addonium saves this choice, but doesn't check at startup yet. Until it does, it checks only
-    when you click the check button in the **Addons** pane.
+Addonium, it checks the game version it shows first, as the check button in the **Addons** pane
+does. It only does this once you've confirmed where at least one addon comes from, so a fresh
+setup sends nothing by itself. If a source can't be reached, there's no error message: the
+addons show what's known, and you can check again by hand. Turned off, it only checks when you
+ask. Either way, updates are installed only when you say so.
 
 ## Before launching
 
@@ -144,6 +143,5 @@ the same way. You can choose the folder now; nothing is written to it yet.
   confirm first, and only ever removes this computer's own file, never other computers' files.
 
 !!! note "In development"
-    Checking for addon updates when Addonium starts, checking before launching, and the sync
-    folder are still being built. Your choices are saved now, and each feature uses them as soon
+    Checking before launching and the sync folder are still being built. Your choices are saved now, and each feature uses them as soon
     as it arrives.

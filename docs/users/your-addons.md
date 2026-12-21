@@ -71,7 +71,8 @@ that release. When it can't tell that from the files, it compares version number
 - To install an update, open the row and click **Update to …**, or use **Update all** above the
   list. See [Updating addons](updating.md).
 
-Addonium only checks when you click. It skips ignored addons, and it talks to each site directly
+Addonium checks when you click, or once when it starts if you turned that on (see
+[Your preferences](preferences.md#addon-updates)). It skips ignored addons, and it talks to each site directly
 with your own key: nothing goes through anyone else.
 
 <!-- screenshot: the check button while checking -->
