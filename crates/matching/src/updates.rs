@@ -118,6 +118,7 @@ pub fn assess(
     UpdateCheck {
         source: mapping.source,
         project_id: mapping.project_id.clone(),
+        channel: mapping.channel,
         latest: latest.map(|r| LatestRelease {
             version: r.version.clone(),
             released_ms: r.released_ms,
@@ -128,6 +129,33 @@ pub fn assess(
             status(mapping, installed_version, local, releases, l)
         }),
     }
+}
+
+/// [`assess`] for each channel, the mapping's own first, so changing the addon's channel needs no
+/// new request (#25).
+#[must_use]
+pub fn assess_channels(
+    mapping: &Mapping,
+    installed_version: Option<&str>,
+    local: &LocalState,
+    releases: &[Release],
+) -> Vec<UpdateCheck> {
+    let mut channels = vec![mapping.channel];
+    channels.extend(
+        [Channel::Stable, Channel::Beta, Channel::Alpha]
+            .into_iter()
+            .filter(|c| *c != mapping.channel),
+    );
+    channels
+        .into_iter()
+        .map(|channel| {
+            let on = Mapping {
+                channel,
+                ..mapping.clone()
+            };
+            assess(&on, installed_version, local, releases)
+        })
+        .collect()
 }
 
 /// Whether [`fetch_releases`] can ask `source` at all.
