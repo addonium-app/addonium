@@ -35,7 +35,7 @@ use addonium_sources::download::{DownloadAuth, DownloadError, Downloader};
 use addonium_toc::{ClientFamily, choose_toc, parse_toc};
 use thiserror::Error;
 
-pub use swap::recover;
+pub use swap::{Recovery, recover};
 
 /// Held from the conflict check through the swap, so two installs running at once (in one batch
 /// or two) can't both decide a folder is free and then both claim it. Downloads and extraction
@@ -260,8 +260,10 @@ struct SetAside {
 /// `keep` when asked, and moves `dropped` folders to the Trash unless they were kept. The
 /// operation folder is deleted at the end.
 ///
-/// The swap is committed (its journal deleted) before anything leaves `old/`, so a crash from
-/// here on never makes `recover` undo the finished swap with half of the old version.
+/// The swap is committed (its journal deleted) before anything leaves or is deleted from
+/// `old/`, so a crash from here on never makes `recover` undo the finished swap with half of
+/// the old version. If the journal can't be deleted, the operation stays whole and the next
+/// start undoes the swap, as for an interrupted one.
 fn set_aside(
     addons_dir: &Path,
     op: swap::Operation,
@@ -271,8 +273,9 @@ fn set_aside(
     trash: fn(&Path) -> std::io::Result<()>,
 ) -> SetAside {
     let old = op.dir.join("old");
+    let committed = op.commit().is_ok();
     let kept = keep.is_some_and(|release| {
-        op.commit().is_ok() && {
+        committed && {
             let names: Vec<String> = std::fs::read_dir(&old)
                 .map(|entries| {
                     let mut names: Vec<String> = entries
@@ -812,7 +815,7 @@ mod tests {
             w.addons.join(".addonium").exists(),
             "a crash leaves staging"
         );
-        assert_eq!(recover(&w.addons).expect("recover"), 1);
+        assert_eq!(recover(&w.addons).expect("recover").undone, 1);
         assert_untouched(&w.addons);
     }
 

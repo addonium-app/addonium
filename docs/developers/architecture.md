@@ -478,10 +478,17 @@ entry points are `install(downloader, plan, progress)` and `recover(addons_dir)`
    and extraction stay parallel. Folders are compared by identity on disk (device
    and inode), not by name, because macOS volumes ignore case and Unicode normalisation.
 5. **Swap** under `journal.json`:
+   - The journal is written to a temporary file, synced, renamed into place, and then the
+     operation folder and `.addonium` are synced, all before the first move. After a power loss,
+     a moved folder always has a complete journal saying where it came from.
    - The addon's current folders, and existing folders the release also has, move to `old/`.
    - The release's folders move in.
    - An error undoes the moves in reverse.
-6. **Clean up** the operation folder. Then read the main folder's `## Version` (`Installed`).
+6. **Commit** by deleting the journal (synced), then **clean up** the operation folder. Nothing
+   leaves or is deleted from `old/` before the commit. `Operation::discard` never deletes an
+   uncommitted operation whose `old/` still holds folders (an undo that couldn't move them all
+   back): `recover` puts them back at the next start. Then read the main folder's `## Version`
+   (`Installed`).
    The main folder is the current one if it's still there, otherwise the folder the others are
    named after.
 
@@ -613,12 +620,22 @@ one is still in `old/`, recovery changes nothing and reports it, rather than rep
 inject a failure or a simulated crash at every step and check that `WTF` is byte-identical
 afterwards (after `recover`, for crashes), or is the backup once the swap has happened.
 
-`recover` runs at startup:
+`recover` runs at startup and returns a `Recovery`: how many swaps it undid, and the operation
+folders it left alone (#216):
 - Operations with a journal get their `old/` folders moved back, and release folders that didn't
   exist before are removed.
-- Operations without one never started swapping and are deleted.
-- A journal naming anything but a plain folder name (empty, hidden, or with a path separator) is
-  corrupt or was edited. That operation is left untouched, so recovery never acts outside AddOns.
+- Operations without a journal and with `old/` absent or empty never started swapping and are
+  deleted.
+- Everything else is left untouched and listed in `Recovery::left_alone`, because its `old/` may
+  hold the only copy of the previous version:
+  - a journal that exists but can't be read or isn't valid JSON;
+  - a journal naming anything but a plain folder name (empty, hidden, or with a path separator),
+    which is corrupt or was edited, so recovery never acts outside AddOns;
+  - no journal while `old/` holds folders. This is also what a committed swap looks like when
+    the app stopped before its cleanup finished; the new version is then in place, and the
+    leftover is the replaced version.
+- The app shows the left-alone folders in a dialog, saying the addons work as they are and that
+  a missing addon's folder can be copied back from there.
 
 Tests inject a failure or a simulated crash at every step and check that the old folders are
 byte-identical afterwards (after `recover`, for crashes).
