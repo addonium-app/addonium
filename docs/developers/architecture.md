@@ -344,6 +344,10 @@ The app's commands:
   needs it, see above), and runs `check` with the enabled sources' clients and, if the user
   chose them, imported records. It records the check time, keeps the new folder hashes, and
   keeps the reviews **in memory for the session** (ADR-0010).
+  With the `check_addons_on_start` preference on, the Addons pane calls it once per app session
+  for the game version it opens on (#235): only after that version's scan and reviews are read,
+  only if an addon is confirmed and a source is usable, and without error toasts. The decision
+  lives in a module-level flag of `AddonsPane.svelte`, so reopening the pane doesn't repeat it.
 - `confirm_addon_source` accepts only a project that session's check proposed for that addon.
   `Store::confirm_mapping` makes it the addon's **only** mapping, so the user's pick wins over
   the source order, and keeps the addon's channel.

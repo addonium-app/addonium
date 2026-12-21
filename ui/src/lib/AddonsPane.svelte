@@ -1,3 +1,11 @@
+<script module lang="ts">
+  /**
+   * Whether this app session already decided on the startup check (#235), so reopening the pane
+   * or switching game versions doesn't check again.
+   */
+  let startupCheckDecided = false
+</script>
+
 <script lang="ts">
   import { onMount } from 'svelte'
   import ChevronRight from '@lucide/svelte/icons/chevron-right'
@@ -497,7 +505,12 @@
   const channelName = { stable: '', beta: 'beta ', alpha: 'alpha ' } as const
 
   /** Matches this game version's addons to their sources; the user clicked the check button. */
-  async function check() {
+  /**
+   * Checks the selected game version's addons. `quiet`: the check at startup (#235), which shows
+   * its results like any other but no error messages; the rows and "last checked" say what's
+   * known.
+   */
+  async function check(quiet = false) {
     const folder = selected
     if (!folder || checking || allVersions) return
     checking = true
@@ -522,6 +535,7 @@
       picked = {}
       setReviews(list)
       toast(outcome(result))
+      if (quiet) return
       for (const f of result.failures) {
         toast(
           `Couldn’t reach ${sourceName[f.source]}, so its matches are missing. Try again later.`,
@@ -533,12 +547,35 @@
         toast(`${f.reason} ${f.advice}`, 'error')
       }
     } catch (e) {
-      toast(typeof e === 'string' ? e : 'Couldn’t check the addons. Try again.', 'error')
+      if (!quiet)
+        toast(typeof e === 'string' ? e : 'Couldn’t check the addons. Try again.', 'error')
     } finally {
       checking = false
       waiting = {}
     }
   }
+
+  /** The "check when Addonium starts" setting, once read (#235); null until then. */
+  let checkOnStart = $state<boolean | null>(null)
+  /** Whether the sources' settings were read (or couldn't be). */
+  let sourcesRead = $state(false)
+  /** The game version whose reviews were read (or couldn't be). */
+  let reviewsReadFor = $state<string | null>(null)
+
+  // Once per app session, when the setting is on: check the game version shown at startup, as
+  // the check button does. Only once its addons and reviews are read, and only if some addon is
+  // confirmed and a source can be used, so a fresh setup sends nothing by itself (hard rule 8).
+  $effect(() => {
+    if (startupCheckDecided || checkOnStart === null || !sourcesRead) return
+    const folder = selected
+    if (!folder || !scan || reviewsReadFor !== folder || checking || allVersions) return
+    startupCheckDecided = true
+    const confirmed = Object.values(reviews).some((r) => r.confirmed != null)
+    const usable = sourceStates.some(
+      (s) => s.enabled && s.available && (s.key !== 'required' || s.hasKey),
+    )
+    if (checkOnStart && confirmed && usable) void check(true)
+  })
 
   /** Saves a confirmation change; returns the updated reviews, or null if it failed. */
   async function changeSource(
@@ -637,12 +674,17 @@
       .catch(() => {
         // The reasons fall back to "turned off".
       })
+      .finally(() => {
+        sourcesRead = true
+      })
     preferences()
       .then((p) => {
         showAdvanced = p.showAdvancedAddonInfo
+        checkOnStart = p.checkAddonsOnStart
       })
       .catch(() => {
-        // Keep the simple view.
+        // Keep the simple view, and don't check by itself.
+        checkOnStart = false
       })
   })
 
@@ -744,6 +786,9 @@
       })
       .catch(() => {
         // Shown as not matched; a check fetches them again.
+      })
+      .finally(() => {
+        if (current) reviewsReadFor = folder
       })
     addonsLastChecked(folder)
       .then((at) => {
@@ -878,7 +923,7 @@
       <button
         class="check"
         disabled={checking || busyUpdating || allVersions !== null}
-        onclick={check}
+        onclick={() => check()}
         aria-live="polite"
       >
         {#if checking}
