@@ -1,12 +1,14 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Main window. Only what the UI needs: start-dragging and internal-toggle-maximize let the unified title bar's drag region (data-tauri-drag-region) move the window and zoom it on double-click. The app's own commands need no permissions. Add others only when a feature needs them, with a reason.",
+  "description": "Main window. Only what the UI needs: start-dragging and internal-toggle-maximize let the unified title bar's drag region (data-tauri-drag-region) move the window and zoom it on double-click. event:allow-listen and event:allow-unlisten let the UI hear the native menu's open-settings event (Addonium → Settings…, ⌘,) and stop listening; the backend emits it, so the UI gets no emit permission. The app's own commands need no permissions. Add others only when a feature needs them, with a reason.",
   "windows": [
     "main"
   ],
   "permissions": [
     "core:window:allow-start-dragging",
-    "core:window:allow-internal-toggle-maximize"
+    "core:window:allow-internal-toggle-maximize",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten"
   ]
 }

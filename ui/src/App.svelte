@@ -15,6 +15,7 @@
   import {
     getAppInfo,
     onboardingState,
+    onMenuSettings,
     reconcileSources,
     setOnboardingCompleted,
     type AppInfo,
@@ -99,13 +100,22 @@
   }
   const current = $derived(allPanes.find((p) => p.id === active) ?? settingsPane)
 
-  // ⌘, opens Settings (macOS convention). Moves to the native app menu in #56.
-  function onKeydown(event: KeyboardEvent) {
-    if (event.metaKey && event.key === ',') {
-      event.preventDefault()
-      active = 'settings'
+  // Addonium → Settings… (⌘,) in the native menu bar opens Settings once setup is done. The
+  // menu owns the shortcut, so there is no keyboard handler here.
+  onMount(() => {
+    const listening = onMenuSettings(() => {
+      if (view === 'app') active = 'settings'
+    })
+    // In a plain browser (vite dev without Tauri) there is no menu to listen to.
+    listening.catch(() => {})
+    return () => {
+      void listening
+        .then((stop) => {
+          stop()
+        })
+        .catch(() => {})
     }
-  }
+  })
 
   onMount(async () => {
     try {
@@ -131,8 +141,6 @@
     }
   })
 </script>
-
-<svelte:window onkeydown={view === 'app' ? onKeydown : undefined} />
 
 {#if view === 'setup'}
   <Onboarding onDone={setupDone} />

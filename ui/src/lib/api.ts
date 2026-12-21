@@ -2,6 +2,7 @@
 // src-tauri. The data types come from ./bindings, generated from the Rust structs by ts-rs
 // (`cargo test`), so their shapes can't drift; CI fails if the bindings are stale.
 import { Channel, invoke } from '@tauri-apps/api/core'
+import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import type { AddonCheck } from './bindings/AddonCheck'
 import type { AddonFolder } from './bindings/AddonFolder'
 import type { AddonReview } from './bindings/AddonReview'
@@ -62,6 +63,15 @@ export type {
   UpdateInfo,
   UpdateProgress,
   WowInstall,
+}
+
+/**
+ * Runs `handler` when the user chooses Addonium → Settings… (⌘,) in the native menu bar. The
+ * event name mirrors `menu::OPEN_SETTINGS_EVENT` in src-tauri. Resolves to a function that stops
+ * listening.
+ */
+export function onMenuSettings(handler: () => void): Promise<UnlistenFn> {
+  return listen('open-settings', handler)
 }
 
 export function getAppInfo(): Promise<AppInfo> {
