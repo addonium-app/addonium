@@ -44,6 +44,7 @@ nav:
       - Switching from another manager: users/switching-managers.md
       - Your addons: users/your-addons.md
       - Updating addons: users/updating.md
+      - "Privacy: what Addonium sends": users/privacy.md
   - Integrators:
       - integrators/index.md
       - TOC fields: integrators/toc-fields.md
