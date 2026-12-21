@@ -571,3 +571,158 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+/* "Installed | Find more" (#253): a segmented switch, then the search and its results. */
+.addons-pane .views {
+  display: flex;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.addons-pane .views button {
+  font: inherit;
+  font-size: 13px;
+  padding: 4px 12px;
+  border: 0;
+  background: var(--surface);
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.addons-pane .views button + button {
+  border-left: 1px solid var(--border);
+}
+
+.addons-pane .views button.selected {
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.addons-pane .find-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+}
+
+.addons-pane .find-search {
+  margin-left: 0;
+  flex: 1;
+  max-width: 420px;
+}
+
+.addons-pane .find-search input {
+  width: 100%;
+}
+
+.addons-pane .find-go,
+.addons-pane .result-actions button,
+.addons-pane .result-actions select {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: inherit;
+  font-size: 12px;
+  padding: 5px 12px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--fg);
+  cursor: pointer;
+}
+
+.addons-pane .find-go.primary,
+.addons-pane .result-actions button.primary {
+  font-weight: 600;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: white;
+}
+
+.addons-pane .find-go:disabled,
+.addons-pane .result-actions button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.addons-pane .results {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  flex: 1 1 auto;
+  min-height: 120px;
+  overflow: auto;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.addons-pane .result {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 14px;
+  font-size: 13px;
+}
+
+.addons-pane .result + .result {
+  border-top: 1px solid var(--border);
+}
+
+.addons-pane .logo {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--fg) 6%, transparent);
+  color: var(--muted);
+}
+
+.addons-pane .logo img {
+  width: 40px;
+  height: 40px;
+  object-fit: cover;
+}
+
+.addons-pane .about {
+  flex: 1;
+  min-width: 0;
+}
+
+.addons-pane .about p {
+  margin: 0 0 4px;
+}
+
+.addons-pane .result-name .muted {
+  margin-left: 6px;
+}
+
+.addons-pane .result-summary {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.addons-pane .result-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.addons-pane .result-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}

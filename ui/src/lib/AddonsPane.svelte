@@ -9,6 +9,7 @@
   import AddonRow from './addons/AddonRow.svelte'
   import AddonsToolbar from './addons/AddonsToolbar.svelte'
   import ConfirmBanner from './addons/ConfirmBanner.svelte'
+  import FindAddons from './addons/FindAddons.svelte'
   import { AddonsPaneState, providePane } from './addons/pane.svelte'
   import { plural } from './addons/text'
   import './addons/addons.css'
@@ -61,7 +62,9 @@
   {:else}
     <AddonsToolbar />
 
-    {#if pane.error}
+    {#if pane.view === 'find'}
+      <FindAddons />
+    {:else if pane.error}
       <p class="error" role="alert">{pane.error}</p>
     {:else if pane.scan === null}
       <p class="muted status-line">Reading addons…</p>

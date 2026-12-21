@@ -49,9 +49,27 @@
       </button>
     {/if}
   {/if}
-  <label class="search">
-    <Search size={14} aria-hidden="true" />
-    <span class="visually-hidden">Search addons</span>
-    <input type="search" placeholder="Search" bind:value={pane.query} />
-  </label>
+  <div class="views" role="group" aria-label="Show">
+    <button
+      class:selected={pane.view === 'installed'}
+      aria-pressed={pane.view === 'installed'}
+      onclick={() => (pane.view = 'installed')}
+    >
+      Installed
+    </button>
+    <button
+      class:selected={pane.view === 'find'}
+      aria-pressed={pane.view === 'find'}
+      onclick={() => (pane.view = 'find')}
+    >
+      Find more
+    </button>
+  </div>
+  {#if pane.view === 'installed'}
+    <label class="search">
+      <Search size={14} aria-hidden="true" />
+      <span class="visually-hidden">Search addons</span>
+      <input type="search" placeholder="Search" bind:value={pane.query} />
+    </label>
+  {/if}
 </div>

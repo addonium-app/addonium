@@ -66,6 +66,7 @@ nav:
       - Your preferences: users/preferences.md
       - Switching from another manager: users/switching-managers.md
       - Your addons: users/your-addons.md
+      - Finding and installing addons: users/finding-addons.md
       - Updating addons: users/updating.md
       - "Privacy: what Addonium sends": users/privacy.md
   - Integrators:
