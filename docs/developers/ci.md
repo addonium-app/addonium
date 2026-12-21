@@ -94,10 +94,15 @@ The site you're reading is built with MkDocs (Material theme) from `/docs` and p
   for that tag (`scripts/release-macos.sh publish`); to redeploy by hand, run
   `gh workflow run docs.yml` (the latest release) or `gh workflow run docs.yml -f tag=vX.Y.Z`. It
   runs from `main`, which the `github-pages` environment allows. It doesn't build anything: the
-  release build makes the site from its tag and attaches it to the release as
-  `addonium-docs-X.Y.Z.tar.gz` (see [Signing and updates](signing.md)), and this workflow
-  downloads that file and deploys it. So no code from a tag runs in `main`'s context, where it
-  could plant something in a cache `main`'s workflows share.
+  release workflow makes the site from its tag and attaches it to the release as
+  `addonium-docs-X.Y.Z.tar.gz`, with a provenance attestation (see
+  [Signing and updates](signing.md)). This workflow downloads that file, verifies the attestation
+  (signed by `release.yml` for that tag), refuses archives with links or paths outside the site,
+  and deploys it. So no code from a tag runs in `main`'s context, where it could plant something
+  in a cache `main`'s workflows share, and a file swapped on the release later is refused.
+- **Releases without an attestation:** v0.1.3 predates this; its docs file was built from the tag
+  by hand. Such a release deploys only with the file's SHA-256 given explicitly:
+  `gh workflow run docs.yml -f tag=v0.1.3 -f sha256=<hash>`.
 - **Build:** `mkdocs build --strict` with versions pinned in `docs/requirements.txt`. MkDocs stays on
   1.x because Material for MkDocs doesn't support MkDocs 2.
 - **Look:** `docs/stylesheets/brand.css` gives Material the brand colours, Space Grotesk headings

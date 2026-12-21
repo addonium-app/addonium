@@ -191,10 +191,13 @@ instead doesn't redeploy the site until its daily build; run
     - `stapler validate` on both;
     - the same checks on the app inside the updater bundle;
     - the updater `.sig` with `minisign`, against the public key in `tauri.conf.json`.
-7. Builds the docs site from the same checkout (`mkdocs build --strict`). Rehearsals do this too.
+7. Takes the docs site of the same commit (`mkdocs build --strict`). On GitHub Actions a separate
+   job without secrets builds it, so its Python packages never run next to the signing keys;
+   locally it's built before any secret is loaded. Rehearsals do this too.
 8. Creates a **draft** GitHub Release with `Addonium_<version>_aarch64.dmg`,
    `Addonium_<version>_aarch64.app.tar.gz` and its `.sig`, and the docs site as
-   `addonium-docs-<version>.tar.gz`. Its notes record where it was built
+   `addonium-docs-<version>.tar.gz`. On GitHub Actions, the job then signs a provenance
+   attestation for the docs file, which the docs deploy requires. Its notes record where it was built
    (with a link to the workflow run on GitHub Actions), the commit, the toolchain versions and
    SHA-256 checksums.
 9. On GitHub Actions, the workflow then runs `scripts/release-macos.sh publish vX.Y.Z`: it

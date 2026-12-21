@@ -58,7 +58,8 @@ cd "$(git rev-parse --show-toplevel)"
 
 require_tools() {
   local missing=()
-  local tools=(git gh jq npm cargo rustc rustup codesign security spctl xcrun minisign shasum mkdocs)
+  local tools=(git gh jq npm cargo rustc rustup codesign security spctl xcrun minisign shasum)
+  [[ -n "${DOCS_TARBALL:-}" ]] || tools+=(mkdocs)
   [[ "$IN_CI" == true ]] || tools+=(op)
   for tool in "${tools[@]}"; do
     command -v "$tool" >/dev/null || missing+=("$tool")
@@ -256,6 +257,22 @@ $(cd "$WORK/assets" && shasum -a 256 -- *)
 EOF
 }
 
+# The docs site attached to the release: docs.addonium.app publishes it once the release is out,
+# so the user guide matches the app people download and the deploy never runs code from the tag
+# (#222). On GitHub Actions a job without secrets builds it (DOCS_TARBALL); locally it's built
+# here, before any secret is loaded.
+docs_site() {
+  if [[ -n "${DOCS_TARBALL:-}" ]]; then
+    step "Checking the docs site"
+    tar -tzf "$DOCS_TARBALL" | grep -qx './index.html' || die "$DOCS_TARBALL has no index.html"
+    cp "$DOCS_TARBALL" "$WORK/docs.tar.gz"
+  else
+    step "Building the docs"
+    mkdocs build --strict --quiet --site-dir "$WORK/site"
+    tar -czf "$WORK/docs.tar.gz" -C "$WORK/site" .
+  fi
+}
+
 build() {
   require_tools
   check_checkout
@@ -263,6 +280,7 @@ build() {
   chmod 700 "$WORK"
   trap cleanup EXIT
   mkdir "$WORK/assets"
+  docs_site
   [[ "$IN_CI" == false ]] || ci_keychain
   signing_identity
 
@@ -297,12 +315,6 @@ build() {
   tar -xzf "$bundle" -C "$WORK/unpacked"
   verify_app "$WORK/unpacked/Addonium.app"
   verify_updater_signature "$bundle"
-
-  step "Building the docs"
-  # docs.addonium.app publishes this file once the release is out, so the user guide matches the
-  # app people download and the deploy never runs code from the tag (#222).
-  mkdocs build --strict --quiet --site-dir "$WORK/site"
-  tar -czf "$WORK/docs.tar.gz" -C "$WORK/site" .
 
   if [[ "$MODE" == rehearse ]]; then
     step "Rehearsal passed"
