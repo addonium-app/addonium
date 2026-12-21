@@ -5,10 +5,6 @@ fields let you integrate more closely.
 
 ## How your addon gets matched
 
-!!! info "In development"
-    Matching is built (milestone M2), but the screen where users confirm matches is still in
-    progress. Wago Addons and GitHub Releases are added later in M2.
-
 For each addon in each game version, Addonium gathers evidence from every source the user enabled.
 Each candidate project gets a confidence:
 

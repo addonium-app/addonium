@@ -9,17 +9,16 @@
 - [x] [First launch: connecting your addon sources](sources.md)
     - [x] Getting a CurseForge API key
     - [x] Getting a Wago Addons API key
-    - [ ] Optional: a GitHub token for higher rate limits
+    - [x] Optional: a GitHub token for higher rate limits
 - [x] [Your preferences](preferences.md): update checks, backups, sync folder
 - [x] [Switching from another manager](switching-managers.md)
 - [x] [Finding your WoW installation](finding-your-game.md)
-- [x] [Your existing addons](your-addons.md)
-- [ ] Adopting addons you already have
+- [x] [Your existing addons](your-addons.md), including confirming where each comes from
 - [x] [Updating addons](updating.md)
 - [ ] Pinning, release channels and rollback
 - [ ] Launching the game
 - [ ] News feeds
 - [ ] Moving to a new computer: sync folder, import and resync
 - [ ] Troubleshooting (including "Battle.net Agent not responding")
-- [ ] Privacy: what the app does and doesn't send
+- [x] [Privacy: what Addonium sends](privacy.md)
 - [ ] FAQ

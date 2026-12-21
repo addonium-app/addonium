@@ -77,6 +77,22 @@ files aren't copied, so large addons such as voice packs don't fill your disk. E
 zip file named after when it was taken, in UTC (world time), for example
 `WTF-2026-12-20T15-58-44Z.zip`. Addonium never changes your `WTF` folder when it backs it up.
 
+### Restoring a backup
+
+Addonium can't restore a backup for you yet, but you can do it in Finder:
+
+1. Quit World of Warcraft.
+2. Under the backups option, choose **Show in Finder**. Open the folder for your game version,
+   for example `_retail_`.
+3. Double-click the backup you want. macOS unzips it into a folder called `WTF`.
+4. In your game version's folder (for example `World of Warcraft/_retail_`), rename the current
+   `WTF` folder to `WTF-old`. Keep it until you're happy with the restored settings.
+5. Move the unzipped `WTF` folder into your game version's folder, where the old one was.
+6. Start the game. If something looks wrong, quit, delete the restored `WTF` and rename `WTF-old`
+   back to `WTF`.
+
+<!-- screenshot: a backup folder in Finder with the zip files -->
+
 ## Addon details
 
 **Show advanced addon information** (off unless you turn it on, in **Settings → General**). Shows
