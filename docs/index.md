@@ -1,7 +1,7 @@
 # Addonium
 
-A World of Warcraft addon manager and launcher that brings CurseForge, Wago Addons, WoWInterface and
-GitHub Releases together in one client. Built for macOS first.
+A World of Warcraft addon manager and launcher that brings CurseForge, Wago Addons, WoWInterface,
+GitHub Releases and Tukui together in one client. Built for macOS first.
 
 Choose your path:
 

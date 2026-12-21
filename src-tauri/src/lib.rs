@@ -525,7 +525,8 @@ fn extra_roots() -> Vec<std::path::PathBuf> {
 }
 
 /// Discovers installs in the default locations and the ones the user added (read-only);
-/// missing locations are skipped.
+/// missing locations are skipped. A game version whose folder an earlier install already has is
+/// set aside as ignored, so every folder resolves to one game version (#220).
 fn discover_all() -> Result<Vec<WowInstall>, String> {
     let mut roots = addonium_launcher::default_locator().candidate_roots();
     for extra in extra_roots() {
@@ -539,6 +540,7 @@ fn discover_all() -> Result<Vec<WowInstall>, String> {
             found.push(addonium_launcher::discover(&root).map_err(|e| e.to_string())?);
         }
     }
+    addonium_core::set_aside_duplicates(&mut found);
     Ok(found)
 }
 
@@ -576,6 +578,9 @@ async fn add_install(app: AppHandle, path: String) -> Result<Vec<WowInstall>, St
         let defaults = addonium_launcher::default_locator().candidate_roots();
         let mut extras = extra_roots();
         if !defaults.contains(&root) && !extras.contains(&root) {
+            // Game versions are identified by folder alone for now (#224): refuse a second copy.
+            addonium_core::check_new_install(&discover_all()?, &install)
+                .map_err(|e| e.to_string())?;
             extras.push(root);
             let saved: Vec<String> = extras.iter().map(|p| p.display().to_string()).collect();
             store
@@ -630,13 +635,18 @@ fn known_managers() -> Vec<addonium_core::KnownManager> {
 /// locations are read, never their other settings). Looks only because the user allowed it in
 /// setup (#129).
 #[tauri::command]
-async fn import_summary(app: AppHandle) -> Result<Vec<addonium_core::ManagerSummary>, String> {
+async fn import_summary(app: AppHandle) -> Result<addonium_core::ImportSummary, String> {
     let home = app.path().home_dir().map_err(|e| e.to_string())?;
     blocking(move || {
         let mut out = Vec::new();
+        let mut failures = Vec::new();
         for found in addonium_matching::import::detect(&home) {
-            let Ok(records) = addonium_matching::import::read(&found) else {
-                continue;
+            let records = match addonium_matching::import::read(&found) {
+                Ok(records) => records,
+                Err(e) => {
+                    failures.push(addonium_matching::import::explain(found.manager, &e));
+                    continue;
+                }
             };
             let count = |s: Source| {
                 u32::try_from(
@@ -663,7 +673,10 @@ async fn import_summary(app: AppHandle) -> Result<Vec<addonium_core::ManagerSumm
                 wowinterface: count(Source::Wowinterface),
             });
         }
-        Ok(out)
+        Ok(addonium_core::ImportSummary {
+            managers: out,
+            failures,
+        })
     })
     .await
 }
@@ -991,7 +1004,10 @@ fn now_ms() -> f64 {
 ///
 /// - `addons` are main folders. Each needs a confirmed source.
 /// - An addon this session's check found modified locally is updated only if it's also in
-///   `overwrite_modified`, which the user confirmed (spec §6.2).
+///   `overwrite_modified`, which the user confirmed (spec §6.2). So is one Addonium installed
+///   whose files changed since, though its TOC still shows the recorded version: checked again
+///   here, as the files may have changed after the check (#215). The session's review then says
+///   modified locally, so the UI asks.
 /// - Folders a new release no longer has go to the Trash. If Addonium didn't install them from
 ///   this source itself (the addon is only matched), the update is refused
 ///   (`UpdateFailure::would_remove`) unless the addon is in `remove_dropped` (#171).
@@ -1046,6 +1062,7 @@ async fn update_addons(
             .unwrap_or_default();
         let mut items = Vec::new();
         let mut failed = Vec::new();
+        let mut now_modified = Vec::new();
         for addon in &addons {
             let refuse = |message: &str| UpdateFailure {
                 addon: addon.clone(),
@@ -1067,10 +1084,19 @@ async fn update_addons(
             let modified = reviews
                 .iter()
                 .any(|r| &r.addon == addon && r.local == LocalStatus::ModifiedLocally);
-            if modified && !overwrite_modified.contains(addon) {
+            // Changed since Addonium installed it, perhaps after the check (#215).
+            let changed = !modified
+                && records.iter().any(|r| {
+                    &r.addon == addon
+                        && addonium_matching::changed_since_install(&addons_dir, installed, r)
+                });
+            if (modified || changed) && !overwrite_modified.contains(addon) {
                 failed.push(refuse(
                     "its files were changed locally; confirm that the update may replace them",
                 ));
+                if changed {
+                    now_modified.push(addon.clone());
+                }
                 continue;
             }
             let folders: Vec<String> = installed.folders.iter().map(|f| f.name.clone()).collect();
@@ -1097,6 +1123,20 @@ async fn update_addons(
                 remove_dropped: ours.is_some() || remove_dropped.contains(addon),
                 keep,
             });
+        }
+        // Shown as modified locally from now on, and left out of "Update all".
+        if !now_modified.is_empty() {
+            let mut checked = prep_checked
+                .lock()
+                .map_err(|_| "the check results are unavailable".to_owned())?;
+            for review in checked
+                .get_mut(&prep_folder)
+                .into_iter()
+                .flatten()
+                .filter(|r| now_modified.contains(&r.addon))
+            {
+                review.local = LocalStatus::ModifiedLocally;
+            }
         }
         let clients = clients_for(&store, secrets.as_ref())?;
         let prefs = store.preferences().map_err(|e| e.to_string())?;
@@ -1899,10 +1939,15 @@ async fn check_addons(
             .flat_map(|a| a.folders.iter().map(|f| f.name.clone()))
             .collect();
         let wanted: Vec<_> = scan.addons.into_iter().filter(|a| !a.ignored).collect();
-        let imported = if use_imports {
-            addonium_matching::import::records_for(&home, &game_dir).0
+        let (imported, import_failures) = if use_imports {
+            let (records, failures) = addonium_matching::import::records_for(&home, &game_dir);
+            let failures: Vec<_> = failures
+                .iter()
+                .map(|(manager, e)| addonium_matching::import::explain(*manager, e))
+                .collect();
+            (records, failures)
         } else {
-            Vec::new()
+            (Vec::new(), Vec::new())
         };
         let hashes = HashCache::new(kept);
         let addons = addonium_matching::prepare_check(
@@ -1914,12 +1959,33 @@ async fn check_addons(
             &addonium_matching::folder_hashes,
         );
         Ok((
-            addons, family, order, clients, imported, mappings, hashes, addons_dir, wanted, present,
+            addons,
+            family,
+            order,
+            clients,
+            imported,
+            import_failures,
+            mappings,
+            hashes,
+            addons_dir,
+            wanted,
+            present,
         ))
     })
     .await?;
-    let (addons, family, order, clients, imported, mappings, hashes, addons_dir, wanted, present) =
-        prepared;
+    let (
+        addons,
+        family,
+        order,
+        clients,
+        imported,
+        import_failures,
+        mappings,
+        hashes,
+        addons_dir,
+        wanted,
+        present,
+    ) = prepared;
 
     // Driven from a blocking thread: the pipeline's future isn't `Send` as far as rustc can
     // prove (closures over borrowed IDs in `buffer_unordered`, rust-lang/rust#102211), so it
@@ -1988,6 +2054,7 @@ async fn check_addons(
                     message: e.to_string(),
                 })
                 .collect(),
+            import_failures,
             checked_ms,
             regrouped: !run.groups.is_empty(),
         })
@@ -2012,12 +2079,20 @@ fn current_reviews_for(
     folder: &str,
 ) -> Result<Vec<AddonReview>, String> {
     let mappings = store.mappings(folder).map_err(|e| e.to_string())?;
+    // The source settings now: a source turned off since the check is no longer preselected
+    // (#219). Read from the settings only, never the Keychain.
+    let order = store.source_order().map_err(|e| e.to_string())?;
+    let usable = setup::usable_sources(store).map_err(|e| e.to_string())?;
     let checked = checked
         .lock()
         .map_err(|_| "the check results are unavailable".to_owned())?;
     Ok(addonium_matching::current_reviews(
         checked.get(folder).map(Vec::as_slice),
         &mappings,
+        addonium_matching::SourceChoice {
+            order: &order,
+            usable: &usable,
+        },
     ))
 }
 
@@ -2050,7 +2125,8 @@ async fn confirm_addon_source(
 }
 
 /// Confirms the preselected source of every addon matched at High or Certain and not yet
-/// confirmed. Medium matches are left for the user to look at one by one.
+/// confirmed. Medium matches and contested addons (#218) are left for the user to look at one by
+/// one; only usable sources are ever preselected (#219).
 #[tauri::command]
 async fn confirm_all_addon_sources(
     app: AppHandle,

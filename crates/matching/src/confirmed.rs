@@ -285,6 +285,7 @@ pub(crate) fn settle(
         candidates,
         local,
         source_code_hints,
+        contested: vec![],
     })
 }
 
@@ -316,6 +317,7 @@ mod tests {
             },
             toc_version: Some("1.0".to_owned()),
             unchanged_since_install: unchanged,
+            matches_installed_record: unchanged,
         }
     }
 

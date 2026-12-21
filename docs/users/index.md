@@ -10,12 +10,12 @@
     - [x] Getting a CurseForge API key
     - [x] Getting a Wago Addons API key
     - [x] Optional: a GitHub token for higher rate limits
-- [x] [Your preferences](preferences.md): update checks, backups, sync folder
+- [x] [Your preferences](preferences.md): update checks, backups and restoring them, sync folder
 - [x] [Switching from another manager](switching-managers.md)
 - [x] [Finding your WoW installation](finding-your-game.md)
 - [x] [Your existing addons](your-addons.md), including confirming where each comes from
 - [x] [Updating addons](updating.md)
-- [x] Pinning, release channels and rollback
+- [x] [Pinning, release channels and rollback](updating.md#pin-an-addon-to-its-version)
 - [ ] Launching the game
 - [ ] News feeds
 - [ ] Moving to a new computer: sync folder, import and resync

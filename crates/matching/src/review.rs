@@ -2,8 +2,9 @@
 //!
 //! [`review`] builds one addon's [`AddonReview`] from its [`AddonMatch`] and its confirmed
 //! mapping: proposals in the user's source order, and the source to preselect. **Availability
-//! comes before order** (spec §4): a source that withholds the addon is never preselected, and
-//! the sources passed over for that reason are listed so the UI can say why.
+//! comes before order** (spec §4): a source that withholds the addon, or that is turned off or
+//! lacks a key (#219), is never preselected; nor is a source on which equally strong evidence
+//! names different projects (#218). The UI says why.
 
 use std::collections::HashMap;
 
@@ -32,15 +33,16 @@ fn rank(order: &[Source], source: Source) -> usize {
 
 /// The source to preselect, and the withheld sources ordered above it.
 ///
-/// Among the sources that can deliver the addon, the highest-ordered one with a High or Certain
-/// match wins. Only when none is that sure does a Medium match get preselected, again by order
-/// (the UI asks the user to look at those one by one).
-fn preselect(proposals: &[Proposal]) -> (Option<Source>, Vec<Source>) {
-    let deliverable = |p: &&Proposal| !p.withheld;
+/// Among the sources that can deliver the addon (usable, not withheld, not contested), the
+/// highest-ordered one with a High or Certain match wins. Only when none is that sure does a
+/// Medium match get preselected, again by order (the UI asks the user to look at those one by
+/// one).
+fn preselect(proposals: &[Proposal], contested: &[Source]) -> (Option<Source>, Vec<Source>) {
+    let deliverable =
+        |p: &Proposal| !p.withheld && p.source_usable && !contested.contains(&p.source);
     let tier = if proposals
         .iter()
-        .filter(deliverable)
-        .any(|p| p.confidence >= Confidence::High)
+        .any(|p| deliverable(p) && p.confidence >= Confidence::High)
     {
         Confidence::High
     } else {
@@ -48,7 +50,7 @@ fn preselect(proposals: &[Proposal]) -> (Option<Source>, Vec<Source>) {
     };
     let chosen = proposals
         .iter()
-        .position(|p| !p.withheld && p.confidence >= tier);
+        .position(|p| deliverable(p) && p.confidence >= tier);
     let above = &proposals[..chosen.unwrap_or(proposals.len())];
     (
         chosen.map(|i| proposals[i].source),
@@ -81,11 +83,47 @@ fn confirmed_source(mapping: Option<&Mapping>) -> Option<ConfirmedSource> {
     })
 }
 
-/// One addon's review: its matching outcome and its confirmed mapping, if any. `order` is the
-/// user's source order.
+/// The user's source order, and the sources Addonium can use now: turned on, with a client (and
+/// so a key where one is needed). See [`usable_sources`].
+#[derive(Debug, Clone, Copy)]
+pub struct SourceChoice<'a> {
+    pub order: &'a [Source],
+    pub usable: &'a [Source],
+}
+
+/// The sources in `order` that `clients` can reach.
 #[must_use]
-pub fn review(found: &AddonMatch, mapping: Option<&Mapping>, order: &[Source]) -> AddonReview {
-    let mut proposals: Vec<Proposal> = found
+pub fn usable_sources(clients: &Clients, order: &[Source]) -> Vec<Source> {
+    order
+        .iter()
+        .copied()
+        .filter(|s| crate::updates::can_fetch(clients, *s))
+        .collect()
+}
+
+/// Brings a review's proposals and preselection up to date with `sources`: proposals in the
+/// user's order, marked usable or not, and the preselected source chosen again.
+fn choose(review: &mut AddonReview, sources: SourceChoice<'_>) {
+    for p in &mut review.proposals {
+        p.source_usable = sources.usable.contains(&p.source);
+    }
+    // Stable: contested projects on one source keep their order.
+    review
+        .proposals
+        .sort_by_key(|p| rank(sources.order, p.source));
+    let (preselected, withheld_above) = preselect(&review.proposals, &review.contested);
+    review.preselected = preselected;
+    review.withheld_above = withheld_above;
+}
+
+/// One addon's review: its matching outcome and its confirmed mapping, if any.
+#[must_use]
+pub fn review(
+    found: &AddonMatch,
+    mapping: Option<&Mapping>,
+    sources: SourceChoice<'_>,
+) -> AddonReview {
+    let proposals: Vec<Proposal> = found
         .proposals()
         .into_iter()
         .map(|c| Proposal {
@@ -96,31 +134,44 @@ pub fn review(found: &AddonMatch, mapping: Option<&Mapping>, order: &[Source]) -
             confidence: c.confidence,
             matched_by: c.matched_by,
             withheld: c.withheld(),
+            source_usable: false,
         })
         .collect();
-    proposals.sort_by_key(|p| rank(order, p.source));
-    let (preselected, withheld_above) = preselect(&proposals);
-    AddonReview {
+    let mut contested: Vec<Source> = Vec::new();
+    for (source, _) in &found.contested {
+        if !contested.contains(source) {
+            contested.push(*source);
+        }
+    }
+    contested.sort_by_key(|s| rank(sources.order, *s));
+    let mut review = AddonReview {
         addon: found.addon.clone(),
         proposals,
-        preselected,
-        withheld_above,
+        preselected: None,
+        withheld_above: vec![],
+        contested,
         local: local_status(&found.local),
         confirmed: confirmed_source(mapping),
         update: None,
         prepared_updates: vec![],
         source_code_hints: found.source_code_hints.clone(),
-    }
+    };
+    choose(&mut review, sources);
+    review
 }
 
 /// Reviews for every matched addon, with the game version's stored mappings.
 #[must_use]
-pub fn reviews(matches: &[AddonMatch], mappings: &[Mapping], order: &[Source]) -> Vec<AddonReview> {
+pub fn reviews(
+    matches: &[AddonMatch],
+    mappings: &[Mapping],
+    sources: SourceChoice<'_>,
+) -> Vec<AddonReview> {
     matches
         .iter()
         .map(|m| {
             let mapping = mappings.iter().find(|s| s.addon == m.addon && s.confirmed);
-            review(m, mapping, order)
+            review(m, mapping, sources)
         })
         .collect()
 }
@@ -128,8 +179,16 @@ pub fn reviews(matches: &[AddonMatch], mappings: &[Mapping], order: &[Source]) -
 /// What the UI shows for a game version without checking again: the reviews from this session's
 /// last check (if any) with their confirmations brought up to date, plus a review for every other
 /// confirmed mapping (its source known, its project name not, until the next check).
+///
+/// `sources` are the source settings now, which may have changed since the check: proposals are
+/// marked usable and preselected again from them, so turning a source off (or on) is reflected
+/// without checking again. Confirmed mappings are left as they are.
 #[must_use]
-pub fn current_reviews(checked: Option<&[AddonReview]>, mappings: &[Mapping]) -> Vec<AddonReview> {
+pub fn current_reviews(
+    checked: Option<&[AddonReview]>,
+    mappings: &[Mapping],
+    sources: SourceChoice<'_>,
+) -> Vec<AddonReview> {
     let confirmed_mapping = |addon: &str| mappings.iter().find(|m| m.addon == addon && m.confirmed);
     let confirmed = |addon: &str| confirmed_source(confirmed_mapping(addon));
     let mut out: Vec<AddonReview> = checked
@@ -148,11 +207,13 @@ pub fn current_reviews(checked: Option<&[AddonReview]>, mappings: &[Mapping]) ->
                     })
                     .cloned()
             });
-            AddonReview {
+            let mut review = AddonReview {
                 confirmed,
                 update,
                 ..r.clone()
-            }
+            };
+            choose(&mut review, sources);
+            review
         })
         .collect();
     for mapping in mappings.iter().filter(|m| m.confirmed) {
@@ -162,6 +223,7 @@ pub fn current_reviews(checked: Option<&[AddonReview]>, mappings: &[Mapping]) ->
                 proposals: vec![],
                 preselected: None,
                 withheld_above: vec![],
+                contested: vec![],
                 local: LocalStatus::Unknown,
                 confirmed: confirmed_source(Some(mapping)),
                 update: None,
@@ -296,6 +358,7 @@ fn no_match(addon: &str) -> AddonMatch {
         candidates: vec![],
         local: LocalState::Unknown,
         source_code_hints: vec![],
+        contested: vec![],
     }
 }
 
@@ -345,10 +408,16 @@ pub async fn check(
         .filter_map(|a| Some((a, confirmed_mapping(&a.input.addon)?.clone())))
         .collect();
     let confirmed_mappings: Vec<Mapping> = confirmed.iter().map(|(_, m)| m.clone()).collect();
+    // Only sources with a client can deliver the addon (#219).
+    let usable = usable_sources(clients, order);
+    let sources = SourceChoice {
+        order,
+        usable: &usable,
+    };
 
     let on_match = |found: &AddonMatch| {
         let mapping = mappings.iter().find(|m| m.addon == found.addon);
-        let review = review(found, mapping, order);
+        let review = review(found, mapping, sources);
         let pending = prospective_mappings(game_folder, std::slice::from_ref(&review), mappings)
             .iter()
             .any(|m| m.addon == review.addon && crate::updates::can_fetch(clients, m.source));
@@ -366,7 +435,7 @@ pub async fn check(
                 else {
                     continue;
                 };
-                let mut review = review(&found, Some(m), order);
+                let mut review = review(&found, Some(m), sources);
                 attach_update(
                     &mut review,
                     std::slice::from_ref(&found),
@@ -442,14 +511,19 @@ pub async fn check(
                 .unwrap_or_else(|| no_match(&a.input.addon))
         })
         .collect();
-    for found in &mut matches {
+    for (found, addon) in matches.iter_mut().zip(addons) {
         if found.local == LocalState::Unknown
-            && let Some(release) = installed_release(installed, &found.addon, &versions)
+            && let Some(local) = installed_release(
+                installed,
+                &found.addon,
+                &versions,
+                addon.matches_installed_record,
+            )
         {
-            found.local = release;
+            found.local = local;
         }
     }
-    let mut reviews = reviews(&matches, mappings, order);
+    let mut reviews = reviews(&matches, mappings, sources);
     // Only addons that were checked: ignored ones keep no update information.
     let prospective: Vec<Mapping> = prospective_mappings(game_folder, &reviews, mappings)
         .into_iter()
@@ -532,22 +606,33 @@ pub async fn check(
     }
 }
 
-/// What Addonium installed for `addon`, as the files' release, while its TOC still shows the
-/// version recorded right after the install. Sources without fingerprints (WoWInterface, GitHub,
+/// The local state Addonium's installed record for `addon` gives, while its TOC still shows the
+/// version recorded right after the install: the installed release if the files are as installed
+/// (`as_recorded`, see [`crate::unchanged_since_install`]), else modified locally, since the
+/// version alone would hide an edit (#215). Sources without fingerprints (WoWInterface, GitHub,
 /// Tukui) get an exact answer this way.
 fn installed_release(
     installed: &[InstalledRelease],
     addon: &str,
     versions: &HashMap<String, Option<String>>,
+    as_recorded: bool,
 ) -> Option<LocalState> {
     let record = installed.iter().find(|r| r.addon == addon)?;
     let toc_version = versions.get(addon)?;
-    (record.toc_version.is_some() && *toc_version == record.toc_version).then(|| {
+    if record.toc_version.is_none() || *toc_version != record.toc_version {
+        return None;
+    }
+    Some(if as_recorded {
         LocalState::Release {
             source: record.source,
             project_id: record.project_id.clone(),
             release_id: record.release_id.clone(),
             version: record.version.clone(),
+        }
+    } else {
+        LocalState::ModifiedLocally {
+            source: record.source,
+            project_id: record.project_id.clone(),
         }
     })
 }
@@ -603,6 +688,11 @@ mod tests {
     use addonium_sources::{Distribution, Project};
 
     const ORDER: [Source; 5] = DEFAULT_SOURCE_ORDER;
+    /// Every source in the default order, all usable.
+    const ALL: SourceChoice<'static> = SourceChoice {
+        order: &ORDER,
+        usable: &ORDER,
+    };
 
     fn candidate(source: Source, id: &str, confidence: Confidence, withheld: bool) -> Candidate {
         Candidate {
@@ -633,6 +723,7 @@ mod tests {
             candidates,
             local: LocalState::Unknown,
             source_code_hints: vec![],
+            contested: vec![],
         }
     }
 
@@ -658,7 +749,7 @@ mod tests {
                 candidate(Source::Wowinterface, "i", Confidence::Medium, false),
             ]),
             None,
-            &ORDER,
+            ALL,
         );
         let sources: Vec<Source> = r.proposals.iter().map(|p| p.source).collect();
         assert_eq!(
@@ -679,7 +770,7 @@ mod tests {
                 candidate(Source::Curseforge, "c", Confidence::Medium, false),
             ]),
             None,
-            &ORDER,
+            ALL,
         );
         assert_eq!(r.preselected, Some(Source::Wowinterface));
     }
@@ -692,7 +783,7 @@ mod tests {
                 candidate(Source::Wowinterface, "i", Confidence::High, false),
             ]),
             None,
-            &ORDER,
+            ALL,
         );
         assert_eq!(r.preselected, Some(Source::Wowinterface));
         assert_eq!(r.withheld_above, vec![Source::Curseforge]);
@@ -709,7 +800,7 @@ mod tests {
                 true,
             )]),
             None,
-            &ORDER,
+            ALL,
         );
         assert_eq!(r.preselected, None);
         assert_eq!(r.withheld_above, vec![Source::Curseforge]);
@@ -726,7 +817,7 @@ mod tests {
                 false,
             )]),
             None,
-            &ORDER,
+            ALL,
         );
         assert_eq!(r.preselected, Some(Source::Wago));
         assert!(!r.confirmable_in_bulk());
@@ -742,7 +833,7 @@ mod tests {
                 false,
             )]),
             None,
-            &ORDER,
+            ALL,
         );
         assert!(r.proposals.is_empty());
         assert_eq!(r.preselected, None);
@@ -757,10 +848,10 @@ mod tests {
             false,
         )]);
         assert_eq!(
-            review(&m, Some(&mapping(Source::Wago, false)), &ORDER).confirmed,
+            review(&m, Some(&mapping(Source::Wago, false)), ALL).confirmed,
             None
         );
-        let done = review(&m, Some(&mapping(Source::Wago, true)), &ORDER);
+        let done = review(&m, Some(&mapping(Source::Wago, true)), ALL);
         assert_eq!(
             done.confirmed,
             Some(ConfirmedSource {
@@ -781,14 +872,14 @@ mod tests {
                 false,
             )])],
             &[],
-            &ORDER,
+            ALL,
         );
         assert_eq!(checked[0].confirmed, None);
 
         let mut other = mapping(Source::Wowinterface, true);
         other.addon = "Other".to_owned();
         let stored = vec![mapping(Source::Wago, true), other];
-        let now = current_reviews(Some(&checked), &stored);
+        let now = current_reviews(Some(&checked), &stored, ALL);
         assert_eq!(now.len(), 2);
         assert_eq!(
             now[0].confirmed.as_ref().map(|c| c.source),
@@ -802,9 +893,174 @@ mod tests {
         assert!(now[1].proposals.is_empty());
 
         // Not checked this session: confirmed mappings only.
-        let unchecked = current_reviews(None, &stored);
+        let unchecked = current_reviews(None, &stored, ALL);
         assert_eq!(unchecked.len(), 2);
         assert!(unchecked.iter().all(|r| r.confirmed.is_some()));
+    }
+
+    /// Two GitHub projects named as strongly by different managers (#218), and a sure
+    /// WoWInterface match.
+    fn contested_github(wowi: Confidence) -> AddonMatch {
+        let mut m = found(vec![
+            candidate(Source::Wowinterface, "i", wowi, false),
+            candidate(Source::Github, "fork/addon", Confidence::Medium, false),
+            candidate(Source::Github, "old/addon", Confidence::Medium, false),
+        ]);
+        m.contested = vec![
+            (Source::Github, "fork/addon".to_owned()),
+            (Source::Github, "old/addon".to_owned()),
+        ];
+        m
+    }
+
+    #[test]
+    fn contested_projects_are_all_proposed_and_never_picked_for_the_user() {
+        let order = [Source::Github, Source::Wowinterface];
+        let sources = SourceChoice {
+            order: &order,
+            usable: &order,
+        };
+        let r = review(&contested_github(Confidence::Medium), None, sources);
+        let proposed: Vec<(Source, &str)> = r
+            .proposals
+            .iter()
+            .map(|p| (p.source, p.project_id.as_str()))
+            .collect();
+        assert_eq!(
+            proposed,
+            vec![
+                (Source::Github, "fork/addon"),
+                (Source::Github, "old/addon"),
+                (Source::Wowinterface, "i"),
+            ]
+        );
+        assert_eq!(r.contested, vec![Source::Github]);
+        assert_eq!(
+            r.preselected,
+            Some(Source::Wowinterface),
+            "not GitHub, though it's ordered first"
+        );
+        assert!(!r.confirmable_in_bulk());
+
+        // A sure match elsewhere is preselected, but the addon still waits for the user.
+        let r = review(&contested_github(Confidence::High), None, sources);
+        assert_eq!(r.preselected, Some(Source::Wowinterface));
+        assert!(!r.confirmable_in_bulk(), "the managers disagree");
+
+        // Nothing else: nothing preselected.
+        let mut m = contested_github(Confidence::Medium);
+        m.candidates.remove(0);
+        let r = review(&m, None, sources);
+        assert_eq!(r.proposals.len(), 2);
+        assert_eq!(r.preselected, None);
+        assert_eq!(r.preselected_proposal(), None);
+        assert!(!r.confirmable_in_bulk());
+        let prospective = prospective_mappings("_retail_", std::slice::from_ref(&r), &[]);
+        assert!(prospective.is_empty(), "no update check for a guess");
+    }
+
+    #[test]
+    fn sources_that_cant_deliver_are_listed_but_not_preselected() {
+        // An imported Wago project while Wago is off (#219).
+        let m = found(vec![
+            candidate(Source::Wago, "w", Confidence::Certain, false),
+            candidate(Source::Wowinterface, "i", Confidence::High, false),
+        ]);
+        let usable = [Source::Curseforge, Source::Wowinterface];
+        let r = review(
+            &m,
+            None,
+            SourceChoice {
+                order: &ORDER,
+                usable: &usable,
+            },
+        );
+        assert_eq!(r.proposals.len(), 2, "Wago's is still listed");
+        assert_eq!(r.proposals[0].source, Source::Wago);
+        assert!(!r.proposals[0].source_usable);
+        assert!(r.proposals[1].source_usable);
+        assert_eq!(r.preselected, Some(Source::Wowinterface));
+        assert!(r.withheld_above.is_empty(), "Wago doesn't withhold it");
+        assert!(r.confirmable_in_bulk());
+
+        // No usable source at all: nothing preselected or confirmed in bulk.
+        let r = review(
+            &m,
+            None,
+            SourceChoice {
+                order: &ORDER,
+                usable: &[],
+            },
+        );
+        assert_eq!(r.preselected, None);
+        assert!(!r.confirmable_in_bulk());
+
+        // A usable Medium match doesn't lose to an unusable sure one.
+        let m = found(vec![
+            candidate(Source::Wago, "w", Confidence::Certain, false),
+            candidate(Source::Wowinterface, "i", Confidence::Medium, false),
+        ]);
+        let r = review(
+            &m,
+            None,
+            SourceChoice {
+                order: &ORDER,
+                usable: &usable,
+            },
+        );
+        assert_eq!(r.preselected, Some(Source::Wowinterface));
+        assert!(!r.confirmable_in_bulk());
+    }
+
+    /// Turning a source off or on after a check changes the preselection without checking
+    /// again; confirmed mappings stay as they are.
+    #[test]
+    fn current_reviews_follow_the_source_settings_now() {
+        let m = found(vec![
+            candidate(Source::Wago, "w", Confidence::Certain, false),
+            candidate(Source::Wowinterface, "i", Confidence::High, false),
+        ]);
+        let checked = reviews(std::slice::from_ref(&m), &[], ALL);
+        assert_eq!(checked[0].preselected, Some(Source::Wago));
+
+        let no_wago = [Source::Curseforge, Source::Wowinterface];
+        let off = SourceChoice {
+            order: &ORDER,
+            usable: &no_wago,
+        };
+        let now = current_reviews(Some(&checked), &[], off);
+        assert_eq!(now[0].preselected, Some(Source::Wowinterface));
+        assert!(!now[0].proposals[0].source_usable);
+
+        let back = current_reviews(Some(&now), &[], ALL);
+        assert_eq!(back[0].preselected, Some(Source::Wago));
+        assert!(back[0].proposals.iter().all(|p| p.source_usable));
+
+        let mut wago = mapping(Source::Wago, true);
+        wago.project_id = "w".to_owned();
+        let confirmed = current_reviews(Some(&checked), &[wago], off);
+        assert_eq!(
+            confirmed[0].confirmed.as_ref().map(|c| c.source),
+            Some(Source::Wago),
+            "kept although Wago is off now"
+        );
+        assert!(!confirmed[0].confirmable_in_bulk());
+    }
+
+    #[test]
+    fn usable_sources_are_the_ones_with_clients() {
+        let clients = Clients::for_sources(
+            &[Source::Wago, Source::Wowinterface, Source::Github],
+            None,
+            None,
+            None,
+        )
+        .expect("clients");
+        assert_eq!(
+            usable_sources(&clients, &ORDER),
+            vec![Source::Wowinterface, Source::Github],
+            "Wago is on but has no key"
+        );
     }
 
     fn release_list(project: &str) -> Vec<Release> {
@@ -838,7 +1094,7 @@ mod tests {
         )]);
         let mut cf = mapping(Source::Curseforge, true);
         cf.project_id = "c".to_owned();
-        let mut checked = reviews(std::slice::from_ref(&m), std::slice::from_ref(&cf), &ORDER);
+        let mut checked = reviews(std::slice::from_ref(&m), std::slice::from_ref(&cf), ALL);
 
         let prospective = prospective_mappings("_retail_", &checked, std::slice::from_ref(&cf));
         let releases = HashMap::from([((Source::Curseforge, "c".to_owned()), release_list("c"))]);
@@ -849,11 +1105,11 @@ mod tests {
         );
 
         // Still confirmed at the same project: kept.
-        let same = current_reviews(Some(&checked), std::slice::from_ref(&cf));
+        let same = current_reviews(Some(&checked), std::slice::from_ref(&cf), ALL);
         assert!(same[0].update.is_some());
         // Another source confirmed since: dropped until the next check.
         let wago = mapping(Source::Wago, true);
-        let other = current_reviews(Some(&checked), &[wago]);
+        let other = current_reviews(Some(&checked), &[wago], ALL);
         assert_eq!(other[0].update, None::<UpdateCheck>);
     }
 
@@ -870,7 +1126,7 @@ mod tests {
         )]);
         let mut cf = mapping(Source::Curseforge, true);
         cf.project_id = "c".to_owned();
-        let mut checked = reviews(std::slice::from_ref(&m), std::slice::from_ref(&cf), &ORDER);
+        let mut checked = reviews(std::slice::from_ref(&m), std::slice::from_ref(&cf), ALL);
         let prospective = prospective_mappings("_retail_", &checked, std::slice::from_ref(&cf));
         let mut list = release_list("c");
         list[0].version = "1.2.2".to_owned();
@@ -884,7 +1140,7 @@ mod tests {
         let releases = HashMap::from([((Source::Curseforge, "c".to_owned()), list)]);
         attach_updates(&mut checked, &[m], &prospective, &versions(), &releases);
         let shown = |mapping: &Mapping| {
-            current_reviews(Some(&checked), std::slice::from_ref(mapping))[0]
+            current_reviews(Some(&checked), std::slice::from_ref(mapping), ALL)[0]
                 .update
                 .clone()
                 .map(|u| (u.channel, u.status, u.latest.map(|l| l.version)))
@@ -921,18 +1177,22 @@ mod tests {
         )]);
         let mut cf = mapping(Source::Curseforge, true);
         cf.project_id = "c".to_owned();
-        let mut checked = reviews(std::slice::from_ref(&m), std::slice::from_ref(&cf), &ORDER);
+        let mut checked = reviews(std::slice::from_ref(&m), std::slice::from_ref(&cf), ALL);
         let prospective = prospective_mappings("_retail_", &checked, std::slice::from_ref(&cf));
         let releases = HashMap::from([((Source::Curseforge, "c".to_owned()), release_list("c"))]);
         attach_updates(&mut checked, &[m], &prospective, &versions(), &releases);
         let status = |list: &[AddonReview]| list[0].update.as_ref().map(|u| u.status);
         assert_eq!(
-            status(&current_reviews(Some(&checked), std::slice::from_ref(&cf))),
+            status(&current_reviews(
+                Some(&checked),
+                std::slice::from_ref(&cf),
+                ALL
+            )),
             Some(UpdateStatus::UpdateAvailable)
         );
 
         checked[0].mark_updated((Source::Curseforge, "c"), Channel::Stable, "2.0", "Addon");
-        let after = current_reviews(Some(&checked), std::slice::from_ref(&cf));
+        let after = current_reviews(Some(&checked), std::slice::from_ref(&cf), ALL);
         assert_eq!(status(&after), Some(UpdateStatus::UpToDate));
         assert_eq!(
             after[0].local,
@@ -952,7 +1212,7 @@ mod tests {
             Confidence::High,
             false,
         )]);
-        let mut checked = reviews(std::slice::from_ref(&m), &[], &ORDER);
+        let mut checked = reviews(std::slice::from_ref(&m), &[], ALL);
         let prospective = prospective_mappings("_retail_", &checked, &[]);
         assert_eq!(prospective.len(), 1, "the preselected source is prepared");
         let releases = HashMap::from([((Source::Curseforge, "c".to_owned()), release_list("c"))]);
@@ -961,7 +1221,7 @@ mod tests {
 
         let mut cf = mapping(Source::Curseforge, true);
         cf.project_id = "c".to_owned();
-        let after = current_reviews(Some(&checked), &[cf]);
+        let after = current_reviews(Some(&checked), &[cf], ALL);
         assert_eq!(
             after[0].update.as_ref().map(|u| u.status),
             Some(UpdateStatus::UpdateAvailable)

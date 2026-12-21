@@ -95,6 +95,7 @@ pub fn discover(root: &Path) -> Result<WowInstall, DiscoveryError> {
     Ok(WowInstall {
         root: root.to_string_lossy().into_owned(),
         game_versions: versions,
+        ignored_versions: Vec::new(),
     })
 }
 

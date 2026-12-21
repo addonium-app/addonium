@@ -112,6 +112,17 @@
               </span>
             </li>
           {/each}
+          {#each install.ignoredVersions as g (g.folder)}
+            <li class="dim">
+              <GameIcon folder={g.folder} size={28} />
+              <span class="name">{g.label}</span>
+              <span class="detail">
+                · Ignored: Addonium already manages {g.label} from
+                <span title={g.managedIn}>{shortPath(g.managedIn)}</span>, and can’t yet manage two
+                installs with the same game version.
+              </span>
+            </li>
+          {/each}
         </ul>
       </section>
     {/each}

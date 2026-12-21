@@ -77,8 +77,10 @@ See [Your preferences](preferences.md#backups) for where backups go.
 ## Files you changed yourself
 
 If an addon's files don't match any release, perhaps because you edited them, its row says
-**Modified locally**. Updating it replaces your changed files with the new release, so Addonium
-asks first:
+**Modified locally**. For addons Addonium installed itself, it also notices when you change
+their files afterwards, even on sites that can't compare files (WoWInterface, GitHub and
+Tukui), and looks again just before it updates. Updating replaces your changed files with the
+new release, so Addonium asks first:
 
 - **Replace and update** installs the update.
 - **Cancel** leaves the addon as it is.

@@ -49,21 +49,26 @@ for example after you went back to an older copy. Download the latest version fr
 ## Addon updates
 
 **Check for addon updates when Addonium starts** (off until you turn it on). Each time you open
-Addonium, it asks your sources whether your addons have new versions. Turned off, it only checks
-when you ask. Either way, updates are installed only when you say so.
+Addonium, it will ask your sources whether your addons have new versions. Turned off, it only
+checks when you ask. Either way, updates are installed only when you say so.
+
+!!! note "Not active yet"
+    Addonium saves this choice, but doesn't check at startup yet. Until it does, it checks only
+    when you click the check button in the **Addons** pane.
 
 ## Before launching
 
 **Check for addon updates before launching** (off until you turn it on, in **Settings →
 Launcher**). When you launch a game version, Addonium asks your sources about that game
 version's addons. The game starts right away; anything new is shown to you, never installed by
-itself.
+itself. Launching from Addonium is coming in a later version; you can set this now, and it takes
+effect then.
 
 ## Backups
 
 **Back up addon settings before changing addons** (on unless you turn it off). Your addon
 settings, such as your bars, your raid frames and your saved data, live in the game's `WTF`
-folder. Before Addonium installs, updates or removes addons, it copies that folder, so you can
+folder. Before Addonium updates, rolls back or removes addons, it copies that folder, so you can
 go back if something goes wrong. Choose how many backups to keep for each game version (3, 5,
 10 or 20). Older ones are removed.
 
@@ -126,9 +131,10 @@ troubleshooting; most players don't need it.
 
 ## Sync folder
 
-**Optional.** Choose a folder that Dropbox, OneDrive, iCloud Drive or a similar service keeps in
-sync. Addonium keeps a copy of your setup there: which addons you use, where they come from, and
-your choices. Another computer can then set itself up the same way.
+**Optional, not active yet.** Choose a folder that Dropbox, OneDrive, iCloud Drive or a similar
+service keeps in sync. Once sync arrives, Addonium will keep a copy of your setup there: which
+addons you use, where they come from, and your choices. Another computer can then set itself up
+the same way. You can choose the folder now; nothing is written to it yet.
 
 - It never contains your API keys or anything else secret.
 - Each computer writes its own file, so two computers never overwrite each other.
@@ -138,5 +144,6 @@ your choices. Another computer can then set itself up the same way.
   confirm first, and only ever removes this computer's own file, never other computers' files.
 
 !!! note "In development"
-    Backups are taken before updates. Automatic update checks and the sync folder are still
-    being built. Your choices are saved now, and each feature uses them as soon as it arrives.
+    Checking for addon updates when Addonium starts, checking before launching, and the sync
+    folder are still being built. Your choices are saved now, and each feature uses them as soon
+    as it arrives.
