@@ -41,6 +41,10 @@ pub struct CheckAddon {
     /// Confirmed, installed by Addonium, and untouched since: its installed record says what it
     /// is, and its folders weren't hashed.
     pub unchanged_since_install: bool,
+    /// Installed by Addonium and untouched since ([`unchanged_since_install()`]), confirmed or not.
+    /// Only then does its installed record name the files' release; while the TOC still shows the
+    /// recorded version but the files changed, they're modified locally (#215).
+    pub matches_installed_record: bool,
 }
 
 /// Folder hashes kept from earlier checks, and the ones this check computed.
@@ -217,6 +221,20 @@ pub fn unchanged_since_install(
     same_toc && same_folders && !record.folders.is_empty() && record.folders.iter().all(untouched)
 }
 
+/// Whether `addon`'s files changed since Addonium installed them although its main TOC still
+/// shows the version `record` noted, so the record would otherwise pass for them: some folder
+/// changed after the install (or the platform can't tell), went missing, or didn't come with
+/// it. Such files are modified locally, and replacing them needs the user's go-ahead (#215).
+#[must_use]
+pub fn changed_since_install(
+    addons_dir: &Path,
+    addon: &InstalledAddon,
+    record: &InstalledRelease,
+) -> bool {
+    let same_toc = record.toc_version.is_some() && record.toc_version == addon.version;
+    same_toc && !unchanged_since_install(addons_dir, addon, record)
+}
+
 /// The check's inputs for `addons`, in the same order. Confirmed addons that
 /// [`unchanged_since_install`] are left unhashed; the others are hashed through `cache`, in
 /// parallel across the CPU's cores. Reads files: call it off the async runtime.
@@ -231,11 +249,11 @@ pub fn prepare_check(
 ) -> Vec<CheckAddon> {
     let prepare = |addon: &InstalledAddon| {
         let confirmed = mappings.iter().any(|m| m.addon == addon.id && m.confirmed);
-        let unchanged = confirmed
-            && installed
-                .iter()
-                .find(|r| r.addon == addon.id)
-                .is_some_and(|r| unchanged_since_install(addons_dir, addon, r));
+        let as_recorded = installed
+            .iter()
+            .find(|r| r.addon == addon.id)
+            .is_some_and(|r| unchanged_since_install(addons_dir, addon, r));
+        let unchanged = confirmed && as_recorded;
         CheckAddon {
             input: if unchanged {
                 AddonInput::unhashed(addon)
@@ -244,6 +262,7 @@ pub fn prepare_check(
             },
             toc_version: addon.version.clone(),
             unchanged_since_install: unchanged,
+            matches_installed_record: as_recorded,
         }
     };
     in_parallel(addons, &prepare)
@@ -525,5 +544,63 @@ mod tests {
             &scan(dir.path())[0],
             &other
         ));
+    }
+
+    /// Sources without fingerprints can't tell an edit from the release: the install's record
+    /// can, for confirmed and unconfirmed addons alike, at the check and just before an update
+    /// (#215).
+    #[cfg(unix)]
+    #[test]
+    fn edits_since_the_install_are_noticed_without_fingerprints() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        write_addon(dir.path(), "Alpha", "1.0", "print('alpha')");
+        write_addon(dir.path(), "Beta", "2.0", "print('beta')");
+        let installed_at = now_ms();
+        let installed = [
+            record("Alpha", "1.0", installed_at),
+            record("Beta", "2.0", installed_at),
+        ];
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        // Edited without touching the TOC: the version still says 2.0.
+        std::fs::write(dir.path().join("Beta/Beta.lua"), "print('mine')").expect("edit");
+        let addons = scan(dir.path());
+        let counting = Counting::new();
+        let out = prepare_check(
+            dir.path(),
+            &addons,
+            &[confirmed("Beta")],
+            &installed,
+            &HashCache::new(Vec::new()),
+            &|p| counting.hash(p),
+        );
+        assert!(
+            out[0].matches_installed_record,
+            "untouched, though unconfirmed"
+        );
+        assert!(!out[0].unchanged_since_install, "unconfirmed: still hashed");
+        assert!(!out[1].matches_installed_record);
+        assert!(!out[1].unchanged_since_install);
+
+        // The same answer for the update's last look.
+        assert!(!changed_since_install(
+            dir.path(),
+            &addons[0],
+            &installed[0]
+        ));
+        assert!(changed_since_install(dir.path(), &addons[1], &installed[1]));
+        // Another TOC version: the record doesn't pass for the files, so nothing to protect.
+        assert!(!changed_since_install(
+            dir.path(),
+            &addons[1],
+            &record("Beta", "1.9", installed_at)
+        ));
+        // A folder the install didn't bring.
+        let mut other = record("Alpha", "1.0", installed_at);
+        other.folders = vec!["Alpha_Old".to_owned()];
+        assert!(changed_since_install(dir.path(), &addons[0], &other));
+        // A folder that was there at the install went missing.
+        let mut more = record("Alpha", "1.0", installed_at);
+        more.folders.push("Alpha_Options".to_owned());
+        assert!(changed_since_install(dir.path(), &addons[0], &more));
     }
 }

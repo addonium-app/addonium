@@ -1697,6 +1697,7 @@ mod flow {
             input,
             toc_version: toc_version.map(str::to_owned),
             unchanged_since_install: false,
+            matches_installed_record: false,
         }
     }
 
@@ -1874,14 +1875,17 @@ mod flow {
             wowinterface: Some(Wowinterface::with_base_url(&wowi.uri()).expect("wowi")),
             wago: None,
         };
-        let addons = [checked(
-            input(
-                "ExampleMapPins",
-                &[("ExampleMapPins", None), ("ExampleMapPins_Data", None)],
-                SourceIdList::default(),
-            ),
-            Some("r1-old"),
-        )];
+        let pins = |as_recorded: bool| crate::CheckAddon {
+            matches_installed_record: as_recorded,
+            ..checked(
+                input(
+                    "ExampleMapPins",
+                    &[("ExampleMapPins", None), ("ExampleMapPins_Data", None)],
+                    SourceIdList::default(),
+                ),
+                Some("r1-old"),
+            )
+        };
         let mapping = addonium_core::Mapping {
             game_folder: "_retail_".into(),
             addon: "ExampleMapPins".into(),
@@ -1904,15 +1908,16 @@ mod flow {
             previous_release_id: None,
             previous_version: None,
         };
-        let status = |installed: Vec<addonium_core::InstalledRelease>| {
-            let (clients, addons, mapping) = (&clients, &addons, &mapping);
+        let review = |installed: Vec<addonium_core::InstalledRelease>, as_recorded: bool| {
+            let (clients, mapping) = (&clients, &mapping);
+            let addons = [pins(as_recorded)];
             async move {
                 let run = crate::check(
                     clients,
                     crate::CheckScope {
                         game_folder: "_retail_",
                         family: ClientFamily::Retail,
-                        addons,
+                        addons: &addons,
                         imported: &[],
                         order: &addonium_core::DEFAULT_SOURCE_ORDER,
                         mappings: std::slice::from_ref(mapping),
@@ -1922,22 +1927,44 @@ mod flow {
                     &|_| {},
                 )
                 .await;
-                run.reviews[0].update.as_ref().map(|u| u.status)
+                let r = run.reviews.into_iter().next().expect("one review");
+                (r.local, r.update.map(|u| u.status))
             }
         };
         assert_eq!(
-            status(vec![]).await,
-            Some(addonium_core::UpdateStatus::UpdateAvailable),
+            review(vec![], false).await,
+            (
+                addonium_core::LocalStatus::Unknown,
+                Some(addonium_core::UpdateStatus::UpdateAvailable)
+            ),
             "by version text alone"
         );
         assert_eq!(
-            status(vec![record("r1-old")]).await,
-            Some(addonium_core::UpdateStatus::UpToDate)
+            review(vec![record("r1-old")], true).await,
+            (
+                addonium_core::LocalStatus::Release {
+                    source: Source::Wowinterface,
+                    version: "2.4.0".into()
+                },
+                Some(addonium_core::UpdateStatus::UpToDate)
+            ),
+            "untouched since the install: the record names the release"
         );
         assert_eq!(
-            status(vec![record("changed since")]).await,
-            Some(addonium_core::UpdateStatus::UpdateAvailable),
-            "the files changed since the install: the record no longer counts"
+            review(vec![record("r1-old")], false).await,
+            (
+                addonium_core::LocalStatus::ModifiedLocally,
+                Some(addonium_core::UpdateStatus::Unknown)
+            ),
+            "the same TOC version, but the files changed since the install (#215)"
+        );
+        assert_eq!(
+            review(vec![record("changed since")], false).await,
+            (
+                addonium_core::LocalStatus::Unknown,
+                Some(addonium_core::UpdateStatus::UpdateAvailable)
+            ),
+            "another TOC version: the record no longer counts, so by version text"
         );
     }
 
@@ -2119,6 +2146,7 @@ mod flow {
         };
         let untouched = crate::CheckAddon {
             unchanged_since_install: true,
+            matches_installed_record: true,
             ..checked(timers(None), Some("1.9.0"))
         };
         let run = check_one(&cf_only(&server), untouched, std::slice::from_ref(&record)).await;
@@ -2155,6 +2183,7 @@ mod flow {
         let addons = [
             crate::CheckAddon {
                 unchanged_since_install: true,
+                matches_installed_record: true,
                 ..checked(root(None), Some("2.0.0"))
             },
             checked(

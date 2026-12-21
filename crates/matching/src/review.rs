@@ -442,11 +442,16 @@ pub async fn check(
                 .unwrap_or_else(|| no_match(&a.input.addon))
         })
         .collect();
-    for found in &mut matches {
+    for (found, addon) in matches.iter_mut().zip(addons) {
         if found.local == LocalState::Unknown
-            && let Some(release) = installed_release(installed, &found.addon, &versions)
+            && let Some(local) = installed_release(
+                installed,
+                &found.addon,
+                &versions,
+                addon.matches_installed_record,
+            )
         {
-            found.local = release;
+            found.local = local;
         }
     }
     let mut reviews = reviews(&matches, mappings, order);
@@ -532,22 +537,33 @@ pub async fn check(
     }
 }
 
-/// What Addonium installed for `addon`, as the files' release, while its TOC still shows the
-/// version recorded right after the install. Sources without fingerprints (WoWInterface, GitHub,
+/// The local state Addonium's installed record for `addon` gives, while its TOC still shows the
+/// version recorded right after the install: the installed release if the files are as installed
+/// (`as_recorded`, see [`crate::unchanged_since_install`]), else modified locally, since the
+/// version alone would hide an edit (#215). Sources without fingerprints (WoWInterface, GitHub,
 /// Tukui) get an exact answer this way.
 fn installed_release(
     installed: &[InstalledRelease],
     addon: &str,
     versions: &HashMap<String, Option<String>>,
+    as_recorded: bool,
 ) -> Option<LocalState> {
     let record = installed.iter().find(|r| r.addon == addon)?;
     let toc_version = versions.get(addon)?;
-    (record.toc_version.is_some() && *toc_version == record.toc_version).then(|| {
+    if record.toc_version.is_none() || *toc_version != record.toc_version {
+        return None;
+    }
+    Some(if as_recorded {
         LocalState::Release {
             source: record.source,
             project_id: record.project_id.clone(),
             release_id: record.release_id.clone(),
             version: record.version.clone(),
+        }
+    } else {
+        LocalState::ModifiedLocally {
+            source: record.source,
+            project_id: record.project_id.clone(),
         }
     })
 }

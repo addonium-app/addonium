@@ -316,6 +316,7 @@ mod tests {
             },
             toc_version: Some("1.0".to_owned()),
             unchanged_since_install: unchanged,
+            matches_installed_record: unchanged,
         }
     }
 
