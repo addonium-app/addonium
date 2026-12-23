@@ -17,7 +17,8 @@ something that needs it, or when you turned on a setting that does.
 | You click a **link**, such as an addon's page | Your web browser opens it | Whatever that site asks your browser for |
 
 The sources are CurseForge (`api.curseforge.com`), Wago Addons (`addons.wago.io`), WoWInterface
-(`api.mmoui.com`), GitHub (`api.github.com`) and Tukui (`api.tukui.org`). Addonium only contacts
+(`api.mmoui.com`), GitHub (`api.github.com`), GitLab (`gitlab.com`) and Tukui (`api.tukui.org`).
+Addonium only contacts
 the ones you turned on.
 
 Every request says it comes from Addonium and its version, with a link to addonium.app. It never

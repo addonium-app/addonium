@@ -11,25 +11,20 @@ first time you open Addonium, right after the welcome screen. You can change it 
 
 | Source | What you need |
 |---|---|
-| **CurseForge** | Your own API key (free) |
+| **CurseForge** | Your own API key |
 | **Wago Addons** | Your own API key (for Wago's Patreon supporters) |
 | **WoWInterface** | Nothing. Just turn it on. |
 | **GitHub** | Nothing. A free token is optional. |
+| **GitLab** | Nothing. A free token is optional. |
 | **Tukui** (ElvUI and Tukui) | Nothing. Just turn it on. |
 
 Turn on at least one source to continue.
 
-## Getting a CurseForge key
+## Adding a CurseForge key
 
-CurseForge gives you a free personal key.
-
-1. Log in or sign up to the [CurseForge for Studios console](https://console.curseforge.com/).
-2. Click **API keys** in the sidebar, or
-   [open API keys directly](https://console.curseforge.com/?#/api-keys).
-3. Click the copy icon next to your key.
-4. Paste it into Addonium and choose **Verify**.
-
-<!-- screenshot: the CurseForge console's API keys page, with the copy icon highlighted -->
+If you have a CurseForge API key, select **CurseForge**, paste the key and choose **Verify**.
+Without one, leave CurseForge off: many addons are also on Wago Addons, WoWInterface, GitHub and
+Tukui.
 
 ## Getting a Wago Addons key
 
@@ -56,6 +51,20 @@ handful of addons from GitHub. A free token raises the limit to 5,000.
 
 GitHub addons are found through your old addon manager's records and through links on other
 sources. Addonium only installs files the author uploaded to a release.
+
+## Adding a GitLab token (optional)
+
+GitLab works without a key, but without one it allows only 60 checks an hour. A free token
+raises that limit.
+
+1. In Addonium, choose **GitLab**, then **new personal access token**. GitLab opens in your
+   browser, with the name and the **read_api** scope already filled in. Sign in if asked.
+2. Choose an expiry date. GitLab tokens always expire: when yours does, add a new one.
+3. Create the token and copy it.
+4. In Addonium, choose **Add a GitLab token (optional)**, paste it and choose **Verify**.
+
+Addonium uses gitlab.com only. It installs files the author added to a release, and only when
+they're on gitlab.com itself: a release file hosted on another website isn't downloaded.
 
 ## Bringing your keys from instawow
 
@@ -98,4 +107,5 @@ replaces. Then **Roll back** works for addons from that source (see
 - The copies use extra disk space, about as much again as those addons. The setting shows how much
   they use now.
 - Turning it off deletes the copies. Your addons stay as they are.
-- CurseForge and GitHub don't need it: they keep older releases, so Addonium downloads them again.
+- CurseForge, GitHub and GitLab don't need it: they keep older releases, so Addonium downloads
+  them again.

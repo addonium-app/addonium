@@ -3,4 +3,4 @@
 /**
  * A source site that hosts the addon, from the IDs in its TOC.
  */
-export type Source = "curseforge" | "wago" | "wowinterface" | "github" | "tukui";
+export type Source = "curseforge" | "wago" | "wowinterface" | "github" | "tukui" | "gitlab";

@@ -179,6 +179,41 @@ impl Curseforge {
     }
 }
 
+impl Curseforge {
+    /// The project whose page is `curseforge.com/wow/addons/<slug>`, from a pasted link (#208).
+    /// Only CurseForge's search can turn a slug into a project.
+    ///
+    /// # Errors
+    ///
+    /// [`SourceError::NotFound`] when no World of Warcraft project has that slug; otherwise see
+    /// [`SourceError`].
+    pub async fn project_by_slug(&self, slug: &str) -> Result<Project, SourceError> {
+        let slug = slug.trim();
+        if slug.is_empty() {
+            return Err(SourceError::NotFound);
+        }
+        let pairs = [
+            ("gameId", WOW_GAME_ID.to_string()),
+            ("slug", slug.to_owned()),
+        ];
+        let response: Envelope<Vec<WireMod>> = self
+            .http
+            .get_json(&format!("/v1/mods/search?{}", query(&pairs)))
+            .await?;
+        response
+            .data
+            .into_iter()
+            .filter(WireMod::is_wow)
+            .find(|m| {
+                m.slug
+                    .as_deref()
+                    .is_some_and(|s| s.eq_ignore_ascii_case(slug))
+            })
+            .map(WireMod::into_project)
+            .ok_or(SourceError::NotFound)
+    }
+}
+
 fn parse_id(id: &str) -> Result<u64, SourceError> {
     id.trim().parse().map_err(|_| SourceError::NotFound)
 }
@@ -282,6 +317,8 @@ struct WireMod {
     id: u64,
     game_id: Option<u64>,
     name: String,
+    #[serde(default)]
+    slug: Option<String>,
     #[serde(default)]
     summary: Option<String>,
     #[serde(default)]
@@ -531,6 +568,26 @@ mod tests {
         );
         assert_eq!(project.distribution, Distribution::Allowed);
         assert_eq!(cf.project("not-a-number").await, Err(SourceError::NotFound));
+    }
+
+    #[tokio::test]
+    async fn finds_a_project_by_its_slug() {
+        let (server, cf) = client().await;
+        Mock::given(path("/v1/mods/search"))
+            .and(query_param("slug", "example-boss-timers"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(fixture("search.json")))
+            .mount(&server)
+            .await;
+        let project = cf
+            .project_by_slug("example-boss-timers")
+            .await
+            .expect("project");
+        assert_eq!(project.id, "900101");
+        assert_eq!(
+            cf.project_by_slug("example-boss-timers-classic-nope").await,
+            Err(SourceError::NotFound),
+            "only an exact slug counts"
+        );
     }
 
     #[tokio::test]

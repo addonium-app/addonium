@@ -15,6 +15,7 @@ use addonium_core::{
 use addonium_sources::Secret;
 use addonium_sources::curseforge::Curseforge;
 use addonium_sources::github::Github;
+use addonium_sources::gitlab::Gitlab;
 use addonium_sources::tukui::Tukui;
 use addonium_sources::wago::Wago;
 use addonium_sources::wowinterface::Wowinterface;
@@ -728,8 +729,8 @@ fn installed_release(
 
 impl Clients {
     /// Clients for the enabled sources. A source that needs a key and has none is left out (the
-    /// settings turn such sources off; see `addonium_sources::setup::reconcile`). GitHub's token
-    /// is optional.
+    /// settings turn such sources off; see `addonium_sources::setup::reconcile`). GitHub's and
+    /// GitLab's tokens are optional.
     ///
     /// # Errors
     ///
@@ -739,6 +740,7 @@ impl Clients {
         curseforge_key: Option<Secret>,
         wago_key: Option<&Secret>,
         github_token: Option<Secret>,
+        gitlab_token: Option<Secret>,
     ) -> Result<Self, addonium_sources::SourceError> {
         let on = |s: Source| enabled.contains(&s);
         Ok(Self {
@@ -765,6 +767,11 @@ impl Clients {
             } else {
                 None
             },
+            gitlab: if on(Source::Gitlab) {
+                Some(Gitlab::new(gitlab_token)?)
+            } else {
+                None
+            },
         })
     }
 }
@@ -776,7 +783,7 @@ mod tests {
     use addonium_core::{Channel, DEFAULT_SOURCE_ORDER, MatchedBy};
     use addonium_sources::{Distribution, Project};
 
-    const ORDER: [Source; 5] = DEFAULT_SOURCE_ORDER;
+    const ORDER: [Source; 6] = DEFAULT_SOURCE_ORDER;
     /// Every source in the default order, all usable.
     const ALL: SourceChoice<'static> = SourceChoice {
         order: &ORDER,
@@ -1238,6 +1245,7 @@ mod tests {
             None,
             None,
             None,
+            None,
         )
         .expect("clients");
         assert_eq!(
@@ -1415,20 +1423,21 @@ mod tests {
     #[test]
     fn clients_only_for_enabled_sources_with_keys() {
         let key = || Some(Secret::new("k".to_owned()));
-        let all = Clients::for_sources(&ORDER, key(), key().as_ref(), key()).expect("clients");
+        let all =
+            Clients::for_sources(&ORDER, key(), key().as_ref(), key(), key()).expect("clients");
         assert!(all.curseforge.is_some() && all.wago.is_some() && all.wowinterface.is_some());
-        assert!(all.github.is_some());
+        assert!(all.github.is_some() && all.gitlab.is_some());
 
-        let no_keys = Clients::for_sources(&ORDER, None, None, None).expect("clients");
+        let no_keys = Clients::for_sources(&ORDER, None, None, None, None).expect("clients");
         assert!(no_keys.curseforge.is_none() && no_keys.wago.is_none());
         assert!(
-            no_keys.wowinterface.is_some() && no_keys.github.is_some(),
-            "neither needs a key"
+            no_keys.wowinterface.is_some() && no_keys.github.is_some() && no_keys.gitlab.is_some(),
+            "none of these needs a key"
         );
 
         let wowi_off =
-            Clients::for_sources(&[Source::Curseforge], key(), None, None).expect("clients");
+            Clients::for_sources(&[Source::Curseforge], key(), None, None, None).expect("clients");
         assert!(wowi_off.curseforge.is_some() && wowi_off.wowinterface.is_none());
-        assert!(wowi_off.github.is_none());
+        assert!(wowi_off.github.is_none() && wowi_off.gitlab.is_none());
     }
 }

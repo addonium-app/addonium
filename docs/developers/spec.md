@@ -31,14 +31,14 @@ non-functional" and has to be killed by hand.
 
 | Source | Auth | Notes |
 |---|---|---|
-| CurseForge | User's own key from the CurseForge for Studios console (instant, self-service) | Respect `allowModDistribution`; batch fingerprint calls; back off on 429 |
+| CurseForge | User's own key. The app and docs accept one but don't guide users to get one | Respect `allowModDistribution`; batch fingerprint calls; back off on 429 |
 | Wago Addons | User's own key (Wago Patreon supporters create one) | Match by folder hash; 60 requests per minute per account |
 | WoWInterface | None | |
 | GitHub Releases | Optional personal access token | Anonymous rate limit is 60 requests/hour |
 | GitLab Releases | Optional personal access token (`read_api`) | gitlab.com only for now; anonymous rate limit is 60 requests/hour per IP |
 | Tukui | None | ElvUI and Tukui, with Tukui staff's permission to use the API (ADR-0012) |
 
-GitHub and GitLab install only files uploaded to a release, never the generated source archives, which are unpackaged.
+GitHub and GitLab install only files uploaded to a release, never the generated source archives, which are unpackaged. GitLab release files are links that may point anywhere: only https files on gitlab.com are downloaded, so downloads stay with the source the user turned on.
 
 - At least one source must be enabled. There is no bias between sources. Source **order** is user-configurable and decides the preselected source when an addon exists on several. The default order for new setups is Tukui, CurseForge, Wago Addons, WoWInterface, GitHub Releases, GitLab Releases (ADR-0012). Existing setups keep theirs.
 - **Availability comes before order.** A source can only be preselected if it can legally deliver the addon. Whether an addon may be distributed by third parties is the **author's** decision. When a source withholds it (CurseForge `allowModDistribution: false`, or no download URL), Addonium never works around that on the withholding source. Instead it honours the user's order among the remaining enabled sources that offer the same addon, and says why. Alternatives are found through the TOC project IDs for other sources, name search, and the withholding project's source link (CurseForge often lists a GitHub repository). If no enabled source can deliver the addon, show an explanatory state linking to the author's page. Fingerprint matching still identifies withheld addons, so update availability can be shown either way.
@@ -81,7 +81,7 @@ GitHub and GitLab install only files uploaded to a release, never the generated 
 - Search and install new addons across enabled sources.
 - Game-running awareness: updates are allowed but flagged "takes effect after /reload"; uploads are blocked.
 - Before any update batch, back up `WTF` (rotating, configurable retention).
-- **Rollback re-downloads** the previous release from the addon's mapped source where the source keeps release history (CurseForge, GitHub), then verifies and swaps it in atomically like an update. By default nothing large is kept on disk: some addons are gigabytes of already-compressed audio. For sources that offer only their newest release (Wago, WoWInterface, Tukui), the user can turn on keeping the previous version, per source (ADR-0014). If the source no longer offers that release (removed, or withheld) and no copy was kept, the action explains why instead of failing. Decided with the maintainer, 2026-12-16 (#23), extended by ADR-0014.
+- **Rollback re-downloads** the previous release from the addon's mapped source where the source keeps release history (CurseForge, GitHub, GitLab), then verifies and swaps it in atomically like an update. By default nothing large is kept on disk: some addons are gigabytes of already-compressed audio. For sources that offer only their newest release (Wago, WoWInterface, Tukui), the user can turn on keeping the previous version, per source (ADR-0014). If the source no longer offers that release (removed, or withheld) and no copy was kept, the action explains why instead of failing. Decided with the maintainer, 2026-12-16 (#23), extended by ADR-0014.
 - `WTF` is written only on an explicit user action, such as restoring a backup, always after backing it up and atomically (ADR-0015).
 - In an addon's details: **Roll back to <previous version>**; later, a version list to pick older releases. Settings → Backups & sync: **Restore…** a `WTF` backup per game version.
 

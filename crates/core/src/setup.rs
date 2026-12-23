@@ -14,7 +14,7 @@ use crate::Source;
 pub enum KeyRequirement {
     /// Can't be used without the user's key (CurseForge, Wago).
     Required,
-    /// Works without one; a key raises limits (GitHub).
+    /// Works without one; a key raises limits (GitHub, GitLab).
     Optional,
     /// No key exists (WoWInterface).
     None,
@@ -26,7 +26,7 @@ impl Source {
     pub fn key_requirement(self) -> KeyRequirement {
         match self {
             Self::Curseforge | Self::Wago => KeyRequirement::Required,
-            Self::Github => KeyRequirement::Optional,
+            Self::Github | Self::Gitlab => KeyRequirement::Optional,
             Self::Wowinterface | Self::Tukui => KeyRequirement::None,
         }
     }
@@ -38,7 +38,12 @@ impl Source {
         // it as coming soon and it can't be turned on.
         match self {
             // Tukui staff allowed us to use their API, asking for a proper User-Agent (#143).
-            Self::Curseforge | Self::Wago | Self::Wowinterface | Self::Github | Self::Tukui => true,
+            Self::Curseforge
+            | Self::Wago
+            | Self::Wowinterface
+            | Self::Github
+            | Self::Tukui
+            | Self::Gitlab => true,
         }
     }
 }

@@ -141,6 +141,7 @@ mod live_pipeline {
             wago: std::env::var("ADDONIUM_WAGO_KEY")
                 .ok()
                 .map(|k| Wago::new(&Secret::new(k)).expect("wago")),
+            gitlab: None,
         };
         // Scan with each client's version, as the app does: it decides which flavour TOC
         // (`_Vanilla`, `-Vanilla`, …) the game loads.
