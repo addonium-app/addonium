@@ -99,7 +99,7 @@ folder's TOC.** The BigWigs packager can add the IDs for you.
 If you have disabled third-party distribution on CurseForge, Addonium respects that and never
 downloads your addon from CurseForge. Whether your addon may be distributed is your decision.
 
-- If you also publish the addon on Wago Addons, WoWInterface or GitHub Releases, Addonium offers it
+- If you also publish the addon on Wago Addons, WoWInterface, GitHub Releases or GitLab Releases, Addonium offers it
   from there instead, and tells the user why.
 - If it isn't available anywhere else, users see a message pointing them to your project page.
 
@@ -123,6 +123,21 @@ Addonium can install.
   (`v1.2.0-beta1`).
 - **Link your repository** from your CurseForge project's source link. Addonium uses it to offer
   your GitHub releases when CurseForge can't deliver the addon.
+
+## Publishing on GitLab
+
+GitLab works like GitHub, on gitlab.com only. Addonium installs files **linked from a GitLab
+release** and never the generated source archives.
+
+- **The file must be on gitlab.com**, for example uploaded to the project's package registry or
+  as a project upload, over https. Addonium doesn't download release links to other websites, so
+  users' downloads stay with the source they turned on. When the file for a game version is
+  elsewhere, that release isn't offered for it.
+- **File names and `release.json`** work as on GitHub (see above). Screenshot links
+  (`image`) and runbooks are ignored.
+- **Channels:** GitLab has no prerelease flag, so put `beta` or `alpha` in the tag or the
+  release's name. Releases dated in the future (upcoming releases) aren't offered until then.
+- **Projects in subgroups** (`group/subgroup/project`) are fine.
 
 ## Optional integration features
 

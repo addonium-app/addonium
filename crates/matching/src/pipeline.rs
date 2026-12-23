@@ -20,6 +20,7 @@ use addonium_core::{
 };
 use addonium_sources::curseforge::{Curseforge, FingerprintHit, FolderFingerprint};
 use addonium_sources::github::Github;
+use addonium_sources::gitlab::Gitlab;
 use addonium_sources::tukui::Tukui;
 use addonium_sources::wago::{Wago, WagoFolder, WagoHit};
 use addonium_sources::wowinterface::{ProjectFolders, Wowinterface};
@@ -260,6 +261,7 @@ pub struct Clients {
     pub wago: Option<Wago>,
     pub github: Option<Github>,
     pub tukui: Option<Tukui>,
+    pub gitlab: Option<Gitlab>,
 }
 
 fn normalized(text: &str) -> String {
@@ -613,6 +615,8 @@ fn imported_url(source: Source, id: &str, recorded: Option<&str>) -> Option<Stri
         Source::Tukui => recorded
             .filter(|u| u.starts_with("https://tukui.org/"))
             .map(str::to_owned),
+        Source::Gitlab => addonium_sources::gitlab::project_path(id)
+            .map(|path| format!("https://gitlab.com/{path}")),
     }
 }
 
@@ -1234,7 +1238,7 @@ mod tests {
     use super::*;
     use addonium_sources::{Channel, Module};
 
-    const ORDER: [Source; 5] = addonium_core::DEFAULT_SOURCE_ORDER;
+    const ORDER: [Source; 6] = addonium_core::DEFAULT_SOURCE_ORDER;
 
     fn project(source: Source, id: &str, name: &str) -> Project {
         Project {
@@ -2143,6 +2147,7 @@ mod flow {
                     .expect("wago"),
             ),
             tukui: Some(Tukui::with_base_url(&tukui_server.uri()).expect("tukui")),
+            gitlab: None,
         };
         let record = |name: &str, folder: &str, source: Source, slug: &str| ImportedRecord {
             manager: Manager::Cursebreaker,
@@ -2265,6 +2270,7 @@ mod flow {
             ),
             wowinterface: None,
             wago: None,
+            gitlab: None,
         };
         let addons = [input(
             "ExampleBossTimers",
@@ -2330,6 +2336,7 @@ mod flow {
             ),
             wowinterface: None,
             wago: None,
+            gitlab: None,
         };
         let addons = [checked(
             input(
@@ -2418,6 +2425,7 @@ mod flow {
             ),
             wowinterface: Some(Wowinterface::with_base_url(&wowi.uri()).expect("wowi")),
             wago: None,
+            gitlab: None,
         };
         let addons = [checked(
             input(
@@ -2479,6 +2487,7 @@ mod flow {
             curseforge: None,
             wowinterface: Some(Wowinterface::with_base_url(&wowi.uri()).expect("wowi")),
             wago: None,
+            gitlab: None,
         };
         let pins = |as_recorded: bool| crate::CheckAddon {
             matches_installed_record: as_recorded,
@@ -2619,6 +2628,7 @@ mod flow {
             ),
             wowinterface: None,
             wago: None,
+            gitlab: None,
         }
     }
 
@@ -2863,6 +2873,7 @@ mod flow {
             ),
             wowinterface: Some(Wowinterface::with_base_url(&wowi.uri()).expect("wowi")),
             wago: None,
+            gitlab: None,
         };
         let addons = [
             input(

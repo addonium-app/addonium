@@ -46,6 +46,7 @@ pub enum Source {
     Wowinterface,
     Github,
     Tukui,
+    Gitlab,
 }
 
 /// A link to the addon's page on a source site.

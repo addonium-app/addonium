@@ -53,6 +53,7 @@ Make the core addon lifecycle as solid as possible, with the best UX we can give
 - Keep them updated: changelogs in details, startup checks for the game versions you choose,
   rollback after a first update
 - Clean up leftovers of removed addons
+- GitLab Releases as a source (ADR-0012), mostly for addons installed from a pasted link
 - Docs: user guide for daily use
 
 ## Sync and importers (target 0.1.6)
@@ -83,6 +84,5 @@ After Sync and importers; release not set yet. Formerly M5.
 - Windows build and signing
 - Linux build
 - Native cloud sync APIs
-- GitLab Releases client (ADR-0012)
 - Screenshots, "Install with Addonium" links, notifications for opted-in automatic actions
 - Other issues in the Backlog milestone
