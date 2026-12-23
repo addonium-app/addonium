@@ -31,7 +31,7 @@ non-functional" and has to be killed by hand.
 
 | Source | Auth | Notes |
 |---|---|---|
-| CurseForge | User's own key from the CurseForge for Studios console (instant, self-service) | Respect `allowModDistribution`; batch fingerprint calls; back off on 429 |
+| CurseForge | User's own key. The app and docs accept one but don't guide users to get one | Respect `allowModDistribution`; batch fingerprint calls; back off on 429 |
 | Wago Addons | User's own key (Wago Patreon supporters create one) | Match by folder hash; 60 requests per minute per account |
 | WoWInterface | None | |
 | GitHub Releases | Optional personal access token | Anonymous rate limit is 60 requests/hour |

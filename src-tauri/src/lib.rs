@@ -511,9 +511,8 @@ async fn pick_folder(app: &AppHandle, title: &str) -> Result<Option<String>, Str
 fn open_help(app: AppHandle, topic: String) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
     let url = match topic.as_str() {
-        // Where each source's key is created.
-        "curseforge-console" => "https://console.curseforge.com/",
-        "curseforge-api-keys" => "https://console.curseforge.com/?#/api-keys",
+        // Where each source's key is created. CurseForge's isn't linked: the app doesn't guide
+        // users to its developer console.
         // Wago shows a supporter's API key only here, after signing in with Patreon.
         "wago-patreon" => "https://addons.wago.io/patreon",
         // GitHub's form for a fine-grained token; public read access needs no permissions.

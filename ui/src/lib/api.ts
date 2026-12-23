@@ -500,8 +500,7 @@ export function setUseImports(on: boolean): Promise<void> {
 }
 
 /** Help pages the app may open (the backend only accepts these). */
-export type HelpTopic =
-  'curseforge-console' | 'curseforge-api-keys' | 'wago-patreon' | 'github-token' | 'gitlab-token'
+export type HelpTopic = 'wago-patreon' | 'github-token' | 'gitlab-token'
 
 /** Opens a help page in the browser. */
 export function openHelp(topic: HelpTopic): Promise<void> {
