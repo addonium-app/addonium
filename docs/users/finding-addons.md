@@ -12,7 +12,7 @@ Addonium can find addons you don't have yet and install them, from the sites you
 3. Type the addon's name and press **Search**.
 
 Addonium asks CurseForge, Wago, WoWInterface and Tukui at the same time, whichever of them you
-turned on. GitHub has no search, so it isn't asked.
+turned on. GitHub and GitLab have no search, so they aren't asked.
 
 When several sites have the same addon from the same author, it's shown once. The coloured
 labels say which sites have it. Each result shows how often it was downloaded on that site, and

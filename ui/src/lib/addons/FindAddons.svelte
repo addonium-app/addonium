@@ -138,7 +138,8 @@
 
   const usableNames = $derived(
     pane.sourceStates
-      .filter((s) => s.source !== 'github' && pane.usable(s.source))
+      // GitHub and GitLab have no search (ADR-0012).
+      .filter((s) => s.source !== 'github' && s.source !== 'gitlab' && pane.usable(s.source))
       .map((s) => sourceName[s.source]),
   )
 </script>
