@@ -190,6 +190,15 @@ export function searchAddons(folder: string, text: string): Promise<SearchResult
   return invoke<SearchResults>('search_addons', { folder, text })
 }
 
+/**
+ * The addon a pasted project page link names (#208), as a search result Install accepts. Only
+ * https links to CurseForge, Wago, WoWInterface, GitHub, GitLab and Tukui are read; anything else is
+ * refused with an explanation, and nothing is fetched.
+ */
+export function findLink(folder: string, link: string): Promise<SearchResults> {
+  return invoke<SearchResults>('find_link', { folder, link })
+}
+
 /** A found project's logo as a `data:` URL, or null when its source has none to show. */
 export function addonLogo(
   folder: string,

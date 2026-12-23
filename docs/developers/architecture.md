@@ -797,6 +797,18 @@ Finding and installing addons that aren't installed yet (#253):
   preselected source is the first that can deliver it, so a withheld CurseForge project offers
   the same addon from another source (hard rule 6). A result is marked installed when a mapping
   or this session's check names one of its projects.
+- **Pasted links** (#208). `addonium_sources::link::parse` reads which source and project a
+  link names from the link alone. It accepts https only, on the standard port, with no user
+  name or password, and only these hosts: `curseforge.com/wow/addons/<slug>`,
+  `addons.wago.io/addons/<id or slug>`, `wowinterface.com/downloads/info<id>…`,
+  `download<id>…` or `fileinfo.php?id=<id>`, `github.com/<owner>/<repo>`,
+  `gitlab.com/<group>[/<subgroup>…]/<project>` (ending at `/-/`), and `tukui.org/…/<slug>`.
+  Anything else gets an explanation, and nothing
+  is fetched. `find_link` then asks only the link's source, if it's on
+  (`find::from_link`; a CurseForge slug goes through `Curseforge::project_by_slug`). When
+  CurseForge withholds the project, the other sources are searched for it by name, and
+  `find::linked` keeps only that addon. The link's source is preselected when it can deliver.
+  The result goes through the same session record as a search, so Install accepts it.
 - **Session record.** The app keeps the projects a search returned, per game version, in
   memory (`FoundProjects`, ADR-0010). `install_addon` accepts only those, and `addon_logo`
   fetches only their logo URLs (`logo::fetch`), once per session.

@@ -18,6 +18,7 @@ pub mod github;
 pub mod gitlab;
 mod http;
 mod keychain;
+pub mod link;
 pub mod logo;
 mod model;
 mod secret;
