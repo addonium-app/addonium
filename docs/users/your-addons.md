@@ -172,6 +172,9 @@ backs them up first, as it does before updates. Addonium also forgets where the 
 Type in **Search** to filter by name: both the project's name and the name the game shows count.
 Folder names count too, so searching for `DBM-Party` finds the addon that contains those folders.
 
+This only searches the addons you have. To find new ones, use **Find more**: see
+[Finding and installing addons](finding-addons.md).
+
 ## Is it safe?
 
 Yes. Reading your addons only **reads** files; nothing is changed. Checking sends each source

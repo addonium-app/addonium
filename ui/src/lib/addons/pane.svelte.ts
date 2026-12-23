@@ -1,5 +1,5 @@
 // The Addons pane's state and actions, shared with its components through context.
-import { getContext, setContext } from 'svelte'
+import { getContext, setContext, tick } from 'svelte'
 import {
   addonReviews,
   addonScan,
@@ -77,6 +77,9 @@ export class AddonsPaneState {
   get onOpenSources(): (() => void) | undefined {
     return this.#host.openSources()
   }
+
+  /** Which list the pane shows: the installed addons, or finding new ones (#253). */
+  view = $state<'installed' | 'find'>('installed')
 
   games = $state<GameVersion[] | null>(null)
   scan = $state<AddonScan | null>(null)
@@ -791,6 +794,25 @@ export class AddonsPaneState {
     return () => {
       current = false
     }
+  }
+
+  /** Reads the selected game version's addons again, after something changed them (#253). */
+  async refresh() {
+    const folder = this.selected
+    if (!folder) return
+    const [fresh, list] = await Promise.all([addonScan(folder), addonReviews(folder)])
+    if (this.selected !== folder) return
+    this.scan = fresh
+    this.setReviews(list)
+    void this.loadRollbacks(folder)
+  }
+
+  /** Shows an installed addon: back to the list, its row opened. */
+  async showInstalled(id: string) {
+    this.view = 'installed'
+    this.query = ''
+    await tick()
+    this.openAddon(id)
   }
 
   async open(url: string) {
