@@ -1,0 +1,21 @@
+{
+  "releases": [
+    {
+      "name": "ExampleMeters",
+      "version": "v4.0.0",
+      "filename": "ExampleMeters-v4.0.0.zip",
+      "nolib": false,
+      "metadata": [
+        { "flavor": "mainline", "interface": 120100 },
+        { "flavor": "mists", "interface": 50501 }
+      ]
+    },
+    {
+      "name": "ExampleMeters",
+      "version": "v4.0.0",
+      "filename": "ExampleMeters-v4.0.0-classic.zip",
+      "nolib": false,
+      "metadata": [ { "flavor": "vanilla", "interface": 11507 } ]
+    }
+  ]
+}

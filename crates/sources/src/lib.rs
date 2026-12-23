@@ -1,4 +1,5 @@
-//! Clients for addon sources: CurseForge, Wago Addons, WoWInterface and GitHub Releases.
+//! Clients for addon sources: CurseForge, Wago Addons, WoWInterface, GitHub Releases, GitLab
+//! Releases and Tukui.
 //!
 //! Part of [Addonium](https://github.com/addonium-app/addonium). Design: ADR-0010.
 //!
@@ -14,6 +15,7 @@ pub mod download;
 mod error;
 mod forge;
 pub mod github;
+pub mod gitlab;
 mod http;
 mod keychain;
 pub mod link;

@@ -49,12 +49,16 @@ fn note_failure(failures: &mut Vec<(Source, SourceError)>, source: Source, error
     }
 }
 
-/// A GitHub project from its `owner/repo` ID alone: GitHub isn't asked just for a name.
-fn github_project(id: &str) -> Option<Project> {
-    let path = addonium_sources::github::repo_path(id)?;
-    let url = format!("https://github.com/{path}");
+/// A GitHub or GitLab project from its path alone: forges aren't asked just for a name.
+fn forge_project(source: Source, id: &str) -> Option<Project> {
+    let (path, host) = match source {
+        Source::Github => (addonium_sources::github::repo_path(id)?, "github.com"),
+        Source::Gitlab => (addonium_sources::gitlab::project_path(id)?, "gitlab.com"),
+        _ => return None,
+    };
+    let url = format!("https://{host}/{path}");
     Some(Project {
-        source: Source::Github,
+        source,
         id: id.to_owned(),
         name: path.rsplit('/').next().unwrap_or(&path).to_owned(),
         summary: String::new(),
@@ -67,8 +71,8 @@ fn github_project(id: &str) -> Option<Project> {
 }
 
 /// The projects behind `keys`, for display: one request per source that can look up many at
-/// once (CurseForge, WoWInterface, Tukui). Wago's come with its releases; GitHub's are built
-/// from the ID.
+/// once (CurseForge, WoWInterface, Tukui). Wago's come with its releases; GitHub's and
+/// GitLab's are built from the ID.
 async fn projects(
     clients: &Clients,
     keys: &[Key],
@@ -120,10 +124,13 @@ async fn projects(
             None => {}
         }
     }
-    if clients.github.is_some() {
-        for (_, id) in ids(Source::Github) {
-            if let Some(project) = github_project(id) {
-                out.insert((Source::Github, id.clone()), project);
+    for (source, on) in [
+        (Source::Github, clients.github.is_some()),
+        (Source::Gitlab, clients.gitlab.is_some()),
+    ] {
+        for (_, id) in ids(source).filter(|_| on) {
+            if let Some(project) = forge_project(source, id) {
+                out.insert((source, id.clone()), project);
             }
         }
     }
@@ -182,6 +189,10 @@ pub(crate) async fn fetch(
                     None => None,
                 },
                 Source::Tukui => match &clients.tukui {
+                    Some(c) => Some(c.releases(&id, family).await.map(|r| (None, r))),
+                    None => None,
+                },
+                Source::Gitlab => match &clients.gitlab {
                     Some(c) => Some(c.releases(&id, family).await.map(|r| (None, r))),
                     None => None,
                 },

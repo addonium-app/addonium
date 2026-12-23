@@ -58,6 +58,7 @@ pub fn account(source: Source) -> &'static str {
         Source::Wowinterface => "wowinterface",
         Source::Github => "github",
         Source::Tukui => "tukui",
+        Source::Gitlab => "gitlab",
     }
 }
 

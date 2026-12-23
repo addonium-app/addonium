@@ -10,7 +10,7 @@ workspace of small crates. The Tauri crate only wires commands to them.
 /src-tauri          Tauri app crate: thin command layer only
 /crates/core        domain types, state DB, sync snapshots
 /crates/toc         TOC parsing, addon folder grouping
-/crates/sources     source clients: CurseForge, Wago, WoWInterface, GitHub
+/crates/sources     source clients: CurseForge, Wago, WoWInterface, GitHub, GitLab, Tukui
 /crates/matching    fingerprinting + matching pipeline
 /crates/install     download, verify, atomic install, rollback, WTF backup and restore
 /crates/launcher    Battle.net --exec, Blizzard Agent client + watchdog
@@ -100,7 +100,7 @@ seeded from the release's on first run; see [Local development setup](setup.md#w
   namespaced, for example `launcher.order`. Secrets never go here (hard rule 5): API keys live in
   the Keychain.
 - **Sources:** `sources.order` (the user's order; defaults to Tukui, CurseForge, Wago,
-  WoWInterface, GitHub, with sources missing from a stored order appended, so an older order keeps
+  WoWInterface, GitHub, GitLab, with sources missing from a stored order appended, so an older order keeps
   its sequence) and `sources.enabled`. **No source is
   enabled until the user chooses in onboarding**, so nothing is contacted before they agree.
 - **Mappings** (migration 2, table `mapping`) record which source project each installed addon
@@ -231,7 +231,7 @@ memory for the session.
 - **A project is a repository**, `owner/repo`, lowercased (GitHub ignores case in repository
   paths). `github::repo_path` also reads github.com URLs, which is how WowUp records GitHub addons. There's no name search (ADR-0012): projects come from
   imported records, other sources' links and the user.
-- **Files are chosen in `forge.rs`**, shared with GitLab later (#142). The BigWigs packager's
+- **Files are chosen in `forge.rs`**, shared with GitLab. The BigWigs packager's
   `release.json` names the file per game version by interface number and wins when present.
   Otherwise file names decide (`-classic`, `-bcc`, `-wrath`, `-cata`, `-mists`, `-mainline`). An
   unmarked file suits every game version, unless another file is marked, which makes it the Retail
@@ -247,6 +247,26 @@ memory for the session.
 - **Downloads go without the token.** `release.json` is fetched from github.com by a second
   client with no key, and only when its URL is on github.com. Keyless clients follow HTTPS
   redirects to other hosts (GitHub's file CDN). Clients with a key still never do (ADR-0010).
+
+**GitLab Releases** (`gitlab::Gitlab`, `gitlab.com/api/v4`, gitlab.com only, optional token
+sent as `PRIVATE-TOKEN`, #142):
+
+- **A project is its full path**, `group/project` or `group/subgroup/project`, lowercased (GitLab
+  finds paths regardless of case), and URL-encoded for the API (`/projects/group%2Fproject`).
+  `gitlab::project_path` reads bare paths and gitlab.com URLs, where the path ends at `/-/`. No
+  name search (ADR-0012), as on GitHub. The author shown is the top-level group or user.
+- **Releases** come from `/projects/:path/releases` (the 10 newest). Upcoming releases (dated in
+  the future) are skipped. GitLab has no prerelease flag, so the channel comes from the tag or
+  name. Release IDs are the link's ID. Links carry no size or checksum.
+- **Files are links**, which may point at any host. The file is chosen in `forge.rs` among all
+  of a release's links (screenshots and runbooks aside), and then refused unless it's on
+  gitlab.com: a file for that game version elsewhere means the release offers nothing for it,
+  rather than another file standing in. The generated source archives (`assets.sources`) are
+  never read.
+- **Quota:** gitlab.com allows 60 unauthenticated API requests an hour per IP. Verify lists one
+  public project; a rejected token gives 401 there too.
+- **Downloads go without the token**, by a second client, as on GitHub; `release.json` is
+  fetched only from gitlab.com.
 
 ## Matching
 

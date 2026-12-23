@@ -80,6 +80,7 @@
     wowinterface: 'WoWInterface',
     github: 'GitHub',
     tukui: 'Tukui',
+    gitlab: 'GitLab',
   }
 
   const steps = allSteps
@@ -201,8 +202,8 @@
               <h2>Where addons come from</h2>
               <p>
                 Addon authors publish their addons on websites. Addonium calls these
-                <strong>sources</strong>: CurseForge, Wago Addons and WoWInterface, with GitHub
-                coming later. Addonium gets your addons straight from them.
+                <strong>sources</strong>: CurseForge, Wago Addons, WoWInterface, GitHub, GitLab and
+                Tukui. Addonium gets your addons straight from them.
               </p>
               <p>
                 You put your sources in order. If an addon is on more than one, Addonium uses the

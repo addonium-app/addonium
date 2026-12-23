@@ -1,0 +1,70 @@
+[
+  {
+    "tag_name": "v4.1.0",
+    "name": "v4.1.0",
+    "created_at": "2026-12-20T10:00:00.000Z",
+    "released_at": "2027-01-15T10:00:00.000Z",
+    "upcoming_release": true,
+    "assets": {
+      "count": 1,
+      "sources": [],
+      "links": [
+        { "id": 4101, "name": "ExampleMeters-v4.1.0.zip", "link_type": "package",
+          "url": "{web}/examplegroup/addons/example-meters/-/package_files/4101/download" }
+      ]
+    }
+  },
+  {
+    "tag_name": "v4.0.0",
+    "name": "v4.0.0",
+    "created_at": "2026-12-11T14:30:00.000Z",
+    "released_at": "2026-12-11T14:40:00.000Z",
+    "historical_release": false,
+    "assets": {
+      "count": 6,
+      "sources": [
+        { "format": "zip", "url": "{web}/examplegroup/addons/example-meters/-/archive/v4.0.0/example-meters-v4.0.0.zip" }
+      ],
+      "links": [
+        { "id": 4001, "name": "ExampleMeters-v4.0.0.zip", "link_type": "package",
+          "url": "{web}/examplegroup/addons/example-meters/-/package_files/4001/download" },
+        { "id": 4002, "name": "ExampleMeters-v4.0.0-classic.zip", "link_type": "package",
+          "url": "{web}/examplegroup/addons/example-meters/-/package_files/4002/download" },
+        { "id": 4003, "name": "release.json", "link_type": "other",
+          "url": "{web}/examplegroup/addons/example-meters/-/package_files/4003/download" },
+        { "id": 4004, "name": "screenshot.png", "link_type": "image",
+          "url": "{web}/examplegroup/addons/example-meters/-/package_files/4004/download" }
+      ]
+    }
+  },
+  {
+    "tag_name": "v3.9.0-beta",
+    "name": "v3.9.0 beta",
+    "released_at": "2026-11-20T10:00:00.000Z",
+    "assets": {
+      "count": 2,
+      "sources": [],
+      "links": [
+        { "id": 3901, "name": "ExampleMeters-v3.9.0-beta.zip", "link_type": "package",
+          "url": "{web}/examplegroup/addons/example-meters/-/package_files/3901/download" },
+        { "id": 3902, "name": "ExampleMeters-v3.9.0-beta-mists.zip", "link_type": "other",
+          "url": "{elsewhere}/ExampleMeters-v3.9.0-beta-mists.zip" }
+      ]
+    }
+  },
+  {
+    "tag_name": "v3.8.0",
+    "name": "",
+    "released_at": "2026-10-01T09:00:00.000Z",
+    "assets": {
+      "count": 2,
+      "sources": [],
+      "links": [
+        { "id": 3801, "name": "ExampleMeters-v3.8.0.zip",
+          "url": "{web}/examplegroup/addons/example-meters/-/package_files/3801/download" },
+        { "id": 3802, "name": "ExampleMeters-v3.8.0-mists.zip",
+          "url": "{web}/examplegroup/addons/example-meters/-/package_files/3802/download" }
+      ]
+    }
+  }
+]

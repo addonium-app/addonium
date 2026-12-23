@@ -511,13 +511,16 @@ async fn pick_folder(app: &AppHandle, title: &str) -> Result<Option<String>, Str
 fn open_help(app: AppHandle, topic: String) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
     let url = match topic.as_str() {
-        // Where each source's key is created.
-        "curseforge-console" => "https://console.curseforge.com/",
-        "curseforge-api-keys" => "https://console.curseforge.com/?#/api-keys",
+        // Where each source's key is created. CurseForge's isn't linked: the app doesn't guide
+        // users to its developer console.
         // Wago shows a supporter's API key only here, after signing in with Patreon.
         "wago-patreon" => "https://addons.wago.io/patreon",
         // GitHub's form for a fine-grained token; public read access needs no permissions.
         "github-token" => "https://github.com/settings/personal-access-tokens/new",
+        // GitLab's form for a personal access token, with the name and `read_api` filled in.
+        "gitlab-token" => {
+            "https://gitlab.com/-/user_settings/personal_access_tokens?name=Addonium&scopes=read_api"
+        }
         _ => return Err("unknown help page".to_owned()),
     };
     app.opener()
@@ -1023,7 +1026,7 @@ fn clients_for(
 ) -> Result<addonium_matching::Clients, String> {
     let enabled = store.enabled_sources().map_err(|e| e.to_string())?;
     let with_keys = store.sources_with_keys().map_err(|e| e.to_string())?;
-    // The keychain is read only for a key that's recorded: GitHub's is optional, and looking
+    // The keychain is read only for a key that's recorded: GitHub's and GitLab's are optional, and looking
     // for one that isn't there could still show the keychain prompt.
     let key = |source: Source| -> Result<Option<addonium_sources::Secret>, String> {
         if enabled.contains(&source) && with_keys.contains(&source) {
@@ -1037,6 +1040,7 @@ fn clients_for(
         key(Source::Curseforge)?,
         key(Source::Wago)?.as_ref(),
         key(Source::Github)?,
+        key(Source::Gitlab)?,
     )
     .map_err(|e| e.to_string())
 }

@@ -7,6 +7,7 @@ export const sourceName: Record<Source, string> = {
   wowinterface: 'WoWInterface',
   github: 'GitHub',
   tukui: 'Tukui',
+  gitlab: 'GitLab',
 }
 
 /** Sources that publish beta and alpha releases, so an addon can follow those channels. */
@@ -16,4 +17,5 @@ export const hasChannels: Record<Source, boolean> = {
   wowinterface: false,
   github: true,
   tukui: false,
+  gitlab: true,
 }
