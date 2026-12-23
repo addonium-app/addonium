@@ -24,7 +24,7 @@ fn declared(ids: &SourceIdList, source: Source) -> Option<&str> {
         Source::Wago => ids.wago.as_deref(),
         Source::Wowinterface => ids.wowinterface.as_deref(),
         Source::Tukui => ids.tukui.as_deref(),
-        Source::Github => None,
+        Source::Github | Source::Gitlab => None,
     }
 }
 

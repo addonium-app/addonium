@@ -17,6 +17,7 @@ use thiserror::Error;
 
 use crate::curseforge::Curseforge;
 use crate::github::Github;
+use crate::gitlab::Gitlab;
 use crate::wago::Wago;
 use crate::wowinterface::Wowinterface;
 use crate::{Secret, SecretStore, SecretStoreError, SourceClient, SourceError, validate_key};
@@ -49,6 +50,7 @@ pub fn display_name(source: Source) -> &'static str {
         Source::Wowinterface => "WoWInterface",
         Source::Github => "GitHub",
         Source::Tukui => "Tukui",
+        Source::Gitlab => "GitLab",
     }
 }
 
@@ -58,7 +60,7 @@ pub fn display_name(source: Source) -> &'static str {
 #[must_use]
 pub fn lists_older_releases(source: Source) -> bool {
     match source {
-        Source::Curseforge | Source::Github => true,
+        Source::Curseforge | Source::Github | Source::Gitlab => true,
         Source::Wago | Source::Wowinterface | Source::Tukui => false,
     }
 }
@@ -155,6 +157,12 @@ pub async fn verify_key(source: Source, raw: &str) -> Result<Secret, SetupError>
         }
         Source::Github => {
             Github::new(Some(key.clone()))
+                .map_err(|e| SetupError::Source(explain(source, &e)))?
+                .verify()
+                .await
+        }
+        Source::Gitlab => {
+            Gitlab::new(Some(key.clone()))
                 .map_err(|e| SetupError::Source(explain(source, &e)))?
                 .verify()
                 .await
@@ -395,6 +403,7 @@ mod tests {
                 (Source::Wago, false, false),
                 (Source::Wowinterface, false, false),
                 (Source::Github, false, false),
+                (Source::Gitlab, false, false),
             ],
             "Tukui first for new setups (ADR-0012)"
         );
@@ -513,7 +522,8 @@ mod tests {
                 Source::Wago,
                 Source::Tukui,
                 Source::Curseforge,
-                Source::Github
+                Source::Github,
+                Source::Gitlab
             ]
         );
     }

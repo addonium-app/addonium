@@ -8,6 +8,7 @@ export const sourceName: Record<Source, string> = {
   wowinterface: 'WoWInterface',
   github: 'GitHub',
   tukui: 'Tukui',
+  gitlab: 'GitLab',
 }
 
 export const plural = (n: number, word: string, many = `${word}s`) =>

@@ -1368,7 +1368,8 @@ mod tests {
                 Source::Curseforge,
                 Source::Tukui,
                 Source::Wago,
-                Source::Github
+                Source::Github,
+                Source::Gitlab
             ],
             "duplicates dropped, missing sources appended"
         );
@@ -1409,7 +1410,7 @@ mod tests {
         ];
         store.set_source_order(&before_tukui).expect("set");
         let mut expected = before_tukui.to_vec();
-        expected.push(Source::Tukui);
+        expected.extend([Source::Tukui, Source::Gitlab]);
         assert_eq!(
             store.source_order().expect("order"),
             expected,

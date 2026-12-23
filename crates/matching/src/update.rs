@@ -494,6 +494,7 @@ mod tests {
             wowinterface: Some(Wowinterface::with_base_url(&server.uri()).expect("wowi")),
             github: None,
             tukui: None,
+            gitlab: None,
         };
         let dir = addons_dir();
         let downloader = Downloader::for_local_tests().expect("downloader");
@@ -598,6 +599,7 @@ mod tests {
             wowinterface: Some(Wowinterface::with_base_url(&server.uri()).expect("wowi")),
             github: None,
             tukui: None,
+            gitlab: None,
         };
         let dir = tempfile::tempdir().expect("tempdir");
         let downloader = Downloader::for_local_tests().expect("downloader");
@@ -658,6 +660,7 @@ mod tests {
             wowinterface: None,
             github: None,
             tukui: None,
+            gitlab: None,
         };
         let dir = addons_dir();
         let kept_dir = dir.path().join(KEPT).join("ExampleMapPins");
@@ -729,6 +732,7 @@ mod tests {
             wowinterface: None,
             github: None,
             tukui: None,
+            gitlab: None,
         };
         let dir = addons_dir();
         let downloader = Downloader::for_local_tests().expect("downloader");
@@ -829,6 +833,7 @@ mod tests {
             wowinterface: None,
             github: None,
             tukui: None,
+            gitlab: None,
         }
     }
 

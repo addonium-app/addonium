@@ -94,6 +94,26 @@
         pasteAndVerify,
       ],
     },
+    gitlab: {
+      name: 'GitLab',
+      intro:
+        'GitLab doesn’t need a key. Turn it on to use addons published as GitLab releases, from gitlab.com. A free token is optional: without one, GitLab allows 60 checks an hour.',
+      keyName: 'GitLab token',
+      steps: [
+        [
+          'Open ',
+          { link: 'gitlab-token', text: 'new personal access token' },
+          ' on GitLab and sign in.',
+        ],
+        [
+          'Keep the name and the ',
+          { strong: 'read_api' },
+          ' scope filled in for you, and choose an expiry date.',
+        ],
+        ['Create the token and copy it.'],
+        pasteAndVerify,
+      ],
+    },
   }
 
   let states = $state<SourceState[]>([])

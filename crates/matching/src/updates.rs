@@ -167,6 +167,7 @@ pub fn can_fetch(clients: &Clients, source: Source) -> bool {
         Source::Wowinterface => clients.wowinterface.is_some(),
         Source::Github => clients.github.is_some(),
         Source::Tukui => clients.tukui.is_some(),
+        Source::Gitlab => clients.gitlab.is_some(),
     }
 }
 
@@ -212,6 +213,10 @@ pub async fn fetch_releases(
                     None => None,
                 },
                 Source::Tukui => match &clients.tukui {
+                    Some(c) => Some(c.releases(&project, family).await),
+                    None => None,
+                },
+                Source::Gitlab => match &clients.gitlab {
                     Some(c) => Some(c.releases(&project, family).await),
                     None => None,
                 },
