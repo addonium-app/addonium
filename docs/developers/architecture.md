@@ -801,8 +801,9 @@ Finding and installing addons that aren't installed yet (#253):
   link names from the link alone. It accepts https only, on the standard port, with no user
   name or password, and only these hosts: `curseforge.com/wow/addons/<slug>`,
   `addons.wago.io/addons/<id or slug>`, `wowinterface.com/downloads/info<id>…`,
-  `download<id>…` or `fileinfo.php?id=<id>`, `github.com/<owner>/<repo>`, and `tukui.org/…/<slug>`.
-  GitLab links are refused until it's a source. Anything else gets an explanation, and nothing
+  `download<id>…` or `fileinfo.php?id=<id>`, `github.com/<owner>/<repo>`,
+  `gitlab.com/<group>[/<subgroup>…]/<project>` (ending at `/-/`), and `tukui.org/…/<slug>`.
+  Anything else gets an explanation, and nothing
   is fetched. `find_link` then asks only the link's source, if it's on
   (`find::from_link`; a CurseForge slug goes through `Curseforge::project_by_slug`). When
   CurseForge withholds the project, the other sources are searched for it by name, and

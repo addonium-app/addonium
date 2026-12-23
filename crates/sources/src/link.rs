@@ -18,7 +18,7 @@ pub struct ProjectLink {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {
     /// An ID (or slug) the source's own `project` lookup accepts: a WoWInterface number, a Wago
-    /// ID or slug, `owner/repo` on GitHub, a Tukui slug.
+    /// ID or slug, `owner/repo` on GitHub, a GitLab project path, a Tukui slug.
     Project(String),
     /// A CurseForge slug, which only its search can turn into a project ID.
     CurseforgeSlug(String),
@@ -31,10 +31,10 @@ pub enum LinkError {
     NotALink,
     #[error("only https links are accepted")]
     NotHttps,
-    #[error("Addonium installs from CurseForge, Wago, WoWInterface, GitHub and Tukui links only")]
+    #[error(
+        "Addonium installs from CurseForge, Wago, WoWInterface, GitHub, GitLab and Tukui links only"
+    )]
     UnknownSite,
-    #[error("GitLab isn't supported yet")]
-    Gitlab,
     #[error("that link isn't an addon's page on {0}")]
     NotAProject(&'static str),
 }
@@ -117,7 +117,12 @@ pub fn parse(text: &str) -> Result<ProjectLink, LinkError> {
                 .map(str::to_ascii_lowercase),
             "Tukui",
         ),
-        "gitlab.com" => Err(LinkError::Gitlab),
+        // The project path may include subgroups, and ends at `/-/` on GitLab's pages.
+        "gitlab.com" => project(
+            Source::Gitlab,
+            crate::gitlab::project_path(&segments.join("/")),
+            "GitLab",
+        ),
         _ => Err(LinkError::UnknownSite),
     }
 }
@@ -224,8 +229,8 @@ mod tests {
             assert_eq!(parse(hostile), Err(LinkError::UnknownSite), "{hostile}");
         }
         assert_eq!(
-            parse("https://gitlab.com/example/pins"),
-            Err(LinkError::Gitlab)
+            parse("https://gitlab.com/Example/Sub/pins/-/releases"),
+            id(Source::Gitlab, "example/sub/pins")
         );
         assert_eq!(
             parse("https://www.curseforge.com/minecraft/mc-mods/pins"),

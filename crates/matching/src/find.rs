@@ -103,6 +103,9 @@ pub async fn from_link(
         (Target::Project(id), Source::Github) => {
             clients.github.as_ref().ok_or_else(off)?.project(id).await?
         }
+        (Target::Project(id), Source::Gitlab) => {
+            clients.gitlab.as_ref().ok_or_else(off)?.project(id).await?
+        }
         (Target::Project(id), Source::Tukui) => {
             clients.tukui.as_ref().ok_or_else(off)?.project(id).await?
         }
@@ -299,6 +302,7 @@ mod tests {
             wowinterface: None,
             github: None,
             tukui: None,
+            gitlab: None,
         };
         let link =
             addonium_sources::link::parse("https://addons.wago.io/addons/example").expect("link");
