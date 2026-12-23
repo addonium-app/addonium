@@ -2,7 +2,6 @@
   import { onMount } from 'svelte'
   import ChevronDown from '@lucide/svelte/icons/chevron-down'
   import ChevronUp from '@lucide/svelte/icons/chevron-up'
-  import Copy from '@lucide/svelte/icons/copy'
   import {
     importInstawowKeys,
     openHelp,
@@ -27,8 +26,8 @@
 
   let { onchange }: Props = $props()
 
-  /** One piece of an instruction: text, bold text, a help link, or the copy icon. */
-  type Part = string | { strong: string } | { link: HelpTopic; text: string } | { icon: 'copy' }
+  /** One piece of an instruction: text, bold text, or a help link. */
+  type Part = string | { strong: string } | { link: HelpTopic; text: string }
 
   interface SourceInfo {
     name: string
@@ -43,23 +42,9 @@
   const info: Record<Source, SourceInfo> = {
     curseforge: {
       name: 'CurseForge',
-      intro: 'CurseForge gives you a free personal key. Here’s how to get it:',
-      steps: [
-        [
-          'Log in or sign up to the ',
-          { link: 'curseforge-console', text: 'CurseForge for Studios console' },
-          '.',
-        ],
-        [
-          'Click ',
-          { strong: 'API keys' },
-          ' in the sidebar, or ',
-          { link: 'curseforge-api-keys', text: 'open API keys directly' },
-          '.',
-        ],
-        ['Click the copy icon ', { icon: 'copy' }, ' next to your key.'],
-        pasteAndVerify,
-      ],
+      intro:
+        'CurseForge needs your own API key. If you have one, paste it below and choose Verify. Without one, leave CurseForge off: many addons are also on Wago Addons, WoWInterface, GitHub and Tukui.',
+      steps: [],
     },
     wago: {
       name: 'Wago Addons',
@@ -413,14 +398,12 @@
               {#each step as part, j (j)}
                 {#if typeof part === 'string'}{part}{:else if 'strong' in part}<strong>
                     {part.strong}
-                  </strong>{:else if 'link' in part}{@const topic = part.link}<button
+                  </strong>{:else}{@const topic = part.link}<button
                     class="link inline"
                     onclick={() => openHelp(topic)}
                   >
                     {part.text}
-                  </button>{:else}<span class="icon" role="img" aria-label="copy icon">
-                    <Copy size={13} aria-hidden="true" />
-                  </span>{/if}
+                  </button>{/if}
               {/each}
             </li>
           {/each}
@@ -618,14 +601,6 @@
     display: inline;
     text-decoration: underline;
     text-underline-offset: 2px;
-  }
-
-  .icon {
-    display: inline-flex;
-    vertical-align: -2px;
-    padding: 1px 3px;
-    border: 1px solid var(--border);
-    border-radius: 4px;
   }
 
   label {

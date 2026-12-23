@@ -7,7 +7,7 @@
 
 - [ ] Installing the app on macOS
 - [x] [First launch: connecting your addon sources](sources.md)
-    - [x] Getting a CurseForge API key
+    - [x] Adding a CurseForge API key
     - [x] Getting a Wago Addons API key
     - [x] Optional: a GitHub token for higher rate limits
 - [x] [Your preferences](preferences.md): update checks, backups and restoring them, sync folder

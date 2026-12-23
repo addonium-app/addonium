@@ -11,7 +11,7 @@ first time you open Addonium, right after the welcome screen. You can change it 
 
 | Source | What you need |
 |---|---|
-| **CurseForge** | Your own API key (free) |
+| **CurseForge** | Your own API key |
 | **Wago Addons** | Your own API key (for Wago's Patreon supporters) |
 | **WoWInterface** | Nothing. Just turn it on. |
 | **GitHub** | Nothing. A free token is optional. |
@@ -19,17 +19,11 @@ first time you open Addonium, right after the welcome screen. You can change it 
 
 Turn on at least one source to continue.
 
-## Getting a CurseForge key
+## Adding a CurseForge key
 
-CurseForge gives you a free personal key.
-
-1. Log in or sign up to the [CurseForge for Studios console](https://console.curseforge.com/).
-2. Click **API keys** in the sidebar, or
-   [open API keys directly](https://console.curseforge.com/?#/api-keys).
-3. Click the copy icon next to your key.
-4. Paste it into Addonium and choose **Verify**.
-
-<!-- screenshot: the CurseForge console's API keys page, with the copy icon highlighted -->
+If you have a CurseForge API key, select **CurseForge**, paste the key and choose **Verify**.
+Without one, leave CurseForge off: many addons are also on Wago Addons, WoWInterface, GitHub and
+Tukui.
 
 ## Getting a Wago Addons key
 
